@@ -112,6 +112,8 @@ export interface EngineState {
   message: string;
   /** 古い版で保存した状態には無い */
   status?: EngineStatus;
+  /** JD2 につながらないために止めた。つながったら自動で再開する（「開始」・一時停止・ほかの理由で止めたら消す） */
+  waitingFor?: 'jd';
   updatedAt: number;
 }
 

@@ -57,6 +57,8 @@ export interface World {
   hashes: () => string[];
   /** 拡張機能の画面からの頼みを送る */
   send: (message: Record<string, unknown>) => Promise<any>;
+  /** 1分ごとの見回りを起こす */
+  tick: () => Promise<void>;
   /** 時計を進める */
   advance: (ms: number) => Promise<void>;
   /** cond が真になるまで時計を進める。limitMs たっても真にならなければ失敗 */
@@ -176,6 +178,10 @@ export async function withWorld(
       await w.until(`${message.type} の返事`, () => answer !== undefined);
       assert.ok(answer.ok, `${message.type}: ${answer.error}`);
       return answer.data;
+    },
+    async tick() {
+      fake.chrome.alarms.onAlarm.emit({ name: 'tick' });
+      await w.advance(5_000);
     },
     async advance(ms) {
       for (let left = ms; left > 0; left -= STEP_MS) {

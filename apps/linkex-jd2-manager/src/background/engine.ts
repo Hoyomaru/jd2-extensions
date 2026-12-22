@@ -6,7 +6,7 @@
  * これらで分け合う実行中の状態は engine-runtime.ts にある。
  */
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
-import { FINISHED_STATES, type QueueItem } from '../shared/queue';
+import { type EngineState, FINISHED_STATES, type QueueItem } from '../shared/queue';
 import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, requeueBeforeSwitch } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import { api } from './api';
@@ -92,17 +92,40 @@ export async function start(): Promise<void> {
     await logEvent('error', `開始できません: ${reason}`);
     throw new Error(reason);
   }
-  await writeEngine({ paused: false, status: 'running', message: '開始しました' });
+  await begin('処理を開始しました');
+}
+
+/**
+ * JD2 につながらなくなって止まっていたら、つながったときに自動で再開する（1分ごとの見回りから呼ぶ）。
+ * 利用者が一時停止したとき・ほかの理由（ログイン切れなど）で止まったときは、勝手に始めない
+ */
+export async function resumeAfterJdDown(): Promise<void> {
+  const stopped = (engine: EngineState) => engine.paused && engine.status === 'stopped' && engine.waitingFor === 'jd';
+  if (!stopped(await readEngine()) || !(await loadSettings()).autoResumeJd) return;
+  try {
+    await pingJd();
+  } catch {
+    return; // まだつながらない。次の見回りでまた確かめる
+  }
+  // 確かめている間に「開始」などで変わっていたら、そのままにする
+  if (!stopped(await readEngine())) return;
+  await begin('JD2につながったので、処理を再開しました');
+  await notify('stopped', '処理を再開しました', 'JD2につながったので、続きから再開しました');
+}
+
+/** 動かし始める（JD2 につながることを確かめてから呼ぶ） */
+async function begin(log: string): Promise<void> {
+  await writeEngine({ paused: false, status: 'running', message: '開始しました', waitingFor: undefined });
   takeFrozenReloads(); // 前回までの分は数えない
   resetRuntime();
   refreshFrame();
-  await logEvent('info', '処理を開始しました');
+  await logEvent('info', log);
   kick();
 }
 
 export async function pause(): Promise<void> {
   // 処理中の件は、それぞれ区切りのよいところまで進めてから止まる
-  await writeEngine({ paused: true, status: 'paused', message: '一時停止中' });
+  await writeEngine({ paused: true, status: 'paused', message: '一時停止中', waitingFor: undefined });
   await logEvent('info', '一時停止しました');
 }
 

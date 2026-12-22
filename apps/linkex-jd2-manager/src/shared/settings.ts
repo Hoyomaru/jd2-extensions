@@ -53,6 +53,8 @@ export interface Settings {
   switchAccounts: boolean;
   /** 切り替えに使わないアカウントの uid（新しく足したアカウントは使う） */
   accountsDisabled: string[];
+  /** JD2 につながらなくなって止まったら、JD2 につながったときに自動で再開する */
+  autoResumeJd: boolean;
   /** 見張っている共有を読み直す間隔（時間） */
   watchIntervalHours: number;
   /** 同じ共有のページを2つ以上開いたら、最初に開いたタブだけを残して閉じる */
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoStartOnAdd: true,
   switchAccounts: true,
   accountsDisabled: [],
+  autoResumeJd: true,
   watchIntervalHours: 3,
   closeDuplicateTabs: true,
   closeTabAfterAdd: false,

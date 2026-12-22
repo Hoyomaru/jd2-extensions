@@ -218,6 +218,7 @@ async function loadSettingsIntoForm() {
   (form.elements.namedItem('notifyEachShare') as HTMLInputElement).checked = s.notifyEachShare;
   (form.elements.namedItem('fixExtensions') as HTMLInputElement).checked = s.fixExtensions;
   (form.elements.namedItem('autoStartOnAdd') as HTMLInputElement).checked = s.autoStartOnAdd;
+  (form.elements.namedItem('autoResumeJd') as HTMLInputElement).checked = s.autoResumeJd;
   (form.elements.namedItem('closeDuplicateTabs') as HTMLInputElement).checked = s.closeDuplicateTabs;
   (form.elements.namedItem('closeTabAfterAdd') as HTMLInputElement).checked = s.closeTabAfterAdd;
   formDirty = false;
@@ -241,6 +242,7 @@ form.addEventListener('submit', async (ev) => {
     notifyEachShare: v('notifyEachShare').checked,
     fixExtensions: v('fixExtensions').checked,
     autoStartOnAdd: v('autoStartOnAdd').checked,
+    autoResumeJd: v('autoResumeJd').checked,
     closeDuplicateTabs: v('closeDuplicateTabs').checked,
     closeTabAfterAdd: v('closeTabAfterAdd').checked,
   };

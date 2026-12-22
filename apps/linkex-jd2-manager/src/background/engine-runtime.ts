@@ -2,7 +2,9 @@
  * 処理（engine.ts・engine-steps.ts・jd-monitor.ts・account-switch.ts など）で分け合う、実行中の状態と共通の決まり。
  * Service Worker が止められると消えるが、どれも起き直したときに数え直せば済むものだけを置く。
  */
+import type { EngineState } from '../shared/queue';
 import { notify } from './notify';
+import { loadSettings } from './settings-store';
 import { logEvent, writeEngine } from './store';
 
 /** 1件を何回まで試すか（JD2での失敗・保存の失敗などを合わせて数える） */
@@ -63,9 +65,9 @@ export const runtime: Runtime = {
   resumeHint: null,
 };
 
-/** 全体を一時停止して、処理ログと通知で知らせる */
-export async function stopWithNotice(reason: string): Promise<void> {
-  await writeEngine({ paused: true, status: 'stopped', message: `一時停止: ${reason}` });
+/** 全体を一時停止して、処理ログと通知で知らせる。waitingFor: つながったら自動で再開するもの */
+export async function stopWithNotice(reason: string, waitingFor?: EngineState['waitingFor']): Promise<void> {
+  await writeEngine({ paused: true, status: 'stopped', message: `一時停止: ${reason}`, waitingFor });
   await logEvent('error', `一時停止: ${reason}`);
   await notify('stopped', '一時停止しました', reason);
 }
@@ -81,7 +83,8 @@ export async function noteJdDown(e: unknown): Promise<boolean> {
   runtime.jdDownSince ||= Date.now();
   if (Date.now() - runtime.jdDownSince < JD_DOWN_LIMIT_MS) return false;
   runtime.jdDownSince = 0;
-  await stopWithNotice(errorText(e));
+  const resume = (await loadSettings()).autoResumeJd ? '。JD2につながったら、自動で再開します' : '';
+  await stopWithNotice(`${errorText(e)}${resume}`, 'jd');
   return true;
 }
 
