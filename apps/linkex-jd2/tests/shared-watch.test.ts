@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { createSharedWatcher } from '../src/shared/shared-watch.ts';
 import { sleep } from '../src/shared/async.ts';
 

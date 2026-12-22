@@ -27,7 +27,7 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 
 ## 気をつけること
 
-- テストは Node が `.ts` をそのまま動かす。テストから読む `src/shared/` のモジュールは、値を読む import に拡張子を付ける（`./files.ts`）。
+- テストは Vitest で動かす（`import { test } from 'vitest'`）。確かめる文は `node:assert/strict` を使う。
 - コンテンツスクリプト（`content.js`・`drive-frame.js`・`drive-frame-id.js`）は import を使えないので、別の vite 設定で 1 ファイルにまとめている。
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。
 - メッセージの種類を足したら `src/shared/message-guard.ts` も直す。共有ページのパネルから Linkex の呼び出しや設定の書き換えを受けないこと。トークンやログイン情報の値をページから外へ出さないこと。

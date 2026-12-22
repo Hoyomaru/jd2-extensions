@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { linkexBridgeWalkShare } from '../src/background/linkex-bridge.ts';
 import { truncatedText } from '../src/shared/walk.ts';
 

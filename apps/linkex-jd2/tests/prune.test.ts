@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { keepOnlyKeys } from '../src/shared/prune.ts';
 
 test('残すキーだけを残し、捨てた数を返す', () => {

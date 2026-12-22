@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { planKeyed } from '../src/shared/reconcile.ts';
 
 const e = (key: string, sig: string) => ({ key, sig });

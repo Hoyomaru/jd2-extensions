@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { combinedTraffic, currentAccountName, type LinkexAccount } from '../src/shared/accounts.ts';
 
 const GB = 1024 ** 3;

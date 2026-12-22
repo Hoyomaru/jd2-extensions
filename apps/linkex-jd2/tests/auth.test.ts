@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { judgeLogin } from '../src/shared/auth.ts';
 
 test('昔の保存場所（linkex_credentials）にログイン情報があれば、ログインしている', () => {

@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { appendWalked, type WalkedShare } from '../src/shared/queue-add.ts';
 import type { QueueItem } from '../src/shared/queue.ts';
 import type { WalkedFile } from '../src/shared/walk.ts';

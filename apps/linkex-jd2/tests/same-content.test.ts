@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { laterCopies } from '../src/shared/files.ts';
 
 const f = (id: string, hash: string | null) => ({ id, hash });

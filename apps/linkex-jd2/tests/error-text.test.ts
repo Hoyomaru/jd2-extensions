@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { describeError, isStorageFull } from '../src/shared/error-text.ts';
 
 test('内部の印は、原因と対処がわかる文にする', () => {

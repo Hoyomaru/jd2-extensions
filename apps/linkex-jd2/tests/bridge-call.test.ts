@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { linkexBridgeCall } from '../src/background/linkex-bridge.ts';
 import { judgeLogin } from '../src/shared/auth.ts';
 

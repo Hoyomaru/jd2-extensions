@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { sanitizeName } from '../src/shared/files.ts';
 
 test('長い名前は、拡張子を残して本体を切る', () => {

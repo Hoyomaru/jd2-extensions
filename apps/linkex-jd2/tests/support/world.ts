@@ -2,15 +2,11 @@
  * 結合テストの土台。本物の Service Worker のコード（src/background/index.ts から先の全部）を、
  * 偽の chrome・Linkex・JD2 と作り物の時計で動かす。
  *
- * - background は拡張子なしの import などを使っていて Node がそのままは読めないので、vite で1ファイルにまとめてから読む
- *   （本番のビルドと同じまとめ方）。読むたびに URL を変えるので、再起動のたびに中の変数はまっさらになる
+ * - 読むたびに vi.resetModules() で読み込み済みのモジュールを捨てるので、再起動のたびに中の変数はまっさらになる
  * - テストは storage・偽の Linkex・偽の JD2 の様子だけを見る（中の関数は呼ばない）。ファイルの分け方を変えても直さずに済む
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { after, mock } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'vite';
+import { vi } from 'vitest';
 import { ENGINE_KEY, EVENTS_KEY, HASHES_KEY, QUEUE_KEY } from '../../src/shared/queue.ts';
 import type { EngineState, EventEntry, QueueItem } from '../../src/shared/queue.ts';
 import { SETTINGS_KEY } from '../../src/shared/settings.ts';
@@ -20,26 +16,6 @@ import { createFakeJd2, parseJdUrl } from './fake-jd2.ts';
 import type { FakeJd2 } from './fake-jd2.ts';
 import { createFakeLinkex } from './fake-linkex.ts';
 import type { FakeLinkex } from './fake-linkex.ts';
-
-const ROOT = new URL('../../', import.meta.url);
-const outDir = mkdtempSync(fileURLToPath(new URL('node_modules/.linkex-jd2-test-', ROOT)));
-after(() => rmSync(outDir, { recursive: true, force: true }));
-
-await build({
-  root: fileURLToPath(ROOT),
-  configFile: false,
-  logLevel: 'error',
-  publicDir: false,
-  build: {
-    outDir,
-    target: 'es2022',
-    minify: false,
-    modulePreload: false,
-    rollupOptions: { input: 'src/background/index.ts', output: { entryFileNames: 'background.mjs' } },
-  },
-});
-const bundleUrl = pathToFileURL(`${outDir}/background.mjs`).href;
-let loads = 0;
 
 /** ダウンロード URL の宛先。中身の種類を調べる読み取り（先頭の数バイト）に MP4 の頭を返す */
 export const CDN_HOST = 'cdn.fastspeedcdn.com';
@@ -56,7 +32,7 @@ async function flush(rounds = 12): Promise<void> {
 }
 
 function startClock(now: number): void {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], now });
 }
 
 export interface World {
@@ -144,7 +120,10 @@ export async function withWorld(
       return new Response(JSON.stringify(body), { status });
     });
 
-  const load = () => import(`${bundleUrl}?load=${++loads}`);
+  const load = () => {
+    vi.resetModules();
+    return import('../../src/background/index.ts');
+  };
 
   const w: World = {
     linkex,
@@ -186,7 +165,7 @@ export async function withWorld(
     async advance(ms) {
       for (let left = ms; left > 0; left -= STEP_MS) {
         await flush();
-        mock.timers.tick(Math.min(STEP_MS, left));
+        vi.advanceTimersByTime(Math.min(STEP_MS, left));
       }
       await flush();
     },
@@ -212,7 +191,7 @@ export async function withWorld(
       await flush();
       // 止めた世代のタイマーを捨てる
       const now = Date.now();
-      mock.timers.reset();
+      vi.useRealTimers();
       startClock(now + downMs);
       fake.revive();
       await load();
@@ -228,7 +207,7 @@ export async function withWorld(
   } finally {
     fake.kill();
     await flush();
-    mock.timers.reset();
+    vi.useRealTimers();
     g.fetch = realFetch;
     g.chrome = realChrome;
   }

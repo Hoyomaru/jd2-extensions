@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { decideDownload, missingVerdict, STUCK_MS, stuckStep, type DecideInput } from '../src/shared/jd-watch.ts';
 import type { QueueItem } from '../src/shared/queue.ts';
 

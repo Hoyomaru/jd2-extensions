@@ -1,6 +1,6 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { test } from 'vitest';
 import { detectType, fileKind, hasKnownExtension, nameWithDetectedType, ZIP_BASED } from '../src/shared/media-type.ts';
 
 const bytes = (...parts: (string | number[])[]): Uint8Array => {

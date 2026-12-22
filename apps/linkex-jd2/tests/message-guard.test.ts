@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { CONTENT_SCRIPT_TYPES, fromExtensionContext, isCdnUrl, messageAllowed } from '../src/shared/message-guard.ts';
 
 const self = { id: 'ext', pageOrigin: 'chrome-extension://ext/' };

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { file, withWorld } from '../support/world.ts';
 import type { World } from '../support/world.ts';
 

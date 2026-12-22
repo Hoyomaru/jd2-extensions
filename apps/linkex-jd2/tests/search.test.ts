@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { matchesQuery } from '../src/shared/files.ts';
 
 const file = { name: 'Episode 01.MP4', folders: ['アニメ', 'Season1'] };

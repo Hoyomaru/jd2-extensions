@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { claimedCopies, failOutcome, removePlan, retryPatch } from '../src/shared/item-transitions.ts';
 import { stateAfterDelete } from '../src/shared/scheduler.ts';
 import type { QueueItem } from '../src/shared/queue.ts';
