@@ -14,6 +14,8 @@ import {
   type Status,
 } from '@/utils/settings';
 import { confirmTwice } from '@/utils/confirm-twice';
+import { parseSendList, type SendListReply, sendListText } from '@/utils/cnl';
+import { collectLinks } from '@/utils/collect-links';
 
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
@@ -308,7 +310,7 @@ async function init(): Promise<void> {
   }, 30_000);
 }
 
-// ---- たたんだ欄（自動処理・URL をまとめて開く）----
+// ---- たたんだ欄（自動処理・URL を送る・まとめて開く）----
 // ポップアップの高さ（最大 600px）に収めるため、開くのは一度に 1 つだけにする（片方を開くともう片方を閉じる）。
 // 開いている間は履歴を隠す（style.css）。開き具合は覚えておき、ポップアップを開き直しても同じ形で出す。
 // 覚えておけなくても（プライベートウィンドウなど）動きは変わらないので、失敗は無視する
@@ -377,11 +379,13 @@ button('gotoPassword').addEventListener('click', () => {
   browser.runtime.sendMessage({ type: 'focusTab', tabId }).catch(() => {});
 });
 
-// ---- URL をまとめて開く ----
+// ---- URL を送る・まとめて開く ----
 // OPEN_CONFIRM 件を超える時は、2 回押して確定する（1 回目で件数を見せる）
 const OPEN_CONFIRM = 30;
 const openText = $<HTMLTextAreaElement>('openText');
 const openGo = button('openGo');
+const sendGo = button('sendGo');
+let sending = false;
 let openArmed: ReturnType<typeof setTimeout> | null = null;
 function disarmOpen(): void {
   if (openArmed) clearTimeout(openArmed);
@@ -392,7 +396,9 @@ function disarmOpen(): void {
 function renderOpenCount(): void {
   disarmOpen();
   const { urls, skipped } = parseGofileList(openText.value);
-  openGo.disabled = !urls.length;
+  openGo.disabled = !urls.length || sending;
+  sendGo.disabled = !urls.length || sending;
+  $('sendAsk').hidden = true;
   $('openCount').textContent = urls.length || skipped ? `${urls.length} 件${skipped ? `・読み取れない行 ${skipped}` : ''}` : '';
 }
 openText.addEventListener('input', () => {
@@ -416,6 +422,56 @@ openGo.addEventListener('click', async () => {
     renderOpenCount();
   }
   refreshStatus();
+});
+
+// JD2 へ送る（タブは開かない）。前に送ったものが含まれていれば、送る前に選んでもらう
+async function sendUrls(prior: 'ask' | 'skip' | 'send'): Promise<void> {
+  if (sending) return;
+  const text = openText.value;
+  sending = true;
+  openText.disabled = true;
+  renderOpenCount();
+  $('openResult').textContent = 'JD2 へ送っています…（初めて送る時は、JD2 に出る確認で「許可」を押してください）';
+  const r = (await browser.runtime.sendMessage({ type: 'sendList', text, prior }).catch(() => null)) as SendListReply | null;
+  sending = false;
+  openText.disabled = false;
+  if (r && 'sent' in r && (r.sent || r.skipped)) openText.value = '';
+  renderOpenCount();
+  $('openResult').textContent = sendListText(r);
+  if (r && 'ask' in r) {
+    const fresh = r.ask.total - r.ask.prior;
+    button('sendFresh').hidden = !fresh;
+    button('sendFresh').textContent = `前に送っていない ${fresh} 件だけ送る`;
+    button('sendAll').textContent = fresh ? `${r.ask.total} 件すべて送る` : 'もう一度送る';
+    $('sendAsk').hidden = false;
+  }
+  refreshStatus();
+}
+sendGo.addEventListener('click', () => sendUrls('ask'));
+button('sendFresh').addEventListener('click', () => sendUrls('skip'));
+button('sendAll').addEventListener('click', () => sendUrls('send'));
+
+// このページから集める：今見ているページの Gofile のリンクを拾い、欄の後ろに足す（activeTab。ポップアップを開いた時に使える）
+button('collect').addEventListener('click', async () => {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const res =
+    tab?.id != null
+      ? await browser.scripting.executeScript({ target: { tabId: tab.id }, func: collectLinks, args: ['page'] }).catch(() => null)
+      : null;
+  if (!res) {
+    $('openResult').textContent = 'このページは読み取れません（ブラウザの設定画面などは対象外です）';
+    return;
+  }
+  const { urls } = parseSendList(res[0]?.result, { bareIds: 'none' });
+  const already = new Set(parseSendList(openText.value, { bareIds: 'digit' }).urls);
+  const add = urls.filter((u) => !already.has(u));
+  if (add.length) openText.value = [openText.value.trim(), ...add].filter(Boolean).join('\n');
+  renderOpenCount();
+  $('openResult').textContent = !urls.length
+    ? 'このページに Gofile のリンクは見つかりませんでした'
+    : add.length
+      ? `${add.length} 件のリンクを欄に入れました`
+      : 'このページのリンクは、もう欄に入っています';
 });
 
 // 待ち行列の一時停止・再開・中止（background が storage を書き換え、その変化で表示が変わる）

@@ -13,7 +13,10 @@ import {
   normalizeCnlUrl,
   type Notice,
   parseDirs,
+  parseSendList,
+  priorSends,
   SEND_MAX,
+  type SendListReply,
   type SendOptions,
   type SendReply,
   type UnsentEntry,
@@ -185,6 +188,39 @@ export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: Tab
   }
   return { ok: true };
 }
+
+// ポップアップと右クリックメニューからの「送る」。保存先と開始方法は、ふだんの設定（保存先は 1 行目）を使う。
+// prior: 前に送ったものが含まれている時（設定「前に送ったものを送るときは確かめる」がオンの時だけ見る）
+//   'ask' まだ送らずに件数を返す / 'skip' 飛ばして残りを送る / 'send' すべて送る
+// 1 本の列に並べる（続けて 2 回頼まれた時、2 回目が 1 回目の送信履歴を見られるように）
+const withSendList: <T>(fn: () => Promise<T>) => Promise<T> = serialQueue();
+export const sendList = (
+  text: string,
+  { bareIds, prior }: { bareIds: 'digit' | 'none'; prior: 'ask' | 'skip' | 'send' },
+): Promise<SendListReply> =>
+  withSendList(async () => {
+    const { urls, skipped: unreadable } = parseSendList(text, { bareIds });
+    const { cnlWarnDup, cnlDirs, cnlAutoStart } = await getSettings();
+    const reply = { sent: 0, queued: false, skipped: 0, unreadable, autoStart: cnlAutoStart };
+    if (!urls.length) return reply;
+    let targets = urls;
+    if (cnlWarnDup && prior !== 'send') {
+      const sentBefore = new Set(priorSends(urls, await getHistory()).map((x) => x.url));
+      if (sentBefore.size && prior === 'ask') return { ask: { total: urls.length, prior: sentBefore.size } };
+      targets = urls.filter((u) => !sentBefore.has(u));
+      reply.skipped = sentBefore.size;
+      if (!targets.length) return reply;
+    }
+    if (targets.length > SEND_MAX) return { error: `一度に送れるのは ${SEND_MAX} 件までです（${targets.length} 件ありました）` };
+    // JD2 の許可ダイアログに出すサイト名は、Gofile のページから送る時と同じにする（もう一度聞かれないように）。
+    // パスワードは渡さない（どのフォルダのものか決められないため。必要なら JD2 の Gofile プラグインが聞く）
+    const r = await sendFromPage(
+      { urls: targets, dir: parseDirs(cnlDirs)[0] ?? '', autoStart: cnlAutoStart },
+      { url: 'https://gofile.io/' },
+    );
+    if ('error' in r) return r;
+    return { ...reply, sent: targets.length, queued: 'queued' in r };
+  });
 
 // ---- 送り直す ----
 // 取っておいた送信を古い順に送り直す。JD2 にまだ接続できなければそこでやめる。

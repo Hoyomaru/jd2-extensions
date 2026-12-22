@@ -238,7 +238,11 @@ body:has(#retryGaveUp:not([hidden])):has(#gotoPassword:not([hidden])) #log { max
   background: var(--soft); border: 1px solid var(--border); border-radius: var(--r-s); padding: 6px 8px;
 }
 .open-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
-.open-count { flex: 1; font-size: var(--fs-s); color: var(--muted); }
+.open-actions > #collect { margin-left: -8px; }
+.open-buttons { display: flex; gap: 6px; }
+.send-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.send-ask[hidden] { display: none; }
+.open-count { flex: 1; text-align: right; font-size: var(--fs-s); color: var(--muted); }
 .open-limit { display: flex; align-items: center; gap: 4px; font-size: var(--fs-s); color: var(--muted); }
 /* 自動処理か URL をまとめて開く欄を開いている間は履歴を隠して、ポップアップの高さを 600px 以内に保つ（たためば戻る）。
    2 つの欄は同時には開かない（main.ts）。高さは E2E テストで見張っている */

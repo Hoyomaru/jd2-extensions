@@ -89,7 +89,8 @@ export function flashgotBody(urls: string[], { password, dir, autoStart }: SendO
 const CODE = '[A-Za-z0-9-]+';
 const CODE_RE = new RegExp(`^${CODE}$`);
 // 続きのパス・クエリは / か ? で始まる時だけ読み飛ばす（カンマなどで並べた次の URL を食わない）
-const GOFILE_URL_RE = new RegExp(`gofile\\.io/d/(${CODE})(?:[/?][^#\\s,、，」』）)>\\]"']*)?(#file=${CODE})?`, 'gi');
+// 前が文字やハイフンのもの（notgofile.io など）は拾わない
+const GOFILE_URL_RE = new RegExp(`(?<![\\w-])gofile\\.io/d/(${CODE})(?:[/?][^#\\s,、，」』）)>\\]"']*)?(#file=${CODE})?`, 'gi');
 export const CONTENT_PATH_RE = new RegExp(`^/d/(${CODE})(?:/|$)`);
 export const FILE_HASH_RE = new RegExp(`^#file=${CODE}`);
 // JD2 に渡す URL の形（フォルダ https://gofile.io/d/<コード>、ファイル …/d/<フォルダ>#file=<ID>）
@@ -103,8 +104,13 @@ export const SEND_MAX = 1_000;
 // 貼り付けた文から Gofile の URL を取り出す（gofile-dl の parse_content_id を元にしたもの）。
 //   個別ファイルの URL（…/d/<フォルダ>#file=<ID>）は #file= を残して、そのファイルだけを送る。
 //   URL を含まない行は、ID だけの行（英数字とハイフンで 5 文字以上）なら ID とみなす。
-//   どちらでもない空でない行は skipped に数える
-export function parseSendList(text: unknown): { urls: string[]; skipped: number } {
+//   どちらでもない空でない行は skipped に数える。
+//   bareIds: ID だけの行の扱い。'any' は上のとおり、'digit' は数字を含むものだけ（ポップアップの欄。開く時の読み取りとそろえる）、
+//   'none' は受け付けない（ページから拾った文章）
+export function parseSendList(
+  text: unknown,
+  { bareIds = 'any' }: { bareIds?: 'any' | 'digit' | 'none' } = {},
+): { urls: string[]; skipped: number } {
   const urls: string[] = [];
   let skipped = 0;
   for (const line of String(text ?? '').split(/\r?\n/)) {
@@ -112,7 +118,8 @@ export function parseSendList(text: unknown): { urls: string[]; skipped: number 
     if (!id) continue;
     const found = [...line.matchAll(GOFILE_URL_RE)].map((m) => gofileUrl(m[1]!) + (m[2] ?? ''));
     if (found.length) urls.push(...found);
-    else if (id.length >= 5 && CODE_RE.test(id)) urls.push(gofileUrl(id));
+    else if (bareIds !== 'none' && id.length >= 5 && CODE_RE.test(id) && (bareIds === 'any' || /[0-9]/.test(id)))
+      urls.push(gofileUrl(id));
     else skipped++;
   }
   return { urls: [...new Set(urls)], skipped };
@@ -302,6 +309,29 @@ export interface CnlSettings {
 
 // cnlSend の応答
 export type SendReply = { ok: true } | { queued: true } | { error: string };
+// sendList（ポップアップの「JD2 へ送る」・右クリックの「Gofile のリンクを JD2 へ送る」）の結果。
+// ask: 前に送ったもの（prior 件）が含まれているので、まだ送っていない。ポップアップで確かめる
+export type SendListReply =
+  | { error: string }
+  | { ask: { total: number; prior: number } }
+  | { sent: number; queued: boolean; skipped: number; unreadable: number; autoStart: boolean };
+
+// その結果の文
+export function sendListText(r: SendListReply | null | undefined): string {
+  if (!r) return '送れませんでした（応答がありません）。拡張機能を再読み込みしてから、もう一度試してください';
+  if ('error' in r) return `送れませんでした: ${r.error}`;
+  if ('ask' in r) return `${r.ask.total} 件のうち ${r.ask.prior} 件は、前に JD2 へ送っています`;
+  const parts: string[] = [];
+  if (r.queued) parts.push(`JD2 に接続できないため、${r.sent} 件を未送信として取っておきました`);
+  else if (r.sent) parts.push(`${r.sent} 件を JD2 へ送りました${r.autoStart ? '' : '（リンクグラバーを確認してください）'}`);
+  else if (!r.skipped) parts.push('Gofile のリンクは見つかりませんでした');
+  if (r.skipped) {
+    parts.push(`前に送った ${r.skipped} 件は飛ばしました`);
+    if (!r.sent) parts.push('もう一度送るときは、ポップアップから送ってください');
+  }
+  if (r.unreadable) parts.push(`読み取れなかった行 ${r.unreadable} 件`);
+  return parts.join('。');
+}
 // cnlResend・自動の送り直しの結果（ページにそのまま知らせる）
 export interface Notice {
   message: string;

@@ -17,6 +17,7 @@ import {
   parseSendList,
   priorSends,
   PW_TTL,
+  sendListText,
   validHistory,
   validPasswords,
   validUnsent,
@@ -66,6 +67,29 @@ test('ID だけの行は送り、URL として読めない行は数える。同�
   assert.deepEqual(parseSendList('https://gofile.io/d/AbC123\nhttps://gofile.io/d/AbC123/\nAbC123').urls, [
     'https://gofile.io/d/AbC123',
   ]);
+});
+
+test('ID だけの行の扱い：digit は数字を含むものだけ、none は受け付けない。別のドメインは拾わない', () => {
+  const text = 'Download\nAbC123\nhttps://notgofile.io/d/Bad111\nwww.gofile.io/d/Good11';
+  const urls = (bareIds: 'any' | 'digit' | 'none') =>
+    parseSendList(text, { bareIds }).urls.map((u) => u.replace('https://gofile.io/d/', ''));
+  assert.deepEqual(urls('any'), ['Download', 'AbC123', 'Good11']);
+  assert.deepEqual(urls('digit'), ['AbC123', 'Good11']);
+  assert.deepEqual(urls('none'), ['Good11']);
+});
+
+test('sendListText: 送った数・未送信・飛ばした数を 1 文にする', () => {
+  const base = { sent: 0, queued: false, skipped: 0, unreadable: 0, autoStart: true };
+  assert.equal(sendListText({ ...base, sent: 2 }), '2 件を JD2 へ送りました');
+  assert.equal(
+    sendListText({ ...base, sent: 1, autoStart: false, skipped: 1, unreadable: 1 }),
+    '1 件を JD2 へ送りました（リンクグラバーを確認してください）。前に送った 1 件は飛ばしました。読み取れなかった行 1 件',
+  );
+  assert.equal(sendListText({ ...base, sent: 3, queued: true }), 'JD2 に接続できないため、3 件を未送信として取っておきました');
+  assert.match(sendListText({ ...base, skipped: 1 }), /^前に送った 1 件は飛ばしました。もう一度送るときは/);
+  assert.equal(sendListText(base), 'Gofile のリンクは見つかりませんでした');
+  assert.match(sendListText({ error: 'HTTP 500' }), /HTTP 500/);
+  assert.match(sendListText(null), /応答がありません/);
 });
 
 test('送れる URL の形はフォルダと #file= 付きだけ（ページから届いた頼みを確かめる）', () => {
