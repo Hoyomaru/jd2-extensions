@@ -151,10 +151,10 @@ function readSend(msg: Record<string, unknown>): { urls: string[]; opts: SendOpt
   };
 }
 
-// 送れたあと：履歴に残し、ダウンロード済みの見届けに回す
-async function afterSent(urls: string[], dir: string, tabId: TabId | undefined): Promise<void> {
+// 送れたあと：履歴に残し、ダウンロード済みの見届けに回す（sentAt は送り始めた時刻）
+async function afterSent(urls: string[], dir: string, tabId: TabId | undefined, sentAt: number): Promise<void> {
   await recordHistory(urls, dir);
-  markDone(urls, tabId).catch((e: unknown) => console.warn(e));
+  markDone(urls, tabId, sentAt).catch((e: unknown) => console.warn(e));
 }
 
 // Gofile のページの「送る」。JD2 に接続できない時は未送信に取っておく
@@ -164,6 +164,7 @@ export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: Tab
   const page = tab.url || 'https://gofile.io/';
   // ページは平文を持たないので、覚えているパスワードは ID で頼まれる
   if (!req.opts.password && typeof msg.passwordId === 'string') req.opts.password = await storedPassword(msg.passwordId);
+  const sentAt = Date.now();
   try {
     await cnlAdd(await cnlBase(), req.urls, req.opts, page);
   } catch (e) {
@@ -172,7 +173,7 @@ export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: Tab
     await scheduleResend();
     return { queued: true };
   }
-  await afterSent(req.urls, req.opts.dir, tab.id);
+  await afterSent(req.urls, req.opts.dir, tab.id, sentAt);
   if (req.closeTab && tab.id != null) {
     const id = tab.id;
     setTimeout(() => void enqueue(() => closeSent(id, contentIdFromUrl(tab.url))), CLOSE_DELAY);
@@ -197,6 +198,7 @@ export async function resendUnsent({ auto = false } = {}): Promise<Notice | null
     for (const e of targets) {
       // 送り直しの間に破棄されたものは送らない
       if (!(await getUnsent()).list.some((x) => x.id === e.id)) continue;
+      const sentAt = Date.now();
       try {
         await cnlAdd(base, e.urls, e, e.page || 'https://gofile.io/');
       } catch (err) {
@@ -208,7 +210,7 @@ export async function resendUnsent({ auto = false } = {}): Promise<Notice | null
       }
       sent += e.urls.length;
       await updateUnsent((list) => list.filter((x) => x.id !== e.id));
-      await afterSent(e.urls, e.dir, undefined);
+      await afterSent(e.urls, e.dir, undefined, sentAt);
     }
   } catch (e) {
     error = e; // 接続先の形が違う・許可がない

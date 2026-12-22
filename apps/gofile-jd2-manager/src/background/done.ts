@@ -24,7 +24,8 @@ async function jdBase(): Promise<string | null> {
 // JD2 につながれば JD2 待ちにして見張りを始め、つながらなければ（見届けない設定でも）今すぐ済みにする。
 // #file= 付き（フォルダの一部のファイルだけ送った）は覚えない。フォルダ全体を済みにすると、
 // 残りのファイルを取りに戻れなくなるため。
-export async function markDone(urls: string[], senderTabId: TabId | undefined): Promise<void> {
+// sentAt: 送り始めた時刻（JD2 の応答を待つ間に JD2 に入ったリンクも、今回送った分として数えるため）
+export async function markDone(urls: string[], senderTabId: TabId | undefined, sentAt: number): Promise<void> {
   const ids = urls
     .filter((u) => !/#file=/i.test(u))
     .map(contentIdFromUrl)
@@ -50,7 +51,7 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined): 
     }
     const pending = await getPending();
     // もう待っているものは、最初に送った時から数える
-    for (const id of ids) pending[id] ??= { sentAt: now, links: {} };
+    for (const id of ids) pending[id] ??= { sentAt, links: {} };
     await browser.storage.local.set({ jdPending: pending });
   });
   if (watch) {

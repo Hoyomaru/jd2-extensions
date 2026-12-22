@@ -130,6 +130,44 @@ test('decidePending: リンクが増えた回は待つ（JD2 がまだ足して�
   assert.equal(decidePending(r.entry, [fin(1), fin(2)], 0, T0 + 3 * MIN).verdict, 'done');
 });
 
+// ---- 送る前から JD2 にあったリンク ----
+const old = (link: JdLink): JdLink => ({ ...link, addedDate: T0 - MIN });
+const added = (link: JdLink): JdLink => ({ ...link, addedDate: T0 + 1 });
+
+test('decidePending: 送る前からあった完了だけでは済みにせず、10 分たっても新しいリンクが出なければ外す', () => {
+  const r = run([
+    { downloads: [old(fin(1))], at: T0 + MIN },
+    { downloads: [old(fin(1))], at: T0 + 2 * MIN },
+    { downloads: [old(fin(1))], at: T0 + NOT_SEEN_MS - 1 },
+  ]);
+  assert.equal(r.verdict, 'wait');
+  assert.equal(decidePending(r.entry, [old(fin(1))], 0, T0 + NOT_SEEN_MS).verdict, 'drop');
+  // 一覧から消えても、同じ
+  assert.equal(decidePending(r.entry, [], 0, T0 + NOT_SEEN_MS - 1).verdict, 'wait');
+});
+
+test('decidePending: 送ってから入ったリンクが 1 つでもあれば、全部完了で済みにする（消えた後も覚えている）', () => {
+  const both = [old(fin(1)), added(fin(2))];
+  assert.equal(
+    run([
+      { downloads: both, at: T0 + MIN },
+      { downloads: both, at: T0 + 2 * MIN },
+    ]).verdict,
+    'done',
+  );
+  assert.equal(
+    run([
+      { downloads: both, at: T0 + MIN },
+      { downloads: [old(fin(1))], at: T0 + 2 * MIN },
+    ]).verdict,
+    'done',
+  );
+});
+
+test('decidePending: 送る前からのリンクだけでも、リンクグラバーに残りがある間は 10 分を過ぎても待つ', () => {
+  assert.equal(decidePending(fresh(), [old(fin(1))], 1, T0 + NOT_SEEN_MS + MIN).verdict, 'wait');
+});
+
 // ---- 一覧に出てこない ----
 test('decidePending: 一度も一覧に出ないまま 10 分たったら外す（済みにしない）', () => {
   assert.equal(decidePending(fresh(), [], 0, T0 + NOT_SEEN_MS - 1).verdict, 'wait');

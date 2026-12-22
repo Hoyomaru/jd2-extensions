@@ -287,7 +287,12 @@ export function createFakeJd() {
         url.pathname === '/jd/version'
           ? jd.version
           : url.pathname === '/downloadsV2/queryLinks'
-            ? jd.downloads
+            ? // 足した時刻は、本物と同じく頼まれた時だけ返す
+              jd.downloads.map(({ addedDate, ...link }) =>
+                addedDate !== undefined && decodeURIComponent(url.search).includes('"addedDate":true')
+                  ? { ...link, addedDate }
+                  : link,
+              )
             : url.pathname === '/linkgrabberv2/queryLinks'
               ? jd.grabbed
               : undefined;
