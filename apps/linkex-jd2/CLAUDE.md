@@ -1,6 +1,6 @@
 # CLAUDE.md — linkex-jd2
 
-Linkex の共有ファイルを JDownloader 2 で落とすまで見届ける Edge 拡張（TypeScript・Vite・Biome・MV3）。
+Linkex の共有ファイルを JDownloader 2 で落とすまで見届ける Edge 拡張（TypeScript・WXT・Biome・MV3）。
 使い方は README.md、ビルド・テスト・しくみ（各ファイルの役割）は README の「開発メモ」にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -23,12 +23,14 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`../../.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
-- 版を上げるときは `package.json` と `public/manifest.json` をそろえる（CI が確かめる）。`linkex-jd2-v<版>` のタグを push すると、下書きの Release に zip が付く。
+- 版を上げるときは `package.json` だけを直す（`manifest.json` の版はここから作る）。`linkex-jd2-v<版>` のタグを push すると、下書きの Release に zip が付く。
 
 ## 気をつけること
 
 - テストは Vitest で動かす（`import { test } from 'vitest'`）。確かめる文は `node:assert/strict` を使う。
-- コンテンツスクリプト（`content.js`・`drive-frame.js`・`drive-frame-id.js`）は import を使えないので、別の vite 設定で 1 ファイルにまとめている。
+- 入り口は `src/entrypoints/` に薄く書き、処理は `src/background/`・`src/content/` に置く。WXT がビルド中に入り口を読み込むので、`chrome` や `document` に触る処理は、入り口から呼ぶ関数（`startBackground`・`startSharePage` など）の中に書く。イベントの登録は `startBackground` の中で待たずに行う。
+- `linkex-bridge.ts` の関数は文字列にしてページへ送るので、関数の外の変数や関数を使わない。
+- 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` も直す。
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。
 - メッセージの種類を足したら `src/shared/message-guard.ts` も直す。共有ページのパネルから Linkex の呼び出しや設定の書き換えを受けないこと。トークンやログイン情報の値をページから外へ出さないこと。
 - `private/`（調査メモ・やり取り）と `docs/superpowers/`（作業中の設計メモ）はコミットしない（`.gitignore` 済み）。

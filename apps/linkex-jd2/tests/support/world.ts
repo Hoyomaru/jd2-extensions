@@ -120,9 +120,10 @@ export async function withWorld(
       return new Response(JSON.stringify(body), { status });
     });
 
-  const load = () => {
+  const load = async () => {
     vi.resetModules();
-    return import('../../src/background/index.ts');
+    const { startBackground } = await import('../../src/background/index.ts');
+    startBackground();
   };
 
   const w: World = {

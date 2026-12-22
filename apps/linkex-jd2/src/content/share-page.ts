@@ -1,7 +1,7 @@
 /**
  * Linkexの共有ページ（/f/<token>, l2e.click/d/<token>）に「キューに追加」パネルを出す。
  * ページのデザインに影響しないよう、Shadow DOM の中に描く。
- * このファイルは単体のスクリプトとしてビルドする（vite.content.config.ts）。
+ * 入り口は entrypoints/content.ts（1ファイルにまとめるのは WXT が行う）。
  */
 import { formatBytes } from '../shared/format';
 import { ENGINE_KEY, GROUP_OF, HASHES_KEY, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
@@ -938,5 +938,9 @@ function sync() {
   current?.dispose();
   current = token ? { token, ...mount(token) } : null;
 }
-sync();
-setInterval(sync, 1000);
+
+/** パネルを出し、URL の変化を見張り始める */
+export function startSharePage(): void {
+  sync();
+  setInterval(sync, 1000);
+}

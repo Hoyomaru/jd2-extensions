@@ -1,4 +1,4 @@
-// E2E テストの土台。Playwright の Chromium にビルド済みの拡張機能（dist/）を入れて起動する。
+// E2E テストの土台。Playwright の Chromium にビルド済みの拡張機能（.output/chrome-mv3/）を入れて起動する。
 // - www.linkex.io は、127.0.0.1 に立てた偽の Linkex（tests/support/fake-linkex.ts と作り物のドライブのページ）につなぐ。
 //   Playwright の route は、拡張機能の裏のページ（offscreen.html）に埋め込んだページの通信には効かないので、本物のサーバーにする
 // - ほかの宛先は名前解決を止めるので、外へは出ない（127.0.0.1 の偽の JD2 だけ通す）
@@ -11,7 +11,7 @@ import { createFakeJd2, parseJdUrl } from '../support/fake-jd2.ts';
 import { createFakeLinkex } from '../support/fake-linkex.ts';
 import { selfSigned } from './self-signed.mjs';
 
-const EXT_DIR = path.resolve(process.env.EXT_DIR || 'dist');
+const EXT_DIR = path.resolve(process.env.EXT_DIR || '.output/chrome-mv3');
 const LINKEX_HOST = 'www.linkex.io';
 const API_PATH = '/__fake_api';
 
@@ -88,6 +88,9 @@ function startLinkex(linkex) {
       }
       if (pathname.endsWith('.js')) return send(200, 'text/javascript', DRIVE_MODULE);
       if (pathname.startsWith('/drive/')) return send(200, 'text/html', drivePage(linkex));
+      // 共有ページ。通信部品のスクリプトの置き場所だけがドライブと違う
+      if (pathname.startsWith('/f/'))
+        return send(200, 'text/html', drivePage(linkex).replace('/drive/assets/', '/landing/assets/'));
       return send(404, 'text/plain', '');
     }),
   );

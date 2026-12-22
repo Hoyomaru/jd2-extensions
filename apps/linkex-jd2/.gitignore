@@ -6,3 +6,5 @@ private/
 docs/superpowers/
 # E2E の失敗の記録
 test-results/
+.output/
+.wxt/
