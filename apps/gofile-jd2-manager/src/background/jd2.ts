@@ -23,7 +23,7 @@ export const pingJd = (base: string) => jd<number>(base, QUICK, 'jd/version');
 
 // ダウンロード一覧とリンクグラバーを全部取る（JD2 は絞り込めないので、毎回全件）
 export async function queryAll(base: string): Promise<{ downloads: JdLink[]; grabbed: JdLink[] }> {
-  const downloads = await jd<JdLink[]>(base, {}, 'downloadsV2/queryLinks', { url: true, ...LINK_FIELDS });
+  const downloads = await jd<JdLink[]>(base, {}, 'downloadsV2/queryLinks', { url: true, addedDate: true, ...LINK_FIELDS });
   const grabbed = await jd<JdLink[]>(base, {}, 'linkgrabberv2/queryLinks', { url: true, maxResults: -1, startAt: 0 });
   return { downloads, grabbed };
 }

@@ -551,6 +551,34 @@ test('JD2 待ち: つながれば待ちにし、JD2 で落とし終えたら済�
   await waitFor(() => doneIds().includes('Wait11') && !pendingOf() && !chrome.alarms.names.has('jdWatch'));
 });
 
+test('JD2 待ち: 送る前から JD2 にあった完了だけでは済みにせず、送ってから入ったリンク（応答を待つ間も）を見て済みにする', async () => {
+  const old = { ...jdLink(1, 'Again1', true), addedDate: Date.now() - 60_000 };
+  jd.downloads = [old];
+  chrome._state.tabs.push(gofileTab(5, 'Again1'));
+  let open!: () => void;
+  jd.flashgotGate = new Promise((r) => {
+    open = r;
+  });
+  const sending = sent(['https://gofile.io/d/Again1']);
+  await waitFor(() => jd.flashgot.length === 1);
+  const duringSend = Date.now();
+  await sleep(1000); // JD2 の応答を待っている間
+  open();
+  await sending;
+  await waitFor(() => !!pendingOf()?.Again1?.seenAt);
+  chrome.alarms.onAlarm.emit({ name: 'jdWatch' });
+  await sleep(500);
+  assert.deepEqual(doneIds(), []);
+  assert.ok(pendingOf()?.Again1);
+
+  jd.downloads = [old, { ...jdLink(2, 'Again1', true), addedDate: duringSend }];
+  for (let i = 0; i < 2; i++) {
+    chrome.alarms.onAlarm.emit({ name: 'jdWatch' });
+    await sleep(500);
+  }
+  assert.deepEqual(doneIds(), ['Again1']);
+});
+
 test('JD2 待ち: 見張りの途中で JD2 につながらなくなっても、待ちのまま変えない', async () => {
   const entry = { sentAt: Date.now(), links: {} };
   chrome.storage.local.data.jdPending = { Gap111: entry };

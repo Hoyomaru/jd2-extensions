@@ -17,6 +17,8 @@ export const MISSING_CHECKS = 2;
 export interface JdLink {
   uuid: number;
   url?: string;
+  // JD2 に足された時刻（ミリ秒）
+  addedDate?: number;
   bytesLoaded?: number;
   bytesTotal?: number;
   speed?: number;
@@ -80,11 +82,13 @@ export interface SeenLink {
   running: boolean;
   // 最後に見た時、完了していたか
   done: boolean;
+  // 送る前から JD2 にあったか（前に落とした分など）
+  old?: boolean;
 }
 
 // storage.local の jdPending（JD2 で落とし終えるのを待っているコンテンツ）の 1 件
 export interface PendingEntry {
-  // 送った時刻
+  // 送り始めた時刻（これより前に JD2 に足されたリンクは、今回送った分ではない）
   sentAt: number;
   // 一覧（ダウンロード一覧かリンクグラバー）で最初に見た時刻
   seenAt?: number;
@@ -106,13 +110,15 @@ export function finishedBeforeMissing(seen: SeenLink, now: number): boolean {
   return receivedBeforeGone(seen, seen.total, now);
 }
 
-const seenOf = (l: JdLink, now: number): SeenLink => ({
+// sentAt: 送り始めた時刻。JD2 が足した時刻を返さない時は、今回送った分とみなす
+const seenOf = (l: JdLink, now: number, sentAt: number): SeenLink => ({
   bytes: l.bytesLoaded ?? 0,
   total: Math.max(l.bytesTotal ?? 0, 0),
   speed: l.speed ?? 0,
   at: now,
   running: !!l.running,
   done: jdLinkState(l) === 'done',
+  ...(l.addedDate && l.addedDate < sentAt ? { old: true } : {}),
 });
 
 export type PendingVerdict = 'done' | 'drop' | 'wait';
@@ -144,7 +150,7 @@ export function decidePending(
   if (goneEarly.length) {
     const missing = (entry.missing ?? 0) + 1;
     if (missing < MISSING_CHECKS) {
-      const links = { ...entry.links, ...seenAll(downloads, now) };
+      const links = { ...entry.links, ...seenAll(downloads, now, entry.sentAt) };
       return wait({ ...entry, ...(seenAt ? { seenAt } : {}), missing, links });
     }
     if (!goneEarly.every((id) => finishedBeforeMissing(entry.links[id]!, now))) return { verdict: 'drop', next: entry };
@@ -152,7 +158,7 @@ export function decidePending(
   // 消えたリンクは（受け取り終えていたので）完了として覚えておく
   const links: Record<string, SeenLink> = {};
   for (const id of gone) links[id] = { ...entry.links[id]!, done: true };
-  Object.assign(links, seenAll(downloads, now));
+  Object.assign(links, seenAll(downloads, now, entry.sentAt));
   const next: PendingEntry = { sentAt: entry.sentAt, links, ...(seenAt ? { seenAt } : {}) };
 
   if (!downloads.length && !gone.length) {
@@ -162,14 +168,19 @@ export function decidePending(
   }
   // リンクグラバーにまだ残っている（一部だけダウンロード一覧へ移した）間は待つ
   if (grabbed) return wait(next);
+  // 送る前から JD2 にあったリンクしかない。今回送った分はまだ出てきていないので、済みにしない
+  // （前に落とした後で足されたファイルを、落とさないまま済みにしないため）。時間がたっても出てこなければ外す
+  if (Object.values(links).every((s) => s.old)) {
+    return now - entry.sentAt >= NOT_SEEN_MS ? { verdict: 'drop', next } : wait(next);
+  }
   // 全部完了していて、前に見た時から数が変わっていない（JD2 がまだリンクを足している途中ではない）なら済み
   const allDone = Object.values(links).every((s) => s.done);
   const sameCount = known.length === Object.keys(links).length;
   return allDone && sameCount ? { verdict: 'done', next } : wait(next);
 }
 
-const seenAll = (downloads: JdLink[], now: number): Record<string, SeenLink> =>
-  Object.fromEntries(downloads.map((l) => [String(l.uuid), seenOf(l, now)]));
+const seenAll = (downloads: JdLink[], now: number, sentAt: number): Record<string, SeenLink> =>
+  Object.fromEntries(downloads.map((l) => [String(l.uuid), seenOf(l, now, sentAt)]));
 
 // ---- JD2 の接続先 ----
 // この拡張機能が JD2 を呼べるのは、manifest の host_permissions と、Origin を外す規則（background/origin-rule.ts）が
