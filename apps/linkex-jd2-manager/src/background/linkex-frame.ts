@@ -4,6 +4,7 @@ import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
 import { logLater } from './store';
 import { errorText } from '../shared/error-text';
+import { WALK_TIMEOUT_MS } from '../shared/walk';
 
 /**
  * 固定タブを使わず、拡張機能の裏のページ（offscreen.html）に埋め込んだ Linkex のドライブで API を呼ぶ。
@@ -248,7 +249,7 @@ export async function walkViaFrame(
         if (Date.now() - lastAlive > WALK_STALL_MS) resolve('stalled');
       }, 1000);
     });
-    const run = send<WalkResult | undefined>({ kind: 'walk', token, concurrency, path }, 30 * 60_000).catch(() => undefined);
+    const run = send<WalkResult | undefined>({ kind: 'walk', token, concurrency, path }, WALK_TIMEOUT_MS).catch(() => undefined);
     const result = await Promise.race([run, stalled]);
     if (result === 'stalled' || !result) {
       // 埋め込みの中で読み続けないよう止めておく（届かなくても構わない）

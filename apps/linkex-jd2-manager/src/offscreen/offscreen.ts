@@ -5,6 +5,7 @@
  */
 import { FRAME_RELOADED } from '../shared/linkex-transient';
 import { fromExtensionContext } from '../shared/message-guard';
+import { WALK_TIMEOUT_MS } from '../shared/walk';
 
 const FRAME_ORIGIN = 'https://www.linkex.io';
 const DRIVE_URL = `${FRAME_ORIGIN}/drive/all`;
@@ -29,15 +30,19 @@ let iframe = makeFrame();
 
 let nextId = 1;
 /**
- * 返事を待っている呼び出し（ID → 返事を返す関数と頼んだ時刻）。Service Worker は時間切れ（長くても30秒）で諦めるので、
- * 埋め込みから返事が来ないまま残ったものは、PENDING_MAX_MS で捨てる（残し続けると、長く動かすほど溜まる）
+ * 返事を待っている呼び出し（ID → 返事を返す関数と、捨ててよい時刻）。Service Worker は時間切れで諦めるので、
+ * 埋め込みから返事が来ないまま残ったものは捨てる（残し続けると、長く動かすほど溜まる）。
+ * Service Worker がまだ待っているうちに捨てると、読めているのに失敗になるので、その時間切れより長く残す
  */
-const pending = new Map<number, { resolve: (result: unknown) => void; at: number }>();
+const pending = new Map<number, { resolve: (result: unknown) => void; dropAt: number }>();
+/** ふつうの頼み（Service Worker の時間切れは長くても30秒） */
 const PENDING_MAX_MS = 5 * 60_000;
+/** 共有の読み取り */
+const PENDING_WALK_MAX_MS = WALK_TIMEOUT_MS + 60_000;
 
 function dropStale(now: number): void {
   for (const [id, p] of pending) {
-    if (now - p.at < PENDING_MAX_MS) continue;
+    if (now < p.dropAt) continue;
     p.resolve(undefined);
     pending.delete(id);
   }
@@ -75,9 +80,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse(undefined);
     return false;
   }
-  dropStale(Date.now());
+  const now = Date.now();
+  dropStale(now);
   const id = nextId++;
-  pending.set(id, { resolve: sendResponse, at: Date.now() });
+  const keepMs = message.body?.kind === 'walk' ? PENDING_WALK_MAX_MS : PENDING_MAX_MS;
+  pending.set(id, { resolve: sendResponse, dropAt: now + keepMs });
   iframe.contentWindow?.postMessage({ __linkexJd2: 'req', id, body: message.body }, FRAME_ORIGIN);
   return true; // 非同期で応答する（返事がなければ Service Worker 側の時間切れで諦める）
 });

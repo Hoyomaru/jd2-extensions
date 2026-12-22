@@ -23,6 +23,9 @@ export const WALK_MAX_DEPTH = 30;
 /** 1つのフォルダを読むページ数の上限 */
 export const WALK_MAX_PAGES = 500;
 
+/** 裏の埋め込みページで共有を読むのを待つ上限（件数が多いと、Linkex の速度制限に合わせて待つので長くかかる） */
+export const WALK_TIMEOUT_MS = 30 * 60_000;
+
 /** 読み切れなかったことを知らせる文（読み切れていれば null） */
 export function truncatedText(t: WalkTruncated | undefined): string | null {
   if (!t || (t.deepFolders <= 0 && t.pagedFolders <= 0)) return null;
