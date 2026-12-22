@@ -87,6 +87,8 @@ export function createFakeLinkex() {
     currentUid: '',
     /** 保存（非同期タスク）が終わるまでの時間 */
     copyMs: 1_000,
+    /** ドライブのページが埋め込みを断るか（E2E の偽のページが見る） */
+    refuseFrame: false,
     /** 応答の差し替え。null を返せば、いつもどおり答える */
     override: null as ((call: FakeCall) => FakeReply | null) | null,
 

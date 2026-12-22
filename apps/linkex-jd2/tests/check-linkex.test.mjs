@@ -19,6 +19,8 @@ const read = (path) => fs.readFileSync(new URL(`../src/${path}`, import.meta.url
 const sources = () => ({
   endpoints: read('shared/linkex-endpoints.ts'),
   bridge: read('background/linkex-bridge.ts'),
+  client: read('content/linkex-client.ts'),
+  accounts: read('shared/accounts.ts'),
   accountOps: read('content/account-ops.ts'),
   sharePage: read('content/share-page.ts'),
   shareEntry: read('entrypoints/content.ts'),

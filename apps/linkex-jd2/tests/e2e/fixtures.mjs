@@ -76,8 +76,8 @@ async function readBody(req) {
 function startLinkex(linkex) {
   return listen(
     https.createServer(selfSigned(LINKEX_HOST), async (req, res) => {
-      const send = (status, type, body) => {
-        res.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
+      const send = (status, type, body, headers = {}) => {
+        res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, ...headers });
         res.end(body);
       };
       const { pathname } = new URL(req.url, `https://${LINKEX_HOST}`);
@@ -87,7 +87,8 @@ function startLinkex(linkex) {
         return send(200, 'application/json', JSON.stringify(linkex.handle(method, apiPath, payload)));
       }
       if (pathname.endsWith('.js')) return send(200, 'text/javascript', DRIVE_MODULE);
-      if (pathname.startsWith('/drive/')) return send(200, 'text/html', drivePage(linkex));
+      if (pathname.startsWith('/drive/'))
+        return send(200, 'text/html', drivePage(linkex), linkex.refuseFrame ? { 'x-frame-options': 'DENY' } : {});
       // 共有ページ。通信部品のスクリプトの置き場所だけがドライブと違う
       if (pathname.startsWith('/f/'))
         return send(200, 'text/html', drivePage(linkex).replace('/drive/assets/', '/landing/assets/'));

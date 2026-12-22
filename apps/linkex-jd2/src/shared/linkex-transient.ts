@@ -37,17 +37,19 @@ const RATE_LIMIT_WAIT_MS = 15_000;
 /** Retry-After が長すぎても、これより長くは待たない（その後は件の一時的な失敗として扱われる） */
 const RATE_LIMIT_WAIT_MAX_MS = 60_000;
 
-/**
- * attempt 回目（0 から）の呼び直しの前に待つミリ秒。呼び直さないなら null。
- * 429 は Retry-After があればそれに合わせ、15秒〜60秒の範囲で待つ
- */
+/** 429 の後に待つミリ秒。Retry-After があればそれに合わせ、15秒〜60秒の範囲で待つ */
+export function rateLimitWait(retryAfterMs: number | null | undefined): number {
+  return Math.min(RATE_LIMIT_WAIT_MAX_MS, Math.max(RATE_LIMIT_WAIT_MS, retryAfterMs ?? 0));
+}
+
+/** attempt 回目（0 から）の呼び直しの前に待つミリ秒。呼び直さないなら null */
 export function linkexRetryDelay(
   method: 'get' | 'post',
   f: { error: string; status?: number | null; detail?: unknown; retryAfterMs?: number | null },
   attempt: number,
 ): number | null {
   if (attempt >= RETRY_DELAYS_MS.length || !mayRetryLinkex(method, f)) return null;
-  if (f.status === 429) return Math.min(RATE_LIMIT_WAIT_MAX_MS, Math.max(RATE_LIMIT_WAIT_MS, f.retryAfterMs ?? 0));
+  if (f.status === 429) return rateLimitWait(f.retryAfterMs);
   return RETRY_DELAYS_MS[attempt];
 }
 

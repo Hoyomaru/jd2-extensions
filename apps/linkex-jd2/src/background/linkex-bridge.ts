@@ -1,15 +1,15 @@
 import type { AccountsSnapshot } from '../shared/accounts';
-import type { WalkedFile } from '../shared/walk';
+import { driveClient, walkClient } from '../content/linkex-client';
+import { REFRESH_TOKEN_MEMORY_MS } from '../shared/accounts';
+import { ACCOUNT_CHANGED, parseRetryAfter, rateLimitWait } from '../shared/linkex-transient';
+import { WALK_MAX_DEPTH, WALK_MAX_PAGES, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 
 /**
  * Linkex Web版のページ内（MAIN world）で実行される関数。
- * chrome.scripting.executeScript で文字列化して送られるため、
- * この関数の外にある変数や関数は一切参照してはいけない。
+ * 裏の埋め込みページ（content/drive-frame.ts）と、固定タブ・共有ページに入れる linkex-page.js（content/linkex-page.ts）に入る。
+ * Service Worker からは型だけを import する（関数は linkex-page-call.ts から名前で呼ぶ）。
  *
- * Web版ドライブ本体（/drive/assets/js/index-<hash>.js）を import() すると、
- * ページが使っているのと同じモジュールの実体が返る。その中から
- * get / post / instance を持つ「通信用の部品」を形で探して使う。
- * こうするとページと同じ署名・ログイン情報が自動で付く。
+ * ページ自身の通信部品（content/linkex-client.ts）を使うので、ページと同じ署名・ログイン情報が自動で付く。
  */
 export interface BridgeRequest {
   method: 'get' | 'post';
@@ -52,46 +52,12 @@ export type WalkResult =
  * 共有の中身をフォルダごとにたどり、ファイルを全部集める（ページ内で実行）。
  * ページとのやり取りを1回にまとめ、フォルダは数本ずつ並行して読む。
  * path（共有のいちばん上からのフォルダ名の並び）があれば、名前を1段ずつたどってそのフォルダを決め、そこから下だけを読む。
- * linkexBridgeCall と同じく、外の変数や関数を参照してはいけない。
  */
 export async function linkexBridgeWalkShare(token: string, concurrency: number, path: string[] = []): Promise<WalkResult> {
   try {
-    // ドライブのページでも共有ページでも動く。共有の中身はログインなしで読めるので、
-    // 共有ページ（/landing/assets/js/index-*.js）の通信用の部品でもよい
-    const w = window as unknown as { __linkexJd2WalkClient?: any };
-    if (!w.__linkexJd2WalkClient) {
-      const sources = [
-        ...Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).map((s) => s.src),
-        ...performance.getEntriesByType('resource').map((e) => e.name),
-      ];
-      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
-      const fromLinkex = (u: string) => {
-        try {
-          const url = new URL(u);
-          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
-        } catch {
-          return false;
-        }
-      };
-      const linkexSources = sources.filter(fromLinkex);
-      const src =
-        linkexSources.find((s) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s)) ??
-        linkexSources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
-      if (!src) return { ok: false, error: 'index_not_found' };
-      const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
-      const client = Object.values(mod).find(
-        (v: any) =>
-          v &&
-          typeof v === 'object' &&
-          typeof v.get === 'function' &&
-          typeof v.post === 'function' &&
-          v.instance &&
-          typeof v.instance.request === 'function',
-      );
-      if (!client) return { ok: false, error: 'client_not_found' };
-      w.__linkexJd2WalkClient = client;
-    }
-    const client = w.__linkexJd2WalkClient;
+    const found = await walkClient();
+    if (!found.ok) return found;
+    const { client } = found;
     const config = { skipGlobalMessage: true };
     let requests = 0;
 
@@ -100,15 +66,15 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     page.__linkexJd2WalkProgress ??= {};
     const progressStore = page.__linkexJd2WalkProgress as Record<string, any>;
     const progress = { files: 0, bytes: 0, folders: 0, requests: 0, waitSec: 0, done: false };
-    // 共有全体とその中のフォルダは別々に持つ（shared/walk.ts の walkKey と同じ決まり）
-    const walkKey = [token, ...path].join('\u0000');
-    progressStore[walkKey] = progress;
+    // 共有全体とその中のフォルダは別々に持つ
+    const key = walkKey(token, path);
+    progressStore[key] = progress;
     // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
     // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
     const startedAt = Date.now();
     page.__linkexJd2WalkCancel ??= {};
     const cancelStore = page.__linkexJd2WalkCancel as Record<string, number>;
-    const cancelled = () => (cancelStore[walkKey] ?? 0) > startedAt;
+    const cancelled = () => (cancelStore[key] ?? 0) > startedAt;
 
     // すべての通信をまとめて concurrency 本までに抑える
     let running = 0;
@@ -177,11 +143,9 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
               // ほかのページや画面の分も数えられているので、枠が空くまで（最長1分）まとめて待つ
               since429 ||= Date.now();
               if (Date.now() - since429 > 10 * 60_000) throw e;
-              // Retry-After があればそれに合わせる（15秒〜60秒。shared/linkex-transient.ts の linkexRetryDelay と同じ決まり）
-              const h = e?.response?.headers;
-              const raw = String(h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : '') ?? '').trim();
-              const after = /^\d+$/.test(raw) ? Number(raw) * 1000 : Math.max(0, (Date.parse(raw) || 0) - Date.now());
-              rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + Math.min(60_000, Math.max(15_000, after)));
+              // Retry-After があればそれに合わせる
+              const now = Date.now();
+              rate.blockedUntil = Math.max(rate.blockedUntil, now + rateLimitWait(parseRetryAfter(retryAfterOf(e), now)));
               continue;
             }
             const temporary = status === 0 || status >= 500;
@@ -207,9 +171,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         need_parents: false,
       });
 
-    // 上限（shared/walk.ts の WALK_MAX_DEPTH・WALK_MAX_PAGES と同じ値）を超えて読まなかった分。黙って捨てず、呼び出し側に知らせる
-    const MAX_DEPTH = 30;
-    const MAX_PAGES = 500;
+    // 上限を超えて読まなかった分。黙って捨てず、呼び出し側に知らせる
     const truncated = { deepFolders: 0, pagedFolders: 0 };
 
     /** 1ページ分を、そのフォルダのファイルとサブフォルダに分ける */
@@ -223,7 +185,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         const t = String(f.type ?? f.fileType ?? '').toLowerCase();
         const folder = t === 'folder' || t === 'dir' || f.isDir === true || f.isFolder === true;
         if (folder) {
-          if (job.depth < MAX_DEPTH)
+          if (job.depth < WALK_MAX_DEPTH)
             subs.push({ id: String(f.id), folders: [...job.folders, String(f.name ?? '')], depth: job.depth + 1 });
           else truncated.deepFolders++;
         } else {
@@ -257,7 +219,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       const pg = first?.pagination;
       // 総ページ数の見込み。分かれば2ページ目以降をまとめて並行に読む
       const guess = Math.min(
-        MAX_PAGES,
+        WALK_MAX_PAGES,
         Number(pg?.totalPages) || (Number(pg?.total) ? Math.ceil(Number(pg.total) / PAGE_SIZE) : 1),
       );
       let lastData = first;
@@ -271,12 +233,12 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         const last = pages[pages.length - 1];
         return (lastData?.pagination?.hasNext ?? last.count >= PAGE_SIZE) && last.count > 0;
       };
-      for (let page = pages.length + 1; page <= MAX_PAGES; page++) {
+      for (let page = pages.length + 1; page <= WALK_MAX_PAGES; page++) {
         if (!hasMore()) break;
         lastData = await fetchPage(job, page);
         pages.push(split(job, lastData));
       }
-      if (pages.length >= MAX_PAGES && hasMore()) truncated.pagedFolders++;
+      if (pages.length >= WALK_MAX_PAGES && hasMore()) truncated.pagedFolders++;
       const subs = pages.flatMap((p) => p.subs);
       const children = await Promise.all(subs.map(walk));
       return [...pages.flatMap((p) => p.own), ...children.flat()];
@@ -285,7 +247,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     /** フォルダの中を全ページ読み、その直下の項目を返す（名前をたどるため） */
     const listAll = async (id: string | undefined): Promise<any[]> => {
       const items: any[] = [];
-      for (let page = 1; page <= 500; page++) {
+      for (let page = 1; page <= WALK_MAX_PAGES; page++) {
         const data = await fetchPage({ id, folders: [], depth: 0 }, page);
         const list: any[] = Array.isArray(data?.list) ? data.list : [];
         items.push(
@@ -350,16 +312,26 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
   }
 }
 
-/**
- * linkexBridgeWalkShare で読んでいる最中の共有（path があればその中のフォルダ）を止める。
- * ページ内で実行するので、外の変数を参照してはいけない（キーは shared/walk.ts の walkKey と同じ決まり）
- */
+/** 失敗の応答に付いている Retry-After（そのままの値。無ければ null） */
+function retryAfterOf(e: any): unknown {
+  const h = e?.response?.headers;
+  return h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : null) ?? null;
+}
+
+/** linkexBridgeWalkShare で読んでいる最中の共有（path があればその中のフォルダ）を止める */
 export function linkexBridgeCancelWalk(token: string, path: string[] = []): void {
   const page = window as any;
   page.__linkexJd2WalkCancel ??= {};
-  page.__linkexJd2WalkCancel[[token, ...path].join('\u0000')] = Date.now();
+  page.__linkexJd2WalkCancel[walkKey(token, path)] = Date.now();
 }
 
+/** linkexBridgeWalkShare の途中経過。読んでいなければ null */
+export function linkexWalkProgress(token: string, path: string[] = []): Omit<WalkProgress, 'at' | 'phase'> | null {
+  const p = (window as any).__linkexJd2WalkProgress?.[walkKey(token, path)];
+  return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
+}
+
+/** Linkex の API を1回呼ぶ */
 export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult> {
   const toPlain = (value: unknown): unknown => {
     try {
@@ -370,51 +342,16 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
   };
 
   try {
-    const w = window as unknown as { __linkexJd2Client?: any; __linkexJd2KeepAlive?: boolean };
+    const w = window as unknown as { __linkexJd2KeepAlive?: boolean };
     // Edge（Chromium）は裏に回ったタブを凍結するが、Web Lock を持っているページは凍結しない。
     // 鍵を取ったまま返さないことで、処理用のタブが凍結されないようにする（読み込み直すと外れるので、そのたびに取り直す）
     if (!w.__linkexJd2KeepAlive && navigator.locks) {
       w.__linkexJd2KeepAlive = true;
       void navigator.locks.request('linkex-jd2-keep-alive', () => new Promise<void>(() => undefined));
     }
-    if (!w.__linkexJd2Client) {
-      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
-      const fromLinkex = (u: string) => {
-        try {
-          const url = new URL(u);
-          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
-        } catch {
-          return false;
-        }
-      };
-      const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
-      const fromScripts = Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
-        .map((s) => s.src)
-        .find((src) => fromLinkex(src) && pattern.test(src));
-      const fromResources = performance
-        .getEntriesByType('resource')
-        .map((e) => e.name)
-        .find((name) => fromLinkex(name) && pattern.test(name));
-      const src = fromScripts ?? fromResources;
-      if (!src) return { ok: false, error: 'index_not_found' };
-
-      const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
-      const client = Object.values(mod).find(
-        (v: any) =>
-          v &&
-          typeof v === 'object' &&
-          typeof v.get === 'function' &&
-          typeof v.post === 'function' &&
-          v.instance &&
-          typeof v.instance.request === 'function',
-      );
-      if (!client) return { ok: false, error: 'client_not_found' };
-      w.__linkexJd2Client = client;
-      // 応答がないときに「通信が返ってきたか」を調べられるよう、通信の記録を多めに残す（初期値は250件）
-      performance.setResourceTimingBufferSize(5000);
-    }
-
-    const client = w.__linkexJd2Client;
+    const found = await driveClient();
+    if (!found.ok) return found;
+    const { client } = found;
     // 送る直前に、頼んだときのアカウントのままかを確かめる（保存・コピー探し・削除を、切り替わった先で行わないため）。
     // ここから送るまでに待ちを入れないこと。アカウントが読めなければ、違うとは決めずに送る
     if (req.expectUid) {
@@ -424,7 +361,7 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       } catch {
         // 読めなければ「分からない」
       }
-      if (typeof uid === 'string' && uid && uid !== req.expectUid) return { ok: false, error: 'account_changed' };
+      if (typeof uid === 'string' && uid && uid !== req.expectUid) return { ok: false, error: ACCOUNT_CHANGED };
     }
     // 画面にエラー表示を出さないよう skipGlobalMessage を付ける
     const config = { skipGlobalMessage: true };
@@ -441,6 +378,8 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1));
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, depth + 1)]));
     };
+    const rawRetryAfter = retryAfterOf(e);
+    const retryAfter = rawRetryAfter === null ? null : String(rawRetryAfter);
     const authEntries: [string, string][] = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -462,11 +401,7 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       error: String(e?.message ?? e),
       detail: toPlain(e?.data ?? e?.response?.data ?? null),
       status: Number(e?.response?.status ?? e?.status) || null,
-      retryAfter: (() => {
-        const h = e?.response?.headers;
-        const v = h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : null);
-        return v === undefined || v === null ? null : String(v);
-      })(),
+      retryAfter,
       authEntries,
     };
   }
@@ -474,12 +409,9 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
 
 /**
  * Web版に覚えさせてあるアカウントの一覧を読む（ページ内で実行）。トークンの中身は返さない。
- * linkexBridgeCall と同じく、外の変数や関数を参照してはいけない。
  * 一覧が無い・読めなければ null
  */
 export function linkexReadAccounts(now: number = Date.now()): AccountsSnapshot | null {
-  /** Web版の REFRESH_TOKEN_MEMORY_MS（shared/accounts.ts と同じ値） */
-  const MEMORY_MS = 480 * 60 * 60 * 1000;
   let root: any;
   try {
     const raw = localStorage.getItem('linkex_user_cache_v1');
@@ -524,16 +456,11 @@ export function linkexReadAccounts(now: number = Date.now()): AccountsSnapshot |
       removed.push(a.uid);
       return false;
     }
-    return a.stampAt === 0 || (a.stampAt > 0 && now - a.stampAt <= MEMORY_MS);
+    return a.stampAt === 0 || (a.stampAt > 0 && now - a.stampAt <= REFRESH_TOKEN_MEMORY_MS);
   });
   return { currentUid: typeof root.currentUid === 'string' ? root.currentUid : null, accounts, removed };
 }
 
-/**
- * Web版の「アカウントを切り替え」（setActiveCachedUser と switchToCachedAccount）と同じ書き換えをして、
- * ほかのタブに知らせる（ページ内で実行）。外の変数や関数を参照してはいけない。
- * 切り替え先が無い・期限切れ・ログイン情報が無いときは、何も書き換えずに断る
- */
 /** linkexImportAccounts の結果 */
 export interface ImportAccountsResult {
   ok: boolean;
@@ -545,7 +472,7 @@ export interface ImportAccountsResult {
 }
 
 /**
- * CSVから読んだアカウントを Web版の保存場所に足す（ページ内で実行。外の変数を参照してはいけない）。
+ * CSVから読んだアカウントを Web版の保存場所に足す（ページ内で実行）。
  * すでにあって期限内のもの・今使っているものは触らない。期限切れのものと、Web版で外したもの（ログイン情報が無い）は入れ直す
  */
 export function linkexImportAccounts(
@@ -553,8 +480,6 @@ export function linkexImportAccounts(
   now: number,
 ): ImportAccountsResult {
   const KEY = 'linkex_user_cache_v1';
-  /** Web版の REFRESH_TOKEN_MEMORY_MS（shared/accounts.ts と同じ値） */
-  const MEMORY_MS = 480 * 60 * 60 * 1000;
   const result: ImportAccountsResult = { ok: true, added: 0, renewed: 0, skipped: [] };
   let root: any;
   try {
@@ -575,7 +500,8 @@ export function linkexImportAccounts(
       const cred = old.credentials && typeof old.credentials === 'object' ? old.credentials : {};
       const hasSecret = !!cred.token || !!cred.refreshToken;
       const stamp = typeof cred.refreshTokenUpdatedAt === 'number' ? cred.refreshTokenUpdatedAt : (old._meta?.updatedAt ?? 0);
-      const fresh = typeof stamp === 'number' && Number.isFinite(stamp) && (stamp === 0 || now - stamp <= MEMORY_MS);
+      const fresh =
+        typeof stamp === 'number' && Number.isFinite(stamp) && (stamp === 0 || now - stamp <= REFRESH_TOKEN_MEMORY_MS);
       if (hasSecret && fresh) {
         result.skipped.push({ uid: e.uid, reason: 'すでにあります' });
         continue;
@@ -601,13 +527,16 @@ export function linkexImportAccounts(
   return result;
 }
 
+/**
+ * Web版の「アカウントを切り替え」（setActiveCachedUser と switchToCachedAccount）と同じ書き換えをして、
+ * ほかのタブに知らせる（ページ内で実行）。
+ * 切り替え先が無い・期限切れ・ログイン情報が無いときは、何も書き換えずに断る
+ */
 export function linkexSwitchAccount(
   toUid: string,
   now: number,
 ): { ok: true; fromUid: string | null } | { ok: false; error: 'not_found' | 'expired' | 'no_secret' | 'unreadable' } {
   const KEY = 'linkex_user_cache_v1';
-  /** Web版の REFRESH_TOKEN_MEMORY_MS（shared/accounts.ts と同じ値） */
-  const MEMORY_MS = 480 * 60 * 60 * 1000;
   let root: any;
   try {
     root = JSON.parse(localStorage.getItem(KEY) ?? '');
@@ -622,7 +551,7 @@ export function linkexSwitchAccount(
   if (!cred.token && !cred.refreshToken) return { ok: false, error: 'no_secret' };
   // Web版の isRememberedAccountFresh と同じ。時刻が無ければ期限なし、数値でなければ期限切れ
   const stamp = typeof cred.refreshTokenUpdatedAt === 'number' ? cred.refreshTokenUpdatedAt : (target._meta?.updatedAt ?? 0);
-  if (typeof stamp !== 'number' || !Number.isFinite(stamp) || (stamp !== 0 && now - stamp > MEMORY_MS)) {
+  if (typeof stamp !== 'number' || !Number.isFinite(stamp) || (stamp !== 0 && now - stamp > REFRESH_TOKEN_MEMORY_MS)) {
     return { ok: false, error: 'expired' };
   }
 

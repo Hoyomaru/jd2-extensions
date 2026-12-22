@@ -5,11 +5,12 @@ import {
   linkexImportAccounts,
   linkexReadAccounts,
   linkexSwitchAccount,
+  linkexWalkProgress,
   type BridgeRequest,
 } from '../background/linkex-bridge';
 import { accountTraffic, findDriveClient, refreshAccount } from './account-ops';
+import { DRIVE_SCRIPT } from './linkex-client';
 import { isOwnExtensionParent, PARENT_ID_ATTR } from '../shared/frame-parent';
-import { walkKey } from '../shared/walk';
 import { errorText } from '../shared/error-text';
 
 /**
@@ -67,13 +68,12 @@ export function startDriveFrame(): void {
 async function handle(body: FrameRequest): Promise<unknown> {
   switch (body.kind) {
     case 'ping': {
-      const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
       const ready =
         document.readyState !== 'loading' &&
         (Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).some((s) =>
-          pattern.test(s.src),
+          DRIVE_SCRIPT.test(s.src),
         ) ||
-          performance.getEntriesByType('resource').some((e) => pattern.test(e.name)));
+          performance.getEntriesByType('resource').some((e) => DRIVE_SCRIPT.test(e.name)));
       return { ok: true, ready, path: location.pathname };
     }
     case 'call': {
@@ -125,9 +125,7 @@ async function handle(body: FrameRequest): Promise<unknown> {
       const client = await findDriveClient();
       return client ? accountTraffic(body.uid, client) : undefined;
     }
-    case 'progress': {
-      const p = (window as any).__linkexJd2WalkProgress?.[walkKey(body.token, body.path)];
-      return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
-    }
+    case 'progress':
+      return linkexWalkProgress(body.token, body.path);
   }
 }

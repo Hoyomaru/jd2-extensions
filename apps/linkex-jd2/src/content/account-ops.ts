@@ -3,10 +3,9 @@
  * - ログイン情報をその場で更新する（Web版がトークンを更新するときと同じ通信と書き戻し方）
  * - 切り替えずに転送量を聞く（そのアカウントの token を付けて呼ぶ）
  * トークンはページの中で使って書き戻すだけで、外（Service Worker）には返さない。
- * 埋め込みでしか使わない（固定タブには送らない）ので、ほかの関数を使ってよい。
  */
 
-import { isLinkexUrl } from '../shared/linkex-origin.ts';
+import { driveClient } from './linkex-client';
 
 const KEY = 'linkex_user_cache_v1';
 
@@ -125,24 +124,8 @@ export async function accountTraffic(uid: string, client: DriveClient): Promise<
   }
 }
 
-/** ページの通信部品を探す（linkexBridgeCall が見つけて覚えたものがあれば、それを使う） */
+/** ドライブの通信部品。見つからなければ null */
 export async function findDriveClient(): Promise<DriveClient | null> {
-  const w = window as unknown as { __linkexJd2Client?: DriveClient };
-  if (w.__linkexJd2Client) return w.__linkexJd2Client;
-  const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
-  const src =
-    Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
-      .map((s) => s.src)
-      .find((s) => isLinkexUrl(s) && pattern.test(s)) ??
-    performance
-      .getEntriesByType('resource')
-      .map((e) => e.name)
-      .find((n) => isLinkexUrl(n) && pattern.test(n));
-  if (!src) return null;
-  const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
-  const client = Object.values(mod).find(
-    (v: any) => v && typeof v === 'object' && typeof v.get === 'function' && typeof v.post === 'function' && v.instance,
-  ) as DriveClient | undefined;
-  if (client) w.__linkexJd2Client = client;
-  return client ?? null;
+  const found = await driveClient();
+  return found.ok ? found.client : null;
 }
