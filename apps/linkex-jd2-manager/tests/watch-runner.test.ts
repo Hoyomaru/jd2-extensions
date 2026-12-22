@@ -22,6 +22,8 @@ function setup(opts: {
   walk?: (token: string, background: boolean) => Promise<WatchWalkResult>;
   engine?: EngineState;
   startFails?: boolean;
+  /** キューに足す直前に呼ぶ（例外を投げると、足せなかったことになる） */
+  beforeAdd?: () => void;
 }) {
   let stored: unknown = opts.watches ?? [];
   const calls = {
@@ -42,6 +44,7 @@ function setup(opts: {
       return opts.walk ? opts.walk(token, o.background) : Promise.resolve({ ok: false, error: 'no stub' });
     },
     addToQueue: async (shares) => {
+      opts.beforeAdd?.();
       calls.added.push(shares);
       const files = shares.flatMap((s) => s.files);
       return { added: files.length, addedBytes: files.reduce((n, f) => n + (f.size ?? 0), 0), alreadyQueued: 0, sameContent: 0 };
@@ -144,6 +147,43 @@ test('追加だけ: キューに足すが開始しない', async () => {
   assert.equal(calls.added.length, 1);
   assert.equal(calls.starts, 0);
   assert.equal(calls.notified.length, 1);
+});
+
+test('新着をキューに足せなければ、基準に足さずに理由を残し、次に読み直したときにもう一度足す', async () => {
+  let fails = true;
+  const { runner, calls, watches } = setup({
+    watches: [watching('add', ['1'])],
+    walk: async () => ok([file('1'), file('2')]),
+    beforeAdd: () => {
+      if (fails) throw new Error('boom');
+    },
+  });
+  const [failed] = await runner.checkWatchesNow('T');
+  assert.match(failed.error ?? '', /キューに足せませんでした: boom/);
+  assert.deepEqual(watches()[0].knownIds, ['1']);
+  assert.match(watches()[0].error ?? '', /キューに足せませんでした: boom/);
+  assert.equal(watches()[0].attemptAt, NOW);
+  assert.equal(calls.notified.length, 0);
+  assert.ok(calls.logs.some(([level, m]) => level === 'warn' && /キューに足せませんでした.*: boom/.test(m)));
+
+  fails = false;
+  assert.deepEqual(await runner.checkWatchesNow('T'), [{ token: 'T', fresh: 1, added: 1 }]);
+  assert.deepEqual(watches()[0].knownIds, ['1', '2']);
+  assert.equal(watches()[0].error, undefined);
+});
+
+test('新着は、キューに足し終えてから基準に足す（足す前に止まっても、次に読み直したときに見つかる）', async () => {
+  let knownAtAdd: string[] = [];
+  const ctx = setup({
+    watches: [watching('add', ['1'])],
+    walk: async () => ok([file('1'), file('2')]),
+    beforeAdd: () => {
+      knownAtAdd = [...ctx.watches()[0].knownIds];
+    },
+  });
+  await ctx.runner.checkWatchesNow('T');
+  assert.deepEqual(knownAtAdd, ['1']);
+  assert.deepEqual(ctx.watches()[0].knownIds, ['1', '2']);
 });
 
 test('知らせるだけ: キューに足さず新着として残し、押すと専用ページで追加できると知らせる', async () => {
