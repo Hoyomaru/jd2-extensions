@@ -534,6 +534,7 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
       // 途中でほかの件がタブを読み込み直すと、空の返事になることがある。読み込みを待ってやり直す
       if (!result.ok && result.error === 'no_result' && reloadEpoch !== epoch && attempt < MAX_FROZEN_RELOADS) {
         await reloading.get(tabId)?.catch(() => undefined);
+        if (!mayResend(req)) return notResent(req);
         continue;
       }
       return result;
@@ -542,6 +543,7 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
         // 同時に動いているほかの件がタブを読み込み直すと、こちらの命令は途中で失敗する。読み込みを待ってやり直す
         if (reloadEpoch === epoch || attempt >= MAX_FROZEN_RELOADS) throw e;
         await reloading.get(tabId)?.catch(() => undefined);
+        if (!mayResend(req)) return notResent(req);
         continue;
       }
       if (e instanceof TabTimeoutError) {
@@ -562,12 +564,7 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
       await reloadAndWait(tabId);
       // 保存は、頼みがもう届いていると送り直したぶん二重に保存してしまう。送り直さずに一時的な失敗として返し、
       // できたコピーは次の周回のコピー探しで拾う（できていなければ、時間切れの後に保存し直す）
-      if (!mayResend(req)) {
-        return {
-          ok: false,
-          error: `timeout: Linkexのタブが応答しなかったため、二重に保存しないよう送り直していません（${req.path}）`,
-        };
-      }
+      if (!mayResend(req)) return notResent(req);
     }
   }
 }
@@ -579,6 +576,14 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
  */
 function mayResend(req: BridgeRequest): boolean {
   return !(req.method === 'post' && /\/file\/copy$/.test(req.path));
+}
+
+/** 届いたか分からない保存を、送り直さずに返す一時的な失敗 */
+function notResent(req: BridgeRequest): BridgeResult {
+  return {
+    ok: false,
+    error: `timeout: Linkexのタブが読み込み直されて返事がなかったため、二重に保存しないよう送り直していません（${req.path}）`,
+  };
 }
 
 let frozenReloads = 0;
