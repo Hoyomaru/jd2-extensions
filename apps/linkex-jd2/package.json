@@ -24,11 +24,11 @@
     "check": "biome ci"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@playwright/test": "1.65.2",
-    "@types/chrome": "^0.3.9",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.1",
+    "@types/chrome": "^0.3.10",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vitest": "5.1.2"
   }
 }
