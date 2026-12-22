@@ -23,6 +23,8 @@
 - **専用ページ**（`dashboard.html`）とポップアップ（`popup.html`）
   - 画面の共通部品は `src/ui/` に置きます。要素の作り方・進み具合のバー・キー付きの一覧の差分描画は `dom.ts`（使い回すかの決め方は `src/shared/reconcile.ts`）、開け閉めできるまとまりは `disclosure.ts`（開閉はボタン（`aria-expanded`）で行い、操作のボタンは見出しのボタンの外に並べます）
   - キューの一覧は、変わった行だけ作り直します（キューは処理中に何度も変わるので、選んでいたボタンやスクロールの位置を保つため）。共有の開閉は、利用者が開け閉めしたものだけ覚えます
-- **共有ページのパネル**（`src/content/share-page.ts`）：Shadow DOM の中に描くので、Linkexの画面を崩しません
+- **共有ページのパネル**（`src/content/share-page.ts`）：Shadow DOM の中に描くので、Linkexの画面を崩しません。このファイルはパネルの組み立てと、URL が変わったときの付け直しだけを持ちます
   - `share-panel-style.ts`：アイコンと CSS。`share-panel-context.ts`：部品どうしで使う共通の道具の形
   - `share-folder.ts`：ページのパンくずから、今開いているフォルダを読む
+  - `share-panel-status.ts`：全体の状態と、このリンクの進み具合。`share-panel-watch.ts`：「新着を見張る」
+  - `share-panel-adding.ts`：「全部キューに追加」「選んで追加」と、フォルダからの追加
