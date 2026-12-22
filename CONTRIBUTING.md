@@ -6,7 +6,7 @@
 
 | ファイル | 内容 |
 | --- | --- |
-| `apps/linkex-jd2/` | Linkex JD2 |
+| `apps/linkex-jd2-manager/` | Linkex JD2 Manager |
 | `apps/gofile-jd2-manager/` | Gofile JD2 Manager |
 | `packages/jd2-common/` | 2 つで動きに差のない部品。両方から相対パスで読み込む |
 | `docs/` | リポジトリ全体の経緯（`history.md`）と、README のバナー |
@@ -32,14 +32,14 @@
 ## 準備と確かめ方
 
 ```
-cd apps/linkex-jd2        # または apps/gofile-jd2-manager
+cd apps/linkex-jd2-manager        # または apps/gofile-jd2-manager
 npm ci
 npm test
 ```
 
 push の前に通すコマンドは、拡張機能ごとに違います。
 
-- Linkex JD2：[ビルドとテスト](apps/linkex-jd2/docs/dev/development.md)
+- Linkex JD2 Manager：[ビルドとテスト](apps/linkex-jd2-manager/docs/dev/development.md)
 - Gofile JD2 Manager：[ビルドとテスト](apps/gofile-jd2-manager/docs/dev/development.md)
 
 > [!WARNING]
@@ -56,6 +56,6 @@ push の前に通すコマンドは、拡張機能ごとに違います。
 ## 版を出す
 
 1. `package.json` の版を上げ、`CHANGELOG.md` の「未リリース」の中身を、その版の欄に移します
-2. PR をマージしたら、`linkex-jd2-v2.11.0` や `gofile-jd2-manager-v0.13.0` のようなタグを push します
+2. PR をマージしたら、`linkex-jd2-manager-v2.12.0` や `gofile-jd2-manager-v0.13.0` のようなタグを push します
 3. `.github/workflows/release.yml` が、ZIP を付けた「下書き」の Release を作ります
 4. 説明を `CHANGELOG.md` のその版の欄に差し替え、ZIP が付いているのを確かめてから公開します

@@ -6,11 +6,11 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 
 [JDownloader 2](https://jdownloader.org/)（JD2）と一緒に使う、個人用のブラウザ拡張機能を 2 つ置いています。2 つは別々の拡張機能で、片方だけでも使えます。
 
-![Linkex JD2 の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](apps/linkex-jd2/docs/images/dashboard-2.11.png)
+![Linkex JD2 Manager の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](apps/linkex-jd2-manager/docs/images/dashboard-2.11.png)
 
 ## 何ができるか
 
-- **[Linkex JD2](apps/linkex-jd2/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
+- **[Linkex JD2 Manager](apps/linkex-jd2-manager/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
 - **[Gofile JD2 Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：Gofile のページから JD2 へ送り、消えたページや重複したタブを片付ける
 
 ## 最初に読むこと
@@ -20,13 +20,13 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 
 - 個人用に作ったものです。不具合の報告は歓迎しますが、対応できるとは限りません
 - Gofile JD2 Manager は、条件に合うタブを**自動で閉じます**（[判定のしくみと、閉じないための決まり](apps/gofile-jd2-manager/docs/detection.md)）
-- Linkex JD2 の設定「残ったファイルを片付ける」をオンにすると、**Linkex の自分のストレージに元からあったファイルも消えます**。初期値はオフです（[設定](apps/linkex-jd2/docs/settings.md)）
+- Linkex JD2 Manager の設定「残ったファイルを片付ける」をオンにすると、**Linkex の自分のストレージに元からあったファイルも消えます**。初期値はオフです（[設定](apps/linkex-jd2-manager/docs/settings.md)）
 
 ## ダウンロード
 
 | 拡張機能 | ダウンロード | 変わったこと |
 | --- | --- | --- |
-| Linkex JD2 | [Releases（linkex-jd2）](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) | [CHANGELOG](apps/linkex-jd2/CHANGELOG.md) |
+| Linkex JD2 Manager | [Releases（linkex-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2-manager&expanded=true) | [CHANGELOG](apps/linkex-jd2-manager/CHANGELOG.md) |
 | Gofile JD2 Manager | [Releases（gofile-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) | [CHANGELOG](apps/gofile-jd2-manager/CHANGELOG.md) |
 
 > [!NOTE]
@@ -34,11 +34,11 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 
 ## 使い方・困ったとき
 
-| | Linkex JD2 | Gofile JD2 Manager |
+| | Linkex JD2 Manager | Gofile JD2 Manager |
 | --- | --- | --- |
-| 入れ方・更新 | [install.md](apps/linkex-jd2/docs/install.md) | [install.md](apps/gofile-jd2-manager/docs/install.md) |
-| 使い方の目次 | [docs/](apps/linkex-jd2/docs/README.md) | [docs/](apps/gofile-jd2-manager/docs/README.md) |
-| 困ったとき | [troubleshooting.md](apps/linkex-jd2/docs/troubleshooting.md) | [troubleshooting.md](apps/gofile-jd2-manager/docs/troubleshooting.md) |
+| 入れ方・更新 | [install.md](apps/linkex-jd2-manager/docs/install.md) | [install.md](apps/gofile-jd2-manager/docs/install.md) |
+| 使い方の目次 | [docs/](apps/linkex-jd2-manager/docs/README.md) | [docs/](apps/gofile-jd2-manager/docs/README.md) |
+| 困ったとき | [troubleshooting.md](apps/linkex-jd2-manager/docs/troubleshooting.md) | [troubleshooting.md](apps/gofile-jd2-manager/docs/troubleshooting.md) |
 
 不具合は [Issues](https://github.com/Hoyomaru/jd2-extensions/issues/new/choose) から知らせてください。安全にかかわるものは、[SECURITY.md](.github/SECURITY.md) の方法でお願いします。
 

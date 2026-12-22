@@ -1,7 +1,7 @@
 // JD2 のローカル API は、Origin ヘッダーの付いたリクエストを断る（ほかの Web ページから勝手に操作されないための仕組み）。
 // 拡張機能の fetch には Origin が付くので、この拡張機能自身が JD2 に送る時だけ外す。
 // 対象は 127.0.0.1 / localhost と、Click'n'Load の接続先にしたほかの PC（呼ぶ時に足す）。
-// 規則の中身は packages/jd2-common にある（linkex-jd2 と共通）
+// 規則の中身は packages/jd2-common にある（linkex-jd2-manager と共通）
 import { browser } from 'wxt/browser';
 import { LOCAL_HOSTS, originRuleUpdate } from '../../../../packages/jd2-common/src/origin-rule.ts';
 

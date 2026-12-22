@@ -47,7 +47,7 @@ npm run check       # lint・型チェック・単体テスト・E2E をまと�
 
 ## lint と CI
 
-- lint と書式は [Biome](https://biomejs.dev/) で見ます（設定は `biome.json`。linkex-jd2 とそろえています）。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます
+- lint と書式は [Biome](https://biomejs.dev/) で見ます（設定は `biome.json`。linkex-jd2-manager とそろえています）。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます
 - GitHub に push すると、CI（`.github/workflows/ci.yml`）で lint と書式・型チェック・単体テスト（Node 24・26）・ビルド・manifest のチェック・E2E が走ります
 
 ## リリース

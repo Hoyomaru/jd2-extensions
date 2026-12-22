@@ -1,5 +1,5 @@
 {
-  "$schema": "../../apps/linkex-jd2/node_modules/@biomejs/biome/configuration_schema.json",
+  "$schema": "../../apps/linkex-jd2-manager/node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
     "includes": ["**"]
   },

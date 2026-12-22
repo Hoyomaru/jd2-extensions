@@ -2,7 +2,7 @@
 
 2つの MV3 拡張機能をまとめたリポジトリ。触る前に、その拡張機能の手引きを読む。
 
-- `apps/linkex-jd2/CLAUDE.md`
+- `apps/linkex-jd2-manager/CLAUDE.md`
 - `apps/gofile-jd2-manager/CLAUDE.md`
 - 共通の部品は `packages/jd2-common/`（下の「共通の部品」）
 
@@ -10,7 +10,7 @@
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
 - npm のコマンドは、それぞれの `apps/<名前>/` の中で動かす。確かめるコマンドは各 CLAUDE.md にある。
-- 必須のチェックは `linkex-jd2 check`・`linkex-jd2 latest-node`・`linkex-jd2 e2e`・`gofile-jd2-manager check (24.x)`・`gofile-jd2-manager check (26.x)`・`gofile-jd2-manager e2e`。すべて通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
+- 必須のチェックは `linkex-jd2-manager check`・`linkex-jd2-manager latest-node`・`linkex-jd2-manager e2e`・`gofile-jd2-manager check (24.x)`・`gofile-jd2-manager check (26.x)`・`gofile-jd2-manager e2e`。すべて通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
 - 必須のチェックがあるので、CI を変えた場所で絞らない（動かないチェックは「待ち」のまま残る）。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。領域は `linkex`・`gofile`・`共通`・`CI` など。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
@@ -22,7 +22,7 @@
 
 - 2つの拡張機能で動きに差のない部品だけを置く（JD2 の呼び直し、Origin を外す規則、一覧で頼む項目など）。似ていても動きが違うものは、それぞれの `apps/` に残す。
 - `chrome`・`browser` に触らない関数だけを書く。相対パスで読み込み、依存は足さない（`package.json` を持たない）。
-- 変えたら両方の拡張機能の確かめるコマンドを通す。lint は linkex-jd2 の `npm run check`、テストは `apps/linkex-jd2/tests/jd2-common.test.ts` にまとめてある。
+- 変えたら両方の拡張機能の確かめるコマンドを通す。lint は linkex-jd2-manager の `npm run check`、テストは `apps/linkex-jd2-manager/tests/jd2-common.test.ts` にまとめてある。
 
 ## 決めたこと
 
@@ -32,3 +32,4 @@
 - 拡張子の2つのリストは統合しない（役割が違う）。
 - `checkJdUrl` の空欄の扱いの差は残す。`allowRemote` は足さない。
 - IndexedDB へは移さない。
+- `linkex-jd2-manager` の内部の名前（`__linkexJd2…`・`linkex-jd2-panel`・書き出しファイルの `linkex-jd2/downloaded-hashes` など）は、前の名前のまま変えない（前の版の記録や、開いたままのページと合わなくなる）。

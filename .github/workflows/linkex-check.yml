@@ -1,4 +1,4 @@
-# Linkex の依存点の定期点検（apps/linkex-jd2/scripts/check-linkex.mjs）。
+# Linkex の依存点の定期点検（apps/linkex-jd2-manager/scripts/check-linkex.mjs）。
 #   Linkex の公開ページと JS を GET で読み（ログインなし。API は呼ばない）、拡張機能が頼っている部品がまだあるかを確かめる。
 #   Linkex の更新で壊れたら ✖ になってこの workflow が失敗し、GitHub の通知で分かる。
 #   Linkex が落ちていると PR の CI まで失敗するので、通常の CI（ci.yml）には入れない。
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - apps/linkex-jd2/scripts/check-linkex.mjs
+      - apps/linkex-jd2-manager/scripts/check-linkex.mjs
       - .github/workflows/linkex-check.yml
 
 permissions:
@@ -28,4 +28,4 @@ jobs:
         with:
           node-version: '24.x'
       - name: 点検
-        run: node apps/linkex-jd2/scripts/check-linkex.mjs
+        run: node apps/linkex-jd2-manager/scripts/check-linkex.mjs

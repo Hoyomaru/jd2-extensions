@@ -1,11 +1,11 @@
-# linkex-jd2-v2.11.0 や gofile-jd2-manager-v0.13.0 のようなタグを push した時に、その拡張機能の ZIP を作って「下書き」の Release に付ける。
+# linkex-jd2-manager-v2.12.0 や gofile-jd2-manager-v0.13.0 のようなタグを push した時に、その拡張機能の ZIP を作って「下書き」の Release に付ける。
 # 公開（下書きを外す）は、ZIP が付いているのを確かめてから GitHub の画面か gh release edit で行う。
 # 同じタグの Release がもう公開されている時は、書き換えずに止める
 name: release
 
 on:
   push:
-    tags: ['linkex-jd2-v*', 'gofile-jd2-manager-v*']
+    tags: ['linkex-jd2-manager-v*', 'gofile-jd2-manager-v*']
 
 permissions:
   contents: write
@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.ref_name }}
-      APP: ${{ startsWith(github.ref_name, 'linkex-jd2-v') && 'linkex-jd2' || 'gofile-jd2-manager' }}
+      APP: ${{ startsWith(github.ref_name, 'linkex-jd2-manager-v') && 'linkex-jd2-manager' || 'gofile-jd2-manager' }}
     defaults:
       run:
-        working-directory: apps/${{ startsWith(github.ref_name, 'linkex-jd2-v') && 'linkex-jd2' || 'gofile-jd2-manager' }}
+        working-directory: apps/${{ startsWith(github.ref_name, 'linkex-jd2-manager-v') && 'linkex-jd2-manager' || 'gofile-jd2-manager' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
