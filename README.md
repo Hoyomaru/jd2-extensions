@@ -2,17 +2,17 @@
 
 JDownloader 2 と一緒に使う、2つのブラウザ拡張機能（非公式）をまとめて開発するリポジトリです。
 
-| 拡張機能 | 何をするか | 今の配布場所 |
+| 拡張機能 | 何をするか | 配布場所 |
 | --- | --- | --- |
-| [linkex-jd2](apps/linkex-jd2/README.md) | Linkex の共有ファイルを JDownloader 2 でまとめてダウンロードする | [Releases](https://github.com/Hoyomaru/linkex-jd2/releases/latest) |
-| [gofile-jd2-manager](apps/gofile-jd2-manager/README.md) | Gofile のページから JDownloader 2 へ送り、いらないタブを整理する | [Releases](https://github.com/Hoyomaru/gofile-jd2-manager/releases/latest) |
+| [linkex-jd2](apps/linkex-jd2/README.md) | Linkex の共有ファイルを JDownloader 2 でまとめてダウンロードする | [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) |
+| [gofile-jd2-manager](apps/gofile-jd2-manager/README.md) | Gofile のページから JDownloader 2 へ送り、いらないタブを整理する | [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) |
 
 使い方と入れ方は、それぞれの README にあります。2つは別々の拡張機能で、片方だけでも使えます。
 
 ## 元のリポジトリとの関係
 
 - もとは [Hoyomaru/linkex-jd2](https://github.com/Hoyomaru/linkex-jd2) と [Hoyomaru/gofile-jd2-manager](https://github.com/Hoyomaru/gofile-jd2-manager) でした。履歴ごと `apps/` の下に移しています。
-- 移設が落ち着くまで、配布は元のリポジトリの Releases で続けます。
+- 配布もこのリポジトリの [Releases](https://github.com/Hoyomaru/jd2-extensions/releases) に移しました。2つの拡張機能の版が同じ一覧に並ぶので、上の表のリンクから開いてください。これまでの版は、元のリポジトリの Releases に残しています。
 - 移す前のコミットの説明にある `#27` のような番号は、元のリポジトリの PR の番号です（このリポジトリの番号ではありません）。
 - 元のタグ `v2.10.0` は、ここでは `linkex-jd2-v2.10.0` のように、頭に拡張機能の名前を付けています。
 - 移す前のファイルの履歴は、合流のコミットをまたぐので `git log -- apps/linkex-jd2/…` では途切れます。`git log linkex-jd2-v2.10.0 -- src/…` のように、元のタグと元の場所で見ます（`git blame` はそのまま使えます）。

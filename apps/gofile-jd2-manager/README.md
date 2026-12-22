@@ -28,7 +28,7 @@ Gofile のページから JDownloader 2（JD2）へ送り、Gofile のコンテ�
 
 Chrome ウェブストアには公開していないので、手動で読み込みます。
 
-1. [Releases](https://github.com/Hoyomaru/gofile-jd2-manager/releases/latest) から `gofile-jd2-manager-v<バージョン>.zip` をダウンロードして展開する
+1. [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) から `gofile-jd2-manager-v<バージョン>.zip` をダウンロードして展開する
 2. Chrome で `chrome://extensions` を開く
 3. 右上の「デベロッパー モード」をオンにする
 4. 「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダ（`manifest.json` が入っているフォルダ）を選ぶ
