@@ -43,7 +43,8 @@ const DAY = 86_400_000;
 // Too many requests を再試行する最大回数（ポップアップの説明文もこの値から作る）
 export const RETRY_MAX = 5;
 
-export type CloseReason = 'notFound' | 'duplicate' | 'done';
+// sent: 「送れたらタブを閉じる」で閉じた（JD2 で落とし終えたかどうかは done で見る）
+export type CloseReason = 'notFound' | 'duplicate' | 'done' | 'sent';
 
 // storage.local の log（最近閉じたタブ）の 1 件
 export interface LogEntry {
