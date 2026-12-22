@@ -39,13 +39,8 @@ jobs:
         run: npm test
       - name: ビルド
         run: npm run build
-      - name: 版の番号がそろっているか
-        run: |
-          pkg=$(node -p "require('./package.json').version")
-          man=$(node -p "require('./public/manifest.json').version")
-          if [ "$pkg" != "$man" ]; then
-            echo "package.json ($pkg) と manifest.json ($man) の版が違います"; exit 1
-          fi
+      - name: manifest.json（書いてあるファイルがあるか・権限・版）
+        run: node scripts/check-manifest.mjs
 
   # いちばん新しい LTS（Node 26）でもテストとビルドが通るか（ローカルの開発は新しい node で行うことが多いため）
   linkex-latest-node:

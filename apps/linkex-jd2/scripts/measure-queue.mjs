@@ -86,7 +86,7 @@ const summary = (values) => {
   return `${sec(sorted[Math.floor(sorted.length / 2)])} / ${sec(sorted.at(-1))}`;
 };
 
-const EXT_DIR = path.resolve('dist');
+const EXT_DIR = path.resolve('.output/chrome-mv3');
 console.log('時間は「中央値 / 最大」');
 console.log('| 件数 | 大きさ | 写し | 保存（画面なし） | 保存（専用ページあり） | 通知 | 固まり |');
 console.log('|---|---|---|---|---|---|---|');

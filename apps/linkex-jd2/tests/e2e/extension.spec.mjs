@@ -48,3 +48,31 @@ test('転送量が尽きているアカウントから、Web版が覚えてい�
   expect(jd2.jd.handed.every((h) => h.url.includes('/u2/'))).toBe(true);
   await expect(dashboard.locator('#engine-message')).toContainText('アカウントB');
 });
+
+test('共有ページのパネルから追加すると、そのページの中で読んで JD2 に渡す', async ({ context, linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  const errors = [];
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(SHARE_URL);
+  const panel = page.locator('#linkex-jd2-panel');
+  await panel.getByRole('button', { name: '全部キューに追加' }).click();
+
+  await expect(dashboard.locator('#queue-groups')).toContainText('共有のなまえ');
+  await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort()).toEqual(files.map((f) => f.name));
+  expect(errors).toEqual([]);
+});
+
+test('ポップアップから開始でき、終わった知らせが出る', async ({ context, linkex, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  const errors = [];
+  const popup = await context.newPage();
+  popup.on('pageerror', (e) => errors.push(String(e)));
+  await popup.goto(new URL('popup.html', dashboard.url()).href);
+  await expect(popup.locator('#pill')).toHaveText('停止中');
+  await popup.locator('#toggle').click();
+  // キューが空なので、開始するとすぐ終わる（途中の「動作中」は一瞬なので見ない）
+  await expect(popup.locator('body')).toContainText('すべて終わりました');
+  expect(errors).toEqual([]);
+});

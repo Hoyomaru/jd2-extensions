@@ -96,9 +96,6 @@ async function pageReady(tabId: number): Promise<boolean> {
  * 読み込み直すかページが移るまでは確かめ直さない
  */
 let readyPage: { tabId: number; url: string } | null = null;
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (readyPage?.tabId === tabId && (info.status === 'loading' || info.url !== undefined)) readyPage = null;
-});
 
 async function readyOnce(tab: chrome.tabs.Tab): Promise<boolean> {
   if (tab.id === undefined || !tab.url) return false;
@@ -630,11 +627,17 @@ const frozenWatcher = createSharedWatcher<number>(
   FROZEN_POLL_MS,
   () => new TabFrozenError('frozen'),
 );
-// タブの状態が変わった知らせを受けたら、次の周期を待たずに確かめる（受け取れない版でも、上の確かめが保険になる）
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  const info = changeInfo as { frozen?: boolean; discarded?: boolean };
-  if (info.frozen || info.discarded) frozenWatcher.trigger(tabId);
-});
+/** タブの知らせの登録（Service Worker が起きたときに1回だけ呼ぶ） */
+export function watchTabs(): void {
+  chrome.tabs.onUpdated.addListener((tabId, info) => {
+    if (readyPage?.tabId === tabId && (info.status === 'loading' || info.url !== undefined)) readyPage = null;
+  });
+  // タブの状態が変わった知らせを受けたら、次の周期を待たずに確かめる（受け取れない版でも、上の確かめが保険になる）
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    const info = changeInfo as { frozen?: boolean; discarded?: boolean };
+    if (info.frozen || info.discarded) frozenWatcher.trigger(tabId);
+  });
+}
 
 function watchFrozen(tabId: number): { promise: Promise<never>; stop: () => void } {
   return frozenWatcher.watch(tabId);

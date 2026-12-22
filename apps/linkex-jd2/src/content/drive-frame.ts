@@ -42,23 +42,26 @@ let nextCall = 1;
 /** 受け取った呼び出しの数（頼みがページまで届いているかを見る） */
 let received = 0;
 
-const parentOrigin = window.top !== window ? (location.ancestorOrigins?.[0] ?? '') : '';
+/** 親からの頼みを受け始める（entrypoints/drive-frame.content.ts から呼ぶ） */
+export function startDriveFrame(): void {
+  const parentOrigin = window.top !== window ? (location.ancestorOrigins?.[0] ?? '') : '';
 
-// この拡張機能の裏のページに埋め込まれたときだけ頼みを受ける（印は drive-frame-id.ts が先に付ける）。
-// ほかの拡張機能がドライブを埋め込んでも、ログイン付きの API を呼ばせない
-if (isOwnExtensionParent(parentOrigin, document.documentElement.getAttribute(PARENT_ID_ATTR))) {
-  window.addEventListener('message', async (ev: MessageEvent) => {
-    if (ev.origin !== parentOrigin || ev.source !== window.parent) return;
-    const msg = ev.data as { __linkexJd2?: string; id?: number; body?: FrameRequest } | null;
-    if (msg?.__linkexJd2 !== 'req' || typeof msg.id !== 'number' || !msg.body) return;
-    let result: unknown;
-    try {
-      result = await handle(msg.body);
-    } catch (e) {
-      result = { ok: false, error: errorText(e) };
-    }
-    window.parent.postMessage({ __linkexJd2: 'res', id: msg.id, result }, parentOrigin);
-  });
+  // この拡張機能の裏のページに埋め込まれたときだけ頼みを受ける（印は drive-frame-id.ts が先に付ける）。
+  // ほかの拡張機能がドライブを埋め込んでも、ログイン付きの API を呼ばせない
+  if (isOwnExtensionParent(parentOrigin, document.documentElement.getAttribute(PARENT_ID_ATTR))) {
+    window.addEventListener('message', async (ev: MessageEvent) => {
+      if (ev.origin !== parentOrigin || ev.source !== window.parent) return;
+      const msg = ev.data as { __linkexJd2?: string; id?: number; body?: FrameRequest } | null;
+      if (msg?.__linkexJd2 !== 'req' || typeof msg.id !== 'number' || !msg.body) return;
+      let result: unknown;
+      try {
+        result = await handle(msg.body);
+      } catch (e) {
+        result = { ok: false, error: errorText(e) };
+      }
+      window.parent.postMessage({ __linkexJd2: 'res', id: msg.id, result }, parentOrigin);
+    });
+  }
 }
 
 async function handle(body: FrameRequest): Promise<unknown> {

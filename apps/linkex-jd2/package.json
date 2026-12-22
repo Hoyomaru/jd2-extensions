@@ -14,8 +14,10 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build -c vite.content.config.ts && vite build -c vite.frame.config.ts && vite build -c vite.frame-id.config.ts",
-    "watch": "node scripts/watch.mjs",
+    "postinstall": "wxt prepare",
+    "dev": "wxt",
+    "build": "tsc --noEmit && wxt build",
+    "zip": "tsc --noEmit && wxt zip",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "e2e": "npm run build && playwright test",
@@ -29,6 +31,7 @@
     "@types/chrome": "^0.3.10",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
   }
 }

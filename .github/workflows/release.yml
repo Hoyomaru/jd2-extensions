@@ -34,16 +34,7 @@ jobs:
         run: npm run typecheck
       - name: テスト
         run: npm test
-      - name: ZIP を作る（linkex-jd2）
-        if: env.APP == 'linkex-jd2'
-        run: |
-          man=$(node -p "require('./public/manifest.json').version")
-          [ "$TAG" = "$APP-v$man" ] || { echo "::error::タグ $TAG と manifest.json の版 $man が違います"; exit 1; }
-          npm run build
-          mkdir -p .output
-          cd dist && zip -r "../.output/$TAG.zip" .
-      - name: ZIP を作る（gofile-jd2-manager）
-        if: env.APP == 'gofile-jd2-manager'
+      - name: ZIP を作る
         run: |
           npm run zip
           node scripts/check-manifest.mjs

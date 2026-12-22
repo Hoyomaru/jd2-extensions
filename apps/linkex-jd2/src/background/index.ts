@@ -6,7 +6,7 @@ import { loadSettings, saveSettings } from './settings-store';
 import { kick, pause, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
-import { callLinkex, ensureLinkexTab, walkShareInTab } from './linkex-tab';
+import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
 import { addDownload, getInfo, queryLinks, totalSpeed } from './jd2';
 import {
   clearEvents,
@@ -32,64 +32,71 @@ import { addPending, addWatches, checkDueWatches, checkWatchesNow, dismissPendin
 import { errorText } from '../shared/error-text';
 import { isCdnUrl, messageAllowed } from '../shared/message-guard';
 
-const self = { id: chrome.runtime.id, pageOrigin: chrome.runtime.getURL('') };
+/**
+ * Service Worker の入り口（entrypoints/background.ts から呼ぶ）。イベントの登録は、起きてすぐ・待たずにここで全部行う。
+ * WXT がビルド中にこのファイルを読み込むので、chrome API は読み込んだだけでは呼ばない
+ */
+export function startBackground(): void {
+  const self = { id: chrome.runtime.id, pageOrigin: chrome.runtime.getURL('') };
 
-chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
-  // 共有ページ（Linkex のページの中のコンテンツスクリプト）からは、パネルが使う種類だけ受ける（shared/message-guard.ts）
-  if (!messageAllowed(message?.type, sender, self)) {
-    sendResponse({ ok: false, error: '受け付けない頼みです' } satisfies Response);
-    return false;
-  }
-  handle(message, sender.tab?.id)
-    .then((data) => sendResponse({ ok: true, data } satisfies Response))
-    .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
-  return true; // 非同期で応答する
-});
+  chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
+    // 共有ページ（Linkex のページの中のコンテンツスクリプト）からは、パネルが使う種類だけ受ける（shared/message-guard.ts）
+    if (!messageAllowed(message?.type, sender, self)) {
+      sendResponse({ ok: false, error: '受け付けない頼みです' } satisfies Response);
+      return false;
+    }
+    handle(message, sender.tab?.id)
+      .then((data) => sendResponse({ ok: true, data } satisfies Response))
+      .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
+    return true; // 非同期で応答する
+  });
 
-// JD2に断られないよう、JD2へのリクエストから Origin を外す（Service Worker が起きるたびに入れ直す）
-inBackground('JD2へのリクエストの Origin を外す決まりの登録', installOriginRule());
+  // JD2に断られないよう、JD2へのリクエストから Origin を外す（Service Worker が起きるたびに入れ直す）
+  inBackground('JD2へのリクエストの Origin を外す決まりの登録', installOriginRule());
 
-// Service Worker が止められても、1分ごとに起きて続きを再開する。
-// 起きるたびに作り直すと周期の起点が今に戻ってしまうので、なければ作る
-inBackground(
-  '1分ごとの見回りの登録',
-  chrome.alarms.get('tick').then(async (alarm) => {
-    if (!alarm) await chrome.alarms.create('tick', { periodInMinutes: 1 });
-  }),
-);
-// 画面からのメッセージなどで起きたときも、見回りを待たずに続きを再開する（動いていれば何もしない）
-inBackground('続きの再開', resumeIfRunning());
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== 'tick') return;
-  // 今使っていないアカウントの期限の延長と、尽きたアカウントの転送量の確認（1時間ごと）
-  inBackground('アカウントの見回り', maintainAccounts());
-  // 見張っている共有のうち、間隔が過ぎたものを読み直す
-  inBackground('見張っている共有の読み直し', checkDueWatches());
+  // Service Worker が止められても、1分ごとに起きて続きを再開する。
+  // 起きるたびに作り直すと周期の起点が今に戻ってしまうので、なければ作る
   inBackground(
-    '1分ごとの見回り',
-    readEngine().then(async (engine) => {
-      if (!engine.paused) kick();
-      else await refreshDownloads().catch(() => undefined);
+    '1分ごとの見回りの登録',
+    chrome.alarms.get('tick').then(async (alarm) => {
+      if (!alarm) await chrome.alarms.create('tick', { periodInMinutes: 1 });
     }),
   );
-});
-chrome.runtime.onStartup.addListener(() => inBackground('続きの再開', resumeIfRunning()));
+  // 画面からのメッセージなどで起きたときも、見回りを待たずに続きを再開する（動いていれば何もしない）
+  inBackground('続きの再開', resumeIfRunning());
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== 'tick') return;
+    // 今使っていないアカウントの期限の延長と、尽きたアカウントの転送量の確認（1時間ごと）
+    inBackground('アカウントの見回り', maintainAccounts());
+    // 見張っている共有のうち、間隔が過ぎたものを読み直す
+    inBackground('見張っている共有の読み直し', checkDueWatches());
+    inBackground(
+      '1分ごとの見回り',
+      readEngine().then(async (engine) => {
+        if (!engine.paused) kick();
+        else await refreshDownloads().catch(() => undefined);
+      }),
+    );
+  });
+  chrome.runtime.onStartup.addListener(() => inBackground('続きの再開', resumeIfRunning()));
 
-// ツールバーの残り件数・右クリックメニュー・通知のクリック
-watchBadge();
-setupMenuClicks();
-setupNotificationClick((tab) => openDashboard(tab));
-chrome.runtime.onInstalled.addListener(() => {
-  // 右クリックメニューは、古い版の記録の移し替えに失敗しても必ず作る
-  createMenus();
-  // 移し替えに失敗しても、続きの再開はする
-  inBackground(
-    'インストール・更新のときの続きの再開',
-    migrateOldItems()
-      .catch((e) => logLater('warn', `古い版の記録を今の形に移せませんでした: ${errorText(e)}`))
-      .then(() => resumeIfRunning()),
-  );
-});
+  // ツールバーの残り件数・右クリックメニュー・通知のクリック
+  watchBadge();
+  setupMenuClicks();
+  setupNotificationClick((tab) => openDashboard(tab));
+  chrome.runtime.onInstalled.addListener(() => {
+    // 右クリックメニューは、古い版の記録の移し替えに失敗しても必ず作る
+    createMenus();
+    // 移し替えに失敗しても、続きの再開はする
+    inBackground(
+      'インストール・更新のときの続きの再開',
+      migrateOldItems()
+        .catch((e) => logLater('warn', `古い版の記録を今の形に移せませんでした: ${errorText(e)}`))
+        .then(() => resumeIfRunning()),
+    );
+  });
+  watchTabs();
+}
 
 /** 古い版の記録を今の形に移す */
 function migrateOldItems(): Promise<void> {
