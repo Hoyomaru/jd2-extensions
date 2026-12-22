@@ -1,0 +1,79 @@
+{
+  "manifest_version": 3,
+  "name": "Linkex JD2",
+  "version": "2.10.0",
+  "description": "Linkexの共有ファイルを自分のストレージ経由でJDownloader 2に渡すダウンローダー",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Linkex JD2",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkex.io/f/*",
+        "https://linkex.io/f/*",
+        "https://l2e.click/d/*",
+        "https://www.l2e.click/d/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.linkex.io/drive/*"
+      ],
+      "js": [
+        "drive-frame-id.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.linkex.io/drive/*"
+      ],
+      "js": [
+        "drive-frame.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ],
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting",
+    "alarms",
+    "notifications",
+    "contextMenus",
+    "activeTab",
+    "declarativeNetRequestWithHostAccess",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://www.linkex.io/*",
+    "https://linkex.io/*",
+    "https://l2e.click/*",
+    "https://www.l2e.click/*",
+    "https://*.fastspeedcdn.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ]
+}
