@@ -2,7 +2,7 @@
  * 1件を1段階ずつ進める処理（engine.ts の担当から呼ばれる）。
  * - 保存せずに取る: stepDirect（共有から直接URLを発行してJD2へ）
  * - 保存してから取る: stepCopy（保存） → stepFindCopy（コピー探し） → stepSend（JD2へ） → stepDelete（完全削除）
- * 失敗は投げ返し、件ごとの失敗の数え方は engine.ts の processItem が決める。
+ * 失敗は投げ返し、扱いは engine-failures.ts の handleFailure が決める。
  */
 import { contentHash, formatBytes, savePathKey, unwrapFile, withNumber } from '../shared/files';
 import { keepOnlyKeys } from '../shared/prune';
