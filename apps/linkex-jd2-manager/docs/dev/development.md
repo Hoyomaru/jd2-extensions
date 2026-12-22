@@ -12,4 +12,5 @@
 - 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
 - E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了まで（埋め込みが使えず固定タブで進むときも）と、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます
 - キューの件数が多いときの保存と通知の時間は `node scripts/measure-queue.mjs`（ビルドの後）で測れます。結果は [queue-size.md](queue-size.md) にあります
+- 普段使う分は、開発フォルダからではなく、[Releases の ZIP を展開した別のフォルダ](../install.md)から読み込んでください。`.output/chrome-mv3` は `npm run build` や `npm run e2e` のたびに中身が変わるので、普段使う分まで作りかけの版になってしまいます
 - ビルドし直したら、拡張機能の一覧で「再読み込み」を押し、開いている共有ページも再読み込みします。`npm run dev` にすると、開発用のブラウザが別に開き、ソースを変えるたびに自動で読み直されます（出力は `.output/chrome-mv3-dev/`。普段のブラウザの設定や記録は使いません）

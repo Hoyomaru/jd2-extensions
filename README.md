@@ -6,7 +6,7 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 
 [JDownloader 2](https://jdownloader.org/)（JD2）と一緒に使う、個人用のブラウザ拡張機能を 2 つ置いています。2 つは別々の拡張機能で、片方だけでも使えます。
 
-![Linkex JD2 Manager の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](apps/linkex-jd2-manager/docs/images/dashboard-2.11.png)
+![Linkex JD2 Manager の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](apps/linkex-jd2-manager/docs/images/dashboard-2.12.png)
 
 ## 何ができるか
 
