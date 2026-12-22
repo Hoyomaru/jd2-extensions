@@ -95,6 +95,8 @@ export function createFakeChrome() {
     },
     // permissions.request・contains で許可されている origin の形
     grantedOrigins: new Set<string>(),
+    // 出した通知
+    notifications: [] as { id: string; title: string; message: string }[],
     optionsOpened: 0,
   };
   const findTab = (id: number) => state.tabs.find((t) => t.id === id);
@@ -186,9 +188,16 @@ export function createFakeChrome() {
       },
     },
     tabs,
+    notifications: {
+      async create(id: string, { title, message }: { title: string; message: string }) {
+        await tick();
+        state.notifications.push({ id, title, message });
+        return id;
+      },
+    },
     windows: {
       async getLastFocused() {
-        return { id: 1 };
+        return { id: 1, focused: true };
       },
       async update(id: number) {
         return { id };

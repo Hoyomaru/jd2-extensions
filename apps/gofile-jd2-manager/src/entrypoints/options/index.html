@@ -99,6 +99,18 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="notifyHead">
+      <h2 id="notifyHead">通知</h2>
+      <label class="row">
+        <span class="text">
+          <span class="title">JD2 の結果を通知する</span>
+          <span class="desc">JD2 で落とし終えたとき・落とし終えたのを確かめられなかったとき・未送信を自動で送り直したとき</span>
+        </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="notifyJd">
+      </label>
+    </section>
+
     <section class="card" aria-labelledby="doneHead">
       <h2 id="doneHead">ダウンロード済みの記録</h2>
       <div class="row static stack">

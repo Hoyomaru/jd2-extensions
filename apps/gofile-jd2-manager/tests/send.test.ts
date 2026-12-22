@@ -283,6 +283,30 @@ test('自動の送り直し：JD2 が起動したら古い順に送り、開い�
   assert.ok(!chrome.alarms.names.has('cnlResend'));
 });
 
+test('自動の送り直し：見ている Gofile のページに届かなければ、通知で知らせる', async () => {
+  const resend = async () => {
+    chrome._state.notifications.length = 0;
+    jd.cnlOnline = false;
+    await send({ urls: [PAGE] });
+    jd.cnlOnline = true;
+    chrome.alarms.onAlarm.emit({ name: 'cnlResend' });
+    await waitFor(() => !local().unsent);
+    await sleep(200);
+    return chrome._state.notifications.map((n) => n.id);
+  };
+  const original = chrome._state.tabMessage;
+  try {
+    // ページに届いた（表に出ているタブ）
+    chrome._state.tabMessage = async () => undefined;
+    assert.deepEqual(await resend(), []);
+    // 裏のタブにしか届かない
+    chrome._state.tabs[0]!.active = false;
+    assert.deepEqual(await resend(), ['resend']);
+  } finally {
+    chrome._state.tabMessage = original;
+  }
+});
+
 test('自動の送り直し：JD2 がまだ起動していなければ何もせず、知らせない', async () => {
   jd.cnlOnline = false;
   await send({ urls: [PAGE] });

@@ -16,7 +16,16 @@ export default defineConfig({
     minimum_chrome_version: '120',
     // declarativeNetRequestWithHostAccess：JD2 のローカル API へのリクエストから Origin を外す（JD2 が断るため）。
     // host_permissions のある 127.0.0.1 / localhost にだけ効き、インストールの時に警告は出ない
-    permissions: ['storage', 'scripting', 'alarms', 'contextMenus', 'activeTab', 'declarativeNetRequestWithHostAccess'],
+    // notifications：JD2 で落とし終えたことなどを知らせる
+    permissions: [
+      'storage',
+      'scripting',
+      'alarms',
+      'notifications',
+      'contextMenus',
+      'activeTab',
+      'declarativeNetRequestWithHostAccess',
+    ],
     // http://127.0.0.1/*・http://localhost/*：JD2 のローカル API（落とし終えたかを見る）
     // 127.0.0.1 / localhost は、JD2 の Click'n'Load（送る）にも使う
     host_permissions: ['https://gofile.io/*', 'https://www.gofile.io/*', 'http://127.0.0.1/*', 'http://localhost/*'],

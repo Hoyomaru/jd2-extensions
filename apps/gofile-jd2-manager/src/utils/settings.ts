@@ -13,6 +13,8 @@ export interface Settings extends CnlSettings {
   // JD2 のローカル API（Deprecated Api）の接続先。落とし終えたのを見届けるのに使う。
   // 空 = 見届けない（送れた時にすぐ済みにする）。JD2 につながらない時も、送れた時にすぐ済みにする
   jdApiUrl: string;
+  // JD2 の結果（落とし終えた・見届けをあきらめた・未送信を送り直した）を通知で知らせる
+  notifyJd: boolean;
   // 「最近閉じたタブ」を残す日数。0 = 期限なし（件数上限のみ）
   retentionDays: number;
   // 待ち行列から開く時、開いている Gofile のタブ（/d/ のタブ、全ウィンドウ）をこの数より増やさない。0 = 上限なし
@@ -25,6 +27,7 @@ export const DEFAULTS: Settings = {
   autoRetry: true,
   autoDone: true,
   jdApiUrl: 'http://127.0.0.1:3128',
+  notifyJd: true,
   retentionDays: 7,
   openLimit: 0,
   // JD2 へ送る（Click'n'Load）
