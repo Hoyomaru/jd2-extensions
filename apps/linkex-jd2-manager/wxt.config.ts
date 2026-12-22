@@ -11,6 +11,8 @@ export default defineConfig({
   manifest: {
     name: 'Linkex JD2 Manager',
     description: 'Linkexの共有ファイルを自分のストレージ経由でJDownloader 2に渡すダウンローダー',
+    // 使う API で足りるのは 116（runtime.getContexts）から。gofile-jd2-manager と同じ 120 にそろえる
+    minimum_chrome_version: '120',
     // 権限を変えたら scripts/check-manifest.mjs も直す
     permissions: [
       'storage',

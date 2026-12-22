@@ -2,7 +2,7 @@
 
 ## 必要なもの
 
-- Microsoft Edge（Chromium版。Chromeでもおそらく動きますが未確認です）
+- Microsoft Edge 120 以降（Chromium版。Chromeでもおそらく動きますが未確認です）
 - [JDownloader 2](https://jdownloader.org/)。「設定 → 詳細設定」で `RemoteAPI: Deprecated Api Enabled` をオンにして再起動しておきます（この拡張機能は 127.0.0.1:3128 のローカルAPIで追加・完了確認・速度表示をします。このAPIはこのPCの中からしか使えず、パスワードはありません）
 - Linkexのアカウント（共有ファイルは自分のストレージに保存しないと落とせないため、ログインが必要です）
 - ビルドする場合は Node.js 22.18 以上（Vite と Vitest が必要とする版です。`package.json` の `engines` にも書いてあります）
