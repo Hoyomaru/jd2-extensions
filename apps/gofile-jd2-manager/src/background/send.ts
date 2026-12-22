@@ -12,6 +12,7 @@ import {
   isSendableUrl,
   normalizeCnlUrl,
   type Notice,
+  parseDirs,
   SEND_MAX,
   type SendOptions,
   type SendReply,
@@ -161,6 +162,10 @@ async function afterSent(urls: string[], dir: string, tabId: TabId | undefined, 
 export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: TabId; url?: string }): Promise<SendReply> {
   const req = readSend(msg);
   if (!req) return { error: '送れる Gofile の URL ではありません' };
+  // 保存先は設定にあるもの（か空 = JD2 の既定）だけ。ページの側から、好きなフォルダに書かせないため
+  if (req.opts.dir && !parseDirs((await getSettings()).cnlDirs).includes(req.opts.dir)) {
+    return { error: '選んだ保存先が、今の設定にありません。ページを読み込み直してから、もう一度送ってください' };
+  }
   const page = tab.url || 'https://gofile.io/';
   // ページは平文を持たないので、覚えているパスワードは ID で頼まれる
   if (!req.opts.password && typeof msg.passwordId === 'string') req.opts.password = await storedPassword(msg.passwordId);
