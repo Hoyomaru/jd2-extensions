@@ -1,0 +1,31 @@
+# Linkex の依存点の定期点検（apps/linkex-jd2/scripts/check-linkex.mjs）。
+#   Linkex の公開ページと JS を GET で読み（ログインなし。API は呼ばない）、拡張機能が頼っている部品がまだあるかを確かめる。
+#   Linkex の更新で壊れたら ✖ になってこの workflow が失敗し、GitHub の通知で分かる。
+#   Linkex が落ちていると PR の CI まで失敗するので、通常の CI（ci.yml）には入れない。
+#   点検そのものを変えた PR では動かす（必須のチェックではないので、失敗してもマージは止まらない）。
+#   公開リポジトリの定期実行は、60 日間リポジトリに動きがないと GitHub が止める（Actions の画面から再開できる）。
+name: Linkex の依存点
+
+on:
+  schedule:
+    - cron: '27 0 * * 1' # 毎週月曜 00:27 UTC（日本時間 9:27）
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/linkex-jd2/scripts/check-linkex.mjs
+      - .github/workflows/linkex-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+      - name: 点検
+        run: node apps/linkex-jd2/scripts/check-linkex.mjs
