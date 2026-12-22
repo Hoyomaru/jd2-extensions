@@ -56,7 +56,7 @@ setTimeout(() => {
 </script></body></html>`;
 }
 
-// Gofile の画面部品（/js/ui/menu.js・popup.js・toast.js）の作り物。引数の形は本物と同じ（README の「Gofile への依存点」）
+// Gofile の画面部品（/js/ui/menu.js・popup.js・toast.js）の作り物。引数の形は本物と同じ（docs/dev/dependencies.md の「Gofile への依存点」）
 const MODULES = {
   '/js/ui/menu.js': `export function openMenu({ items }) {
   document.getElementById('fake-menu')?.remove();

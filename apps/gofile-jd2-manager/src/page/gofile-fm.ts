@@ -1,6 +1,6 @@
 // Gofile のページの中（MAIN world）で、Gofile の FileManager と DOM を読む。
 // Gofile の内部（FileManager の形・DOM の目印）を読むのはここだけにする。Gofile の仕様変更で壊れたら、まずここを直す
-// （README の「Gofile への依存点」の表と、scripts/check-gofile.mjs の点検も一緒に直す）。
+// （docs/dev/dependencies.md の「Gofile への依存点」の表と、scripts/check-gofile.mjs の点検も一緒に直す）。
 import { CONTENT_PATH_RE, FILE_HASH_RE, gofileUrl } from '@/utils/cnl';
 
 // Gofile の FileManager。中の形は Gofile しだいなので any で持ち、読むのは下の gofile オブジェクトだけにする

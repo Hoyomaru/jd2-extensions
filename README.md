@@ -1,32 +1,51 @@
+![jd2-extensions — ブラウザから、JDownloader 2 へ。](docs/images/banner.png)
+
 # jd2-extensions
 
-JDownloader 2 と一緒に使う、2つのブラウザ拡張機能（非公式）をまとめて開発するリポジトリです。
+Two unofficial browser extensions that hand Linkex and Gofile downloads over to JDownloader 2.
 
-| 拡張機能 | 何をするか | 配布場所 |
+[JDownloader 2](https://jdownloader.org/)（JD2）と一緒に使う、個人用のブラウザ拡張機能を 2 つ置いています。2 つは別々の拡張機能で、片方だけでも使えます。
+
+![Linkex JD2 の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](apps/linkex-jd2/docs/images/dashboard-2.11.png)
+
+## 何ができるか
+
+- **[Linkex JD2](apps/linkex-jd2/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
+- **[Gofile JD2 Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：Gofile のページから JD2 へ送り、消えたページや重複したタブを片付ける
+
+## 最初に読むこと
+
+> [!IMPORTANT]
+> どちらも非公式のツールです。Linkex・Gofile・JDownloader とは関係ありません。それぞれの利用規約を守り、自己責任で使ってください。サイトの作りが変わると、動かなくなることがあります。
+
+- 個人用に作ったものです。不具合の報告は歓迎しますが、対応できるとは限りません
+- Gofile JD2 Manager は、条件に合うタブを**自動で閉じます**（[判定のしくみと、閉じないための決まり](apps/gofile-jd2-manager/docs/detection.md)）
+- Linkex JD2 の設定「残ったファイルを片付ける」をオンにすると、**Linkex の自分のストレージに元からあったファイルも消えます**。初期値はオフです（[設定](apps/linkex-jd2/docs/settings.md)）
+
+## ダウンロード
+
+| 拡張機能 | ダウンロード | 変わったこと |
 | --- | --- | --- |
-| [linkex-jd2](apps/linkex-jd2/README.md) | Linkex の共有ファイルを JDownloader 2 でまとめてダウンロードする | [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) |
-| [gofile-jd2-manager](apps/gofile-jd2-manager/README.md) | Gofile のページから JDownloader 2 へ送り、いらないタブを整理する | [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) |
+| Linkex JD2 | [Releases（linkex-jd2）](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) | [CHANGELOG](apps/linkex-jd2/CHANGELOG.md) |
+| Gofile JD2 Manager | [Releases（gofile-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) | [CHANGELOG](apps/gofile-jd2-manager/CHANGELOG.md) |
 
-使い方と入れ方は、それぞれの README にあります。2つは別々の拡張機能で、片方だけでも使えます。
+> [!NOTE]
+> 2 つの版が同じ一覧に並ぶので、「Latest」の印ではなく、上の表のリンクから開いてください。GitHub の「Code」→「Download ZIP」は、そのままでは拡張機能として読み込めません。
 
-## 元のリポジトリとの関係
+## 使い方・困ったとき
 
-- もとは [Hoyomaru/linkex-jd2](https://github.com/Hoyomaru/linkex-jd2) と [Hoyomaru/gofile-jd2-manager](https://github.com/Hoyomaru/gofile-jd2-manager) でした。履歴ごと `apps/` の下に移しています。
-- 配布もこのリポジトリの [Releases](https://github.com/Hoyomaru/jd2-extensions/releases) に移しました。2つの拡張機能の版が同じ一覧に並ぶので、上の表のリンクから開いてください。これまでの版は、元のリポジトリの Releases に残しています。
-- 移す前のコミットの説明にある `#27` のような番号は、元のリポジトリの PR の番号です（このリポジトリの番号ではありません）。
-- 元のタグ `v2.10.0` は、ここでは `linkex-jd2-v2.10.0` のように、頭に拡張機能の名前を付けています。
-- 移す前のファイルの履歴は、合流のコミットをまたぐので `git log -- apps/linkex-jd2/…` では途切れます。`git log linkex-jd2-v2.10.0 -- src/…` のように、元のタグと元の場所で見ます（`git blame` はそのまま使えます）。
+| | Linkex JD2 | Gofile JD2 Manager |
+| --- | --- | --- |
+| 入れ方・更新 | [install.md](apps/linkex-jd2/docs/install.md) | [install.md](apps/gofile-jd2-manager/docs/install.md) |
+| 使い方の目次 | [docs/](apps/linkex-jd2/docs/README.md) | [docs/](apps/gofile-jd2-manager/docs/README.md) |
+| 困ったとき | [troubleshooting.md](apps/linkex-jd2/docs/troubleshooting.md) | [troubleshooting.md](apps/gofile-jd2-manager/docs/troubleshooting.md) |
 
-## 開発
+不具合は [Issues](https://github.com/Hoyomaru/jd2-extensions/issues/new/choose) から知らせてください。安全にかかわるものは、[SECURITY.md](.github/SECURITY.md) の方法でお願いします。
 
-`apps/` の下で、それぞれ独立して動きます（`package.json` も `package-lock.json` も別々です）。2つで差のない部品は `packages/jd2-common/` に置き、両方から読み込みます。
+## 開発する人へ
 
-```
-cd apps/linkex-jd2        # または apps/gofile-jd2-manager
-npm ci
-npm test
-```
+フォルダの分け方・確かめるコマンド・版の出し方は [CONTRIBUTING.md](CONTRIBUTING.md) に、元の 2 つのリポジトリとの関係は [docs/history.md](docs/history.md) にあります。
 
-- PR のたびに、CI（`.github/workflows/ci.yml`）が両方の拡張機能を確かめます。
-- リリースは、版を上げてから `linkex-jd2-v2.11.0` や `gofile-jd2-manager-v0.13.0` のようなタグを push します。`.github/workflows/release.yml` が、ZIP を付けた「下書き」の Release を作ります。
-- 開発用に `.output/chrome-mv3` などのフォルダを直接読み込んでいるときは注意してください。読み込むフォルダの場所が変わると、ブラウザは別の拡張機能として扱い、設定や記録が見えなくなります。
+## ライセンス
+
+[MIT](LICENSE)

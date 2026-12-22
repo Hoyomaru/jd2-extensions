@@ -1,0 +1,27 @@
+# しくみ
+
+ファイルの置き場所と役割です。
+
+- `src/entrypoints/background.ts`：service worker の入り口（イベントの登録だけ）
+- `src/background/`：service worker の処理を役割ごとに分けたもの
+  - `core.ts`：設定・タブの URL・処理の列（`enqueue`・`withLog`）
+  - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す・不存在の報告
+  - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録（JD2 待ち `jdPending` の見張りも）と、済みのタブを閉じる。`auto-clean.ts`：自動の整理をまとめて動かす
+  - `jd2.ts`：JD2 のローカル API を呼ぶ（切られたら呼び直す）。`origin-rule.ts`：JD2 へのリクエストの Origin を外す決まり
+  - `retry.ts`：Too many requests の再試行。`password.ts`：パスワード待ちの記録
+  - `open.ts`：履歴から開き直す・一覧のリンクを待ち行列に入れる。`queue.ts`：待ち行列（storage.local の `openQueue` に残し、上限と間隔を守って開く。読み書きはここだけ）。`menu.ts`：右クリックメニュー
+  - `scan.ts`：手動の一括整理。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
+  - `send.ts`：JD2 へ送る・未送信の送り直し（自動はアラーム `cnlResend`）・送信履歴。storage.local の `sendHistory`・`unsent`・`pagePasswords` を書くのはここだけ。`cnl.ts`：JD2 の Click'n'Load（`/jdcheck.js`・`/flashgot`）を呼ぶ
+- `src/entrypoints/content.ts`：Gofile のページで動く（不存在・Too many requests・パスワード待ちの検出）
+- JD2 へ送る画面は、Gofile のページで 2 つの content script が分担します
+  - `src/entrypoints/jd2-page.content.ts`（MAIN world、document_start）：中身は `src/page/`。`jd2-page.ts` がツールバー・ポップアップ・自己診断、`gofile-fm.ts` が Gofile の FileManager と DOM を読む（Gofile の内部を読むのはここだけ）、`bridge-client.ts` がブリッジとのやりとり。MAIN world では chrome API を使えないので、送る・記録を消すなどはブリッジに頼み、記録と設定はブリッジから受け取ります
+  - `src/entrypoints/jd2-bridge.content.ts`（ISOLATED world、document_start）：ブリッジ。ページの中の画面が document_start で渡す MessageChannel の口を最初の 1 通だけ受け取り（ページのスクリプトには渡さない）、頼み（`src/utils/cnl.ts` の `PAGE_REQUESTS` だけ）を background に送ります。記録と設定を storage から読んで渡し、変わるたびに渡し直します。storage には書きません
+  - background はページからの頼みを、Gofile のページの content script から来たものだけ受け付け、送る URL の形（`https://gofile.io/d/<コード>` と `#file=<ID>` 付き）を確かめてから送ります
+- `src/utils/cnl.ts`：JD2 へ送る時の決まりごと（URL の読み取り・保存先・`/flashgot` の本文・送信履歴と前に送ったものの判定・未送信とパスワードの形・ブリッジとの取り決め。`tests/cnl.test.ts`）
+- `src/entrypoints/probe.ts`：手動整理の時にタブへ入れてページを判定する（ビルドすると `probe.js`）
+- `src/entrypoints/popup/`：ポップアップ（高さは 600px までに収める。E2E テストで見張っています）
+- `src/entrypoints/options/`：設定の画面（タブで開く。履歴の保存期間・JD2 へ送る設定・JD2 の接続先・済みの記録の書き出し・読み込み・消去）。色と部品はポップアップの `style.css` を使います
+- `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）
+- `src/public/icons/`：アイコン（そのまま出力にコピーされる）
+- `manifest.json` は `wxt.config.ts` とそれぞれの entrypoint から作られます（version は `package.json` から取ります）
+- 古い gofile-jd2（ユーザースクリプト）は、ブリッジの印（`<html data-gofile-jd2-manager="1">`）を見て、この拡張機能が入っている時はツールバーを出しません
