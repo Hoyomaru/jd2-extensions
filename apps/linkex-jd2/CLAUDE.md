@@ -33,6 +33,7 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - `executeScript` に `func` で渡す関数（`pageReady`・`diagnoseStall` など）は文字列にして送られるので、関数の外の変数や関数を使わない。
 - Linkex の作り（API のパス・ページの部品・localStorage の形・画面のクラス）に頼る所を足したら、README の「Linkex への依存点」の表と `scripts/check-linkex.mjs`（週次の点検）も直す。
 - 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` も直す。
+- キューは `queue:0`・`queue:1`…に分けて保存している。画面から読むときは `src/shared/queue-chunks.ts` の `watchQueue` を使い、キーを直接読まない。書くのは `store.ts` の `mutateQueue` だけ。かたまりの数と中身は、1回の `set` でまとめて書く。
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。
 - メッセージの種類を足したら `src/shared/message-guard.ts` も直す。共有ページのパネルから Linkex の呼び出しや設定の書き換えを受けないこと。トークンやログイン情報の値をページから外へ出さないこと。
 - `private/`（調査メモ・やり取り）と `docs/superpowers/`（作業中の設計メモ）はコミットしない（`.gitignore` 済み）。

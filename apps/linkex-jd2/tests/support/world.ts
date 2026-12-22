@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { vi } from 'vitest';
 import { ENGINE_KEY, EVENTS_KEY, HASHES_KEY, QUEUE_KEY } from '../../src/shared/queue.ts';
+import { QUEUE_CHUNKS_KEY, queueWrites } from '../../src/shared/queue-chunks.ts';
 import type { EngineState, EventEntry, QueueItem } from '../../src/shared/queue.ts';
 import { SETTINGS_KEY } from '../../src/shared/settings.ts';
 import type { Settings } from '../../src/shared/settings.ts';
@@ -47,6 +48,8 @@ export interface World {
    */
   hold: (target: string) => () => void;
   queue: () => QueueItem[];
+  /** storage.local に今あるキー */
+  storedKeys: () => string[];
   item: (fileId: string) => QueueItem;
   engine: () => EngineState;
   /** 処理ログ（古い順） */
@@ -88,7 +91,12 @@ export function pendingItem(f: ReturnType<typeof file>): QueueItem {
 
 /** 偽物を用意して Service Worker を起こし、fn を動かす。終わったら片付ける */
 export async function withWorld(
-  opts: { files: ReturnType<typeof file>[]; settings?: Partial<Settings> },
+  opts: {
+    files: ReturnType<typeof file>[];
+    settings?: Partial<Settings>;
+    /** キューを v2.10.1 までの形（1つのキー）で置く */
+    legacyQueue?: boolean;
+  },
   fn: (w: World) => Promise<void>,
 ): Promise<void> {
   const g = globalThis as any;
@@ -103,7 +111,9 @@ export async function withWorld(
 
   const fake = createFakeChrome({ onFrameRequest: (body) => answerFrame(linkex, body) });
   const local = fake.chrome.storage.local;
-  local.data[QUEUE_KEY] = opts.files.map(pendingItem);
+  const items = opts.files.map(pendingItem);
+  if (opts.legacyQueue) local.data[QUEUE_KEY] = items;
+  else Object.assign(local.data, queueWrites(null, items).set);
   local.data[SETTINGS_KEY] = { apiIntervalMs: 0, ...opts.settings };
   g.chrome = fake.chrome;
   g.fetch = (input: string) =>
@@ -144,7 +154,11 @@ export async function withWorld(
         release();
       };
     },
-    queue: () => local.data[QUEUE_KEY] as QueueItem[],
+    queue: () =>
+      Array.from({ length: (local.data[QUEUE_CHUNKS_KEY] as number | undefined) ?? 0 }).flatMap(
+        (_, i) => local.data[`queue:${i}`] as QueueItem[],
+      ),
+    storedKeys: () => Object.keys(local.data),
     item(fileId) {
       const found = w.queue().find((i) => i.sourceFileId === fileId);
       assert.ok(found, `キューに ${fileId} がありません`);

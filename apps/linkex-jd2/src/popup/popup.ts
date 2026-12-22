@@ -17,7 +17,8 @@ import { linkexPeek } from '../shared/linkex-api';
 import { send } from '../shared/messages';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { extractShareUrls, parseShareToken } from '../shared/share-url';
-import { ENGINE_KEY, GROUP_OF, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
+import { ENGINE_KEY, GROUP_OF, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
+import { watchQueue } from '../shared/queue-chunks';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { errorText } from '../shared/error-text';
 import { el, meter } from '../ui/dom';
@@ -287,18 +288,21 @@ function render() {
 }
 
 async function load() {
-  const stored = await chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY]);
-  items = (stored[QUEUE_KEY] as QueueItem[] | undefined) ?? [];
-  engine = stored[ENGINE_KEY] as EngineState | undefined;
-  // キューが空なら、最初にすることは追加なので開いておく
-  if (items.length === 0) $<HTMLDetailsElement>('add-box').open = true;
-  render();
+  engine = (await chrome.storage.local.get(ENGINE_KEY))[ENGINE_KEY] as EngineState | undefined;
+  let first = true;
+  watchQueue((all) => {
+    items = all;
+    // キューが空なら、最初にすることは追加なので開いておく
+    if (first && all.length === 0) $<HTMLDetailsElement>('add-box').open = true;
+    first = false;
+    render();
+  });
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (changes[QUEUE_KEY]) items = (changes[QUEUE_KEY].newValue as QueueItem[] | undefined) ?? [];
-  if (changes[ENGINE_KEY]) engine = changes[ENGINE_KEY].newValue as EngineState | undefined;
-  if (changes[QUEUE_KEY] || changes[ENGINE_KEY]) render();
+  if (!changes[ENGINE_KEY]) return;
+  engine = changes[ENGINE_KEY].newValue as EngineState | undefined;
+  render();
 });
 void load();
 

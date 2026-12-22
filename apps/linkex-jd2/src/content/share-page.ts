@@ -4,7 +4,8 @@
  * 入り口は entrypoints/content.ts（1ファイルにまとめるのは WXT が行う）。
  */
 import { formatBytes } from '../shared/format';
-import { ENGINE_KEY, GROUP_OF, HASHES_KEY, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
+import { ENGINE_KEY, GROUP_OF, HASHES_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
+import { watchQueue } from '../shared/queue-chunks';
 import { parseShareToken } from '../shared/share-url';
 import { laterCopies, matchesQuery } from '../shared/files';
 import { crumbPath } from '../shared/share-crumbs';
@@ -301,18 +302,16 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
   const adding = setupAdding(ctx);
   const watching = setupWatch(ctx);
 
-  const onQueue = (all: QueueItem[]) => {
+  const unwatchQueue = watchQueue((all) => {
     statusView.setQueue(all);
     adding.setQueue(all);
-  };
-  void chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY, WATCHES_KEY]).then((v) => {
+  });
+  void chrome.storage.local.get([ENGINE_KEY, WATCHES_KEY]).then((v) => {
     watching.setWatches(v[WATCHES_KEY]);
     statusView.setEngine(v[ENGINE_KEY] as EngineState | undefined);
-    onQueue((v[QUEUE_KEY] as QueueItem[] | undefined) ?? []);
   });
   const onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area !== 'local') return;
-    if (changes[QUEUE_KEY]) onQueue((changes[QUEUE_KEY].newValue as QueueItem[] | undefined) ?? []);
     if (changes[ENGINE_KEY]) statusView.setEngine(changes[ENGINE_KEY].newValue as EngineState | undefined);
     if (changes[WATCHES_KEY]) watching.setWatches(changes[WATCHES_KEY].newValue);
     if (changes[HASHES_KEY]) adding.setHashes((changes[HASHES_KEY].newValue as Record<string, unknown> | undefined) ?? {});
@@ -330,6 +329,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     host,
     dispose: () => {
       chrome.storage.onChanged.removeListener(onStorage);
+      unwatchQueue();
       statusView.dispose();
       adding.dispose();
     },

@@ -165,7 +165,7 @@ export interface QueueSummary {
 }
 
 /** キューを数え上げる。live にはJD2から取った今の進み具合（jdId → 取得済みバイト）を渡せる */
-export function summarizeQueue(items: QueueItem[], live?: Map<string, number>): QueueSummary {
+export function summarizeQueue(items: readonly QueueItem[], live?: Map<string, number>): QueueSummary {
   const counts: Record<QueueGroup, number> = { active: 0, waiting: 0, done: 0, skipped: 0, error: 0 };
   let bytesTotal = 0;
   let bytesDone = 0;
