@@ -1,7 +1,7 @@
 /**
  * 1件の状態をどう変えるかの決まり（失敗・再試行・一覧から外す）。
  * chrome や Linkex・JD2 には触れず、「今の件と起きたこと」から「書き換える中身」を返すだけにして、テストで確かめる。
- * 実際に書くのは background（engine.ts・index.ts）。
+ * 実際に書くのは background（engine-failures.ts・index.ts など）。
  */
 import type { QueueItem } from './queue';
 import { canFindCopy, IN_STORAGE_STATES, ITEM_TRANSIENT_LIMIT_MS, itemTransientStep, resetAfterSwitch } from './scheduler.ts';

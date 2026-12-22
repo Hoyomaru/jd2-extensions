@@ -1,5 +1,5 @@
 /**
- * 処理（engine.ts・engine-steps.ts・jd-monitor.ts・account-switch.ts）で分け合う、実行中の状態と共通の決まり。
+ * 処理（engine.ts・engine-steps.ts・jd-monitor.ts・account-switch.ts など）で分け合う、実行中の状態と共通の決まり。
  * Service Worker が止められると消えるが、どれも起き直したときに数え直せば済むものだけを置く。
  */
 import { notify } from './notify';

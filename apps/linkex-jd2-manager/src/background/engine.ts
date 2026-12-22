@@ -1,64 +1,24 @@
 /**
- * 全体の指示役。キューから次の件を選んで担当を付け、失敗の数え方と全体の一時停止を決める。
+ * 全体の指示役。キューから次の件を選んで担当を付け、全体の開始・一時停止・終わりを決める。
  * 1件ごとの段階の処理は engine-steps.ts、JD2 での完了の見届けは jd-monitor.ts、
+ * 失敗したときの扱いは engine-failures.ts、画面に出す状況の文は engine-status.ts、
  * アカウントの切り替えは account-switch.ts、ストレージの容量は engine-storage.ts、
  * これらで分け合う実行中の状態は engine-runtime.ts にある。
  */
-import { formatBytes } from '../shared/files';
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
-import { isJdAuthFailure, Jd2ConnectionError } from '../shared/jd2-request';
-import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
-import {
-  hasWaiting,
-  IN_STORAGE_STATES,
-  ITEM_TRANSIENT_LIMIT_MS,
-  loopWaitMs,
-  mayFinish,
-  pickStarts,
-  requeueBeforeSwitch,
-} from '../shared/scheduler';
-import {
-  accountChangedPatch,
-  classifyFailure,
-  failOutcome,
-  type FailureKind,
-  requeueForSwitchPatch,
-  transientOutcome,
-} from '../shared/item-transitions';
+import { FINISHED_STATES, type QueueItem } from '../shared/queue';
+import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, requeueBeforeSwitch } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
-import {
-  api,
-  DISK_SPACE_FULL,
-  LinkexAccountChangedError,
-  LinkexAccountUnknownError,
-  LinkexError,
-  linkexOkAt,
-  LinkexTrafficLimitError,
-  LinkexTransientError,
-} from './api';
-import {
-  advanceSwitch,
-  currentAccountLabel,
-  maybeResume,
-  onTrafficExhausted,
-  recheckAccounts,
-  watchAccounts,
-} from './account-switch';
-import {
-  IDLE_WAIT_MS,
-  MAX_ATTEMPTS,
-  noteJdDown,
-  resetRuntime,
-  runtime,
-  sleep,
-  stopWithNotice,
-  TRAFFIC_RECHECK_MS,
-} from './engine-runtime';
+import { api } from './api';
+import { advanceSwitch, currentAccountLabel, maybeResume, onTrafficExhausted, watchAccounts } from './account-switch';
+import { handleFailure, TRAFFIC_ITEM_NOTE } from './engine-failures';
+import { IDLE_WAIT_MS, resetRuntime, runtime, sleep, TRAFFIC_RECHECK_MS } from './engine-runtime';
 import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
-import { cleanupLeftovers, largerThanStorage, storageBudget } from './engine-storage';
+import { noticeFinishedShares, statusMessage, TRAFFIC_WAIT_MESSAGE } from './engine-status';
+import { cleanupLeftovers, storageBudget } from './engine-storage';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
-import { closeOwnLinkexTab, LinkexLoginError, linkexIdle, takeFrozenReloads } from './linkex-tab';
+import { closeOwnLinkexTab, linkexIdle, takeFrozenReloads } from './linkex-tab';
 import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
 import { noteTraffic } from './linkex-accounts';
 import { notify } from './notify';
@@ -69,10 +29,8 @@ import {
   nextQueueChange,
   readEngine,
   readQueue,
-  updateIfNotReset,
   updateIfSameStage,
   updateItem,
-  updateWith,
   writeEngine,
 } from './store';
 
@@ -80,25 +38,12 @@ import {
 const DOWNLOADS_REFRESH_MS = 3_000;
 /** 転送量を調べ直すまでの間（その間は、調べた残りから始めた件のサイズを引いて見込む） */
 const TRAFFIC_CACHE_MS = 60_000;
-const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機中';
-/** 転送量の上限で URL を断られた件に付けるメモ */
-const TRAFFIC_ITEM_NOTE = '転送量の上限待ち';
-/** 今のアカウントが分からずに待っている件に付けるメモ */
-const ACCOUNT_UNKNOWN_NOTE = 'Linkexのアカウントの確認待ち';
 /** 切り替えの前にコピーを消している件のメモ */
 const SWITCH_CLEANUP_NOTE = 'アカウント切り替えの前にコピーを削除中';
 /** 残ったコピーの片付けの間隔（容量が足りないと言われたら、次に手が空いたときすぐ片付ける） */
 const CLEANUP_INTERVAL_MS = 10 * 60_000;
-/** 容量が足りないと言われてから、新しい件を始めずに待つ時間 */
-const CAPACITY_WAIT_MS = 30_000;
 /** 空き容量を調べ直す間隔 */
 const BUDGET_REFRESH_MS = 5 * 60_000;
-/** JD2 につながらなかった件を、もう一度渡してみるまでの間 */
-const JD_RETRY_MS = 5_000;
-/** Linkex がこの時間応えないままなら（ネットが切れているなど）、全体を止めて知らせる */
-const LINKEX_DOWN_LIMIT_MS = 10 * 60_000;
-/** Linkex が一時的に応えなかった件を、もう一度進めてみるまでの間 */
-const LINKEX_RETRY_MS = 10_000;
 
 let loopRunning = false;
 /** 担当が保存領域のあふれで失敗した（指示役も止めて知らせる） */
@@ -268,7 +213,7 @@ async function runLoop(): Promise<void> {
     }
 
     // 周回の途中で止められていたら（ログイン切れ・一時停止など）、止まった理由を上書きしない
-    const state = statusMessage(items, downloading, waiting.length, settings.maxDownloads);
+    const state = statusMessage(items, downloading, waiting.length, settings.maxDownloads, workers);
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
     const accountLabel = currentAccountLabel();
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;
@@ -288,60 +233,6 @@ async function runLoop(): Promise<void> {
       ...(workers.size === 0 ? [nextQueueChange()] : []),
       ...workers.values(),
     ]);
-  }
-}
-
-/** 画面上部に出す今の状況。待っているだけ（新しく進められる件がない）なら waiting */
-function statusMessage(
-  items: QueueItem[],
-  downloading: number,
-  waiting: number,
-  maxDownloads: number,
-): Pick<EngineState, 'status' | 'message'> {
-  if (runtime.switching) {
-    return { status: 'running', message: `Linkexのアカウントを切り替える準備中（Linkex側で処理中 ${workers.size}件）` };
-  }
-  if (Date.now() < runtime.trafficWaitUntil && workers.size === 0) return { status: 'waiting', message: trafficWaitMessage() };
-  const parts: string[] = [];
-  if (workers.size > 0) {
-    const first = items.find((i) => workers.has(i.id));
-    parts.push(`処理中 ${workers.size}件（${first?.name ?? ''}${workers.size > 1 ? ' ほか' : ''}）`);
-  }
-  const slotsFull = waiting > 0 && downloading >= maxDownloads;
-  if (downloading > 0) parts.push(`ダウンロード中 ${downloading}件${slotsFull ? '（空き待ち）' : ''}`);
-  const capacityWait = Date.now() < runtime.capacityWaitUntil;
-  if (capacityWait) parts.push('容量の空き待ち');
-  if (parts.length === 0) return { status: 'waiting', message: '待機中' };
-  // 担当が動いていれば実行中。ダウンロードを見届けているだけで、空きや容量を待っているなら待機中
-  const status = workers.size === 0 && (slotsFull || capacityWait) ? 'waiting' : 'running';
-  return { status, message: parts.join('・') };
-}
-
-/** 共有1つ分が終わったとみなすのは、最後の件がこの時間内に終わったときだけ（待ちの件を外しただけのときは知らせない） */
-const SHARE_DONE_RECENT_MS = 5 * 60_000;
-
-/**
- * 前の周回では終わっていない件があった共有のうち、今は全部終わった（完了・省略・失敗）ものを知らせる。
- * キュー全体が終わったときは finish がまとめて知らせるので、ここは他の共有がまだ残っているときだけ
- */
-async function noticeFinishedShares(items: QueueItem[]): Promise<void> {
-  const open = new Set<string>();
-  for (const i of items) if (!FINISHED_STATES.includes(i.state) && i.state !== 'error') open.add(i.shareToken);
-  const closed = [...runtime.openShares].filter((t) => !open.has(t));
-  runtime.openShares = open;
-  for (const token of closed) {
-    const mine = items.filter((i) => i.shareToken === token);
-    if (mine.length === 0 || Date.now() - mine.reduce((m, i) => Math.max(m, i.updatedAt), 0) > SHARE_DONE_RECENT_MS) continue;
-    const done = mine.filter((i) => i.state === 'done');
-    const errors = mine.filter((i) => i.state === 'error').length;
-    const skipped = mine.filter((i) => i.state === 'skipped').length;
-    const bytes = done.reduce((sum, i) => sum + (i.fileSize ?? i.size ?? 0), 0);
-    const name = mine[0].shareName || token;
-    const detail = [`完了 ${done.length}件（${formatBytes(bytes)}）`];
-    if (skipped) detail.push(`省略 ${skipped}件`);
-    if (errors) detail.push(`失敗 ${errors}件`);
-    await logEvent(errors ? 'warn' : 'info', `共有「${name}」が終わりました: ${detail.join('・')}`);
-    await notify(`share:${token}`, `「${name}」が終わりました${errors ? `（失敗 ${errors}件）` : ''}`, detail.join('・'));
   }
 }
 
@@ -468,178 +359,6 @@ async function processItem(item: QueueItem): Promise<void> {
     // 一段階進めたので、この件の一時的な失敗の続きは忘れる
     if (item.transientSince) await updateItem(item.id, { transientSince: undefined });
   } catch (e) {
-    const action = classifyFailure(failureKind(e), item, runtime.switching?.reason === 'traffic');
-    switch (action.kind) {
-      case 'diskFull':
-        return onDiskFull(item);
-      case 'jdDown':
-        return onJdDown(item, e as Jd2ConnectionError);
-      case 'transient':
-        return onTransient(item, e);
-      case 'trafficLimit':
-        return onTrafficLimit(item);
-      case 'stop':
-        // ログイン切れやJD2側の問題は件ごとの失敗に数えず、全体を止めて知らせる
-        return stopWithNotice(errorText(e));
-      case 'accountChanged':
-        return onAccountChanged(item);
-      case 'accountUnknown':
-        return onAccountUnknown(item, e);
-      case 'requeueForSwitch':
-        return requeueForSwitch(item, e);
-      case 'fail':
-        return fail(item, errorText(e));
-    }
+    await handleFailure(item, e);
   }
 }
-
-/** 段階の失敗を、扱いを決めるための種類にする（決まりは shared/item-transitions.ts の classifyFailure） */
-function failureKind(e: unknown): FailureKind {
-  if (e instanceof LinkexError && e.code === DISK_SPACE_FULL) return 'diskFull';
-  if (e instanceof Jd2ConnectionError) return 'jdDown';
-  if (e instanceof LinkexTransientError) return 'transient';
-  if (e instanceof LinkexTrafficLimitError) return 'trafficLimit';
-  if (e instanceof LinkexAccountChangedError) return 'accountChanged';
-  if (e instanceof LinkexAccountUnknownError) return 'accountUnknown';
-  if (e instanceof LinkexLoginError || isJdAuthFailure(e)) return 'stop';
-  return 'other';
-}
-
-/**
- * Linkex の容量が足りないと言われた。容量の確認は毎回はせず、足りないと言われたときだけ行う。
- * 容量の上限そのものより大きいファイルは、待っても保存できないので失敗にする
- */
-async function onDiskFull(item: QueueItem): Promise<void> {
-  if (await largerThanStorage(item)) {
-    await updateIfNotReset(item, {
-      state: 'error',
-      error: `ファイルが容量の上限より大きいため保存できません（${formatBytes(item.size)}）`,
-    });
-    await logEvent('error', `容量の上限より大きいため保存できません: ${item.name}`);
-    return;
-  }
-  // しばらく新しい件を始めず、空き容量を調べ直してから続ける
-  await updateIfNotReset(item, { state: 'pending', note: '容量の空き待ち' });
-  await logEvent('warn', `容量が足りないため待機: ${item.name}`);
-  runtime.capacityWaitUntil = Date.now() + CAPACITY_WAIT_MS;
-  runtime.budget = null;
-  runtime.cleanedAt = 0;
-}
-
-/** JD2 につながらない。しばらくは件をそのままにして待つ（長く続いたら全体を止めて知らせる） */
-async function onJdDown(item: QueueItem, e: Jd2ConnectionError): Promise<void> {
-  if (await noteJdDown(e)) return;
-  await updateItem(item.id, { note: 'JD2の応答待ち' });
-  await sleep(JD_RETRY_MS);
-}
-
-/** Linkex が一時的に応えない。決まりは shared/item-transitions.ts の transientOutcome */
-async function onTransient(item: QueueItem, e: unknown): Promise<void> {
-  const outcome = transientOutcome({
-    itemSince: item.transientSince,
-    now: Date.now(),
-    linkexOkAt: linkexOkAt(),
-    downSince: runtime.linkexDownSince,
-    downLimitMs: LINKEX_DOWN_LIMIT_MS,
-  });
-  switch (outcome.kind) {
-    case 'giveUp':
-      await updateItem(item.id, { transientSince: undefined });
-      await fail(item, `${errorText(e)}（この件だけ${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
-      return;
-    case 'stopAll':
-      runtime.linkexDownSince = 0;
-      await stopWithNotice(
-        `Linkexが${LINKEX_DOWN_LIMIT_MS / 60_000}分以上応答しません。ネットの接続を確かめてから「開始」を押してください`,
-      );
-      return;
-    case 'wait':
-      runtime.linkexDownSince = outcome.downSince;
-      if (outcome.startedDown) await logEvent('warn', `${errorText(e)}（しばらく待って続けます）`);
-      await updateItem(item.id, { note: 'Linkexの応答待ち', transientSince: outcome.since });
-      await sleep(LINKEX_RETRY_MS);
-  }
-}
-
-/** 転送量の上限で URL が出ない */
-async function onTrafficLimit(item: QueueItem): Promise<void> {
-  // 別のアカウントに切り替えられるなら、切り替えの準備に入る（この件は次の周回で片付けるか、新しいアカウントで取る）
-  if (await onTrafficExhausted()) {
-    await updateItem(item.id, { note: 'アカウントの切り替え待ち' });
-    return;
-  }
-  // 件ごとの失敗には数えず、新しい件を始めずに待つ（保存済みのコピーは消さずに置いておく）。
-  // 待っている間に、ほかの件が同じ理由で断られてもログは1回だけ
-  if (Date.now() >= runtime.trafficWaitUntil) {
-    await logEvent(
-      'warn',
-      `転送量の上限に達したため、LinkexがURLを出しません。転送量が戻るまで待機します（5分ごとに確認）: ${item.name}`,
-    );
-  }
-  runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
-  runtime.trafficLeft = null;
-  await updateItem(item.id, { note: TRAFFIC_ITEM_NOTE });
-}
-
-/**
- * 頼んだときのアカウントから切り替わっていた。新しいアカウントで取り直す（失敗には数えない）。
- * 次の周回で一覧を読み直し、ほかの件の片付けと埋め込みの読み込み直しもすぐに行う
- */
-async function onAccountChanged(item: QueueItem): Promise<void> {
-  recheckAccounts();
-  if (await updateWith(item.id, (current) => accountChangedPatch(item, current))) {
-    await logEvent('warn', `Linkexのアカウントが切り替わったため、新しいアカウントで取り直します: ${item.name}`);
-  }
-  await sleep(ACCOUNT_CHANGED_WAIT_MS);
-}
-
-/**
- * 今のアカウントが分からない。件をそのままにして待ち、確かめ直す。
- * 長く続いたら件の失敗に数える（数えないと、いつまでも終わらない）
- */
-async function onAccountUnknown(item: QueueItem, e: unknown): Promise<void> {
-  const now = Date.now();
-  const since = item.transientSince ?? now;
-  if (now - since >= ITEM_TRANSIENT_LIMIT_MS) {
-    await updateItem(item.id, { transientSince: undefined });
-    await fail(item, `${errorText(e)}（${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
-    return;
-  }
-  if (item.note !== ACCOUNT_UNKNOWN_NOTE) await logEvent('warn', `${errorText(e)}: ${item.name}`);
-  await updateItem(item.id, { note: ACCOUNT_UNKNOWN_NOTE, transientSince: since });
-  await sleep(LINKEX_RETRY_MS);
-}
-
-/** 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある） */
-async function requeueForSwitch(item: QueueItem, e: unknown): Promise<void> {
-  if (!(await updateIfNotReset(item, requeueForSwitchPatch()))) return;
-  await logEvent(
-    'warn',
-    `アカウントを切り替える前に、保存したコピーが見つかりませんでした（前のアカウントに残る場合があります）: ${item.name} — ${errorText(e)}`,
-  );
-}
-
-/** JD2 に渡した後のコピー削除を、何回まで試すか（ダウンロードの再試行回数とは別に数える） */
-const MAX_DELETE_ATTEMPTS = 5;
-
-/** 件ごとに数える失敗。書き換えの決まりは shared/item-transitions.ts の failOutcome */
-async function fail(item: QueueItem, message: string): Promise<void> {
-  const outcome = failOutcome(item, message, MAX_ATTEMPTS, MAX_DELETE_ATTEMPTS);
-  // 段階の途中で切り替えの片付けに戻された・外された件は、片付けの結果を上書きしない（失敗にも数えない）
-  if (!(await updateIfNotReset(item, outcome.patch))) return;
-  await logEvent(outcome.level, outcome.log);
-  if (outcome.pause) await sleep(2_000);
-}
-
-/** 上限待ちの表示。全部のアカウントが尽きているときは、次に再開を試す時刻とアカウントを添える */
-function trafficWaitMessage(): string {
-  const hint = runtime.resumeHint;
-  if (!hint || hint.at <= Date.now()) return TRAFFIC_WAIT_MESSAGE;
-  const d = new Date(hint.at);
-  const sameDay = d.toDateString() === new Date().toDateString();
-  const time = `${sameDay ? '' : `${d.getMonth() + 1}/${d.getDate()} `}${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `${TRAFFIC_WAIT_MESSAGE}（${time}ごろに ${hint.name} で再開）`;
-}
-
-/** アカウントの切り替わりに気づいた件が、次に進む前に待つ時間（すぐ同じ失敗を繰り返さないため） */
-const ACCOUNT_CHANGED_WAIT_MS = 2_000;

@@ -37,5 +37,4 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。
 - メッセージの種類を足したら `src/shared/message-guard.ts` も直す。共有ページのパネルから Linkex の呼び出しや設定の書き換えを受けないこと。トークンやログイン情報の値をページから外へ出さないこと。
 - `private/`（調査メモ・やり取り）と `docs/superpowers/`（作業中の設計メモ）はコミットしない（`.gitignore` 済み）。
-- `engine.ts` は大きいので、次に大きく触るときに分ける。
 - ビルドし直したら、拡張機能の一覧で「再読み込み」し、開いている共有ページも読み込み直す。
