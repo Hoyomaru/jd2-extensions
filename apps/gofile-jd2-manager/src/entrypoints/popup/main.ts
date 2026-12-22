@@ -17,9 +17,9 @@ import { confirmTwice } from '@/utils/confirm-twice';
 
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
-const REASON: Record<string, string> = { notFound: '不存在', duplicate: '重複', done: '済み' };
-// 理由ごとの札の色（共通の状態色。不存在は注意、重複・済みは目立たせない）
-const REASON_TONE: Record<string, string> = { notFound: 'warn', duplicate: '', done: '' };
+const REASON: Record<string, string> = { notFound: '不存在', duplicate: '重複', done: '済み', sent: '送信' };
+// 理由ごとの札の色（共通の状態色。不存在は注意、重複・済み・送信は目立たせない）
+const REASON_TONE: Record<string, string> = { notFound: 'warn', duplicate: '', done: '', sent: '' };
 const REOPEN_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5v3h-3"/></svg>';
 

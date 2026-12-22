@@ -111,8 +111,8 @@ async function scanAll(): Promise<ScanResult> {
     const tabs = (await browser.tabs.query({})).filter((t) => contentIdFromUrl(t.url) && !t.pinned);
     state.total = tabs.length;
     reportProgress();
-    // duplicate: 確認中に自動の重複整理が閉じたタブ
-    const counts: Record<CheckResult, number> = { notFound: 0, duplicate: 0, done: 0, exists: 0, unchecked: 0 };
+    // duplicate: 確認中に自動の重複整理が閉じたタブ。sent: 確認中に JD2 へ送って閉じたタブ（整理の結果には入れない）
+    const counts: Record<CheckResult, number> = { notFound: 0, duplicate: 0, done: 0, sent: 0, exists: 0, unchecked: 0 };
     let i = 0;
     const worker = async () => {
       while (i < tabs.length) {

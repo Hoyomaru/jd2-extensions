@@ -83,10 +83,44 @@ test('送れたら：設定の開始方法と保存先で /flashgot に送り、
   );
 });
 
-test('「送れたらタブを閉じる」：送れたら少しあとに送ったタブを閉じる', async () => {
+test('「送れたらタブを閉じる」：送れたら少しあとに送ったタブを閉じ、「最近閉じたタブ」に残す', async () => {
   assert.deepEqual(await send({ urls: [PAGE], closeTab: true }), { ok: true });
   assert.equal(chrome._state.tabs.length, 1);
-  await waitFor(() => chrome._state.tabs.length === 0);
+  await waitFor(() => chrome._state.tabs.length === 0 && !!local().log?.length);
+  assert.deepEqual(
+    { ...local().log[0], at: 0 },
+    { url: PAGE, contentId: 'AbC123', title: 'AbC123 · Gofile', reason: 'sent', at: 0 },
+  );
+});
+
+// JD2 の応答を待つ間（最長 60 秒）と、知らせを見せている間に、タブの様子が変わることがある
+for (const [name, change] of [
+  ['別のサイトへ移動した', { url: 'https://example.com/' }],
+  ['別のサイトへ移り始めた', { pendingUrl: 'https://example.com/' }],
+  ['別のコンテンツへ移動した', { url: 'https://gofile.io/d/Other1' }],
+  ['ピン留めした', { pinned: true }],
+] as const) {
+  test(`「送れたらタブを閉じる」：JD2 の応答を待つ間に${name}タブは閉じない`, async () => {
+    let open!: () => void;
+    jd.flashgotGate = new Promise((r) => {
+      open = r;
+    });
+    const sending = send({ urls: [PAGE], closeTab: true });
+    await waitFor(() => jd.flashgot.length === 1);
+    Object.assign(chrome._state.tabs[0]!, change);
+    open();
+    assert.deepEqual(await sending, { ok: true });
+    await sleep(3000);
+    assert.equal(chrome._state.tabs.length, 1);
+    assert.equal(local().log, undefined);
+  });
+}
+
+test('「送れたらタブを閉じる」：送れたあと、閉じるまでの間に移動したタブも閉じない', async () => {
+  assert.deepEqual(await send({ urls: [PAGE], closeTab: true }), { ok: true });
+  chrome._state.tabs[0]!.url = 'https://example.com/';
+  await sleep(3000);
+  assert.equal(chrome._state.tabs.length, 1);
 });
 
 test('JD2 に接続できない時は未送信に取っておき、自動の送り直しのアラームを掛ける', async () => {

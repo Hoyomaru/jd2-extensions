@@ -1,4 +1,4 @@
-// タブを閉じて履歴に残す。不存在の報告を受けて閉じるのもここ。
+// タブを閉じて履歴に残す。不存在の報告を受けて閉じるのと、JD2 へ送れたタブを閉じるのもここ。
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl } from '@/utils/gofile';
 import type { CloseReason } from '@/utils/settings';
@@ -42,4 +42,12 @@ export async function handleNotFound(tabId: TabId, contentId: unknown): Promise<
   // 報告後に別ページへ移動していたら閉じない
   if (!tab || tab.pinned || contentIdFromUrl(tab.url) !== contentId) return;
   await closeTab(tab, 'notFound');
+}
+
+// ---- JD2 へ送れたタブ（「送れたらタブを閉じる」。send.ts から）----
+export async function closeSent(tabId: TabId, contentId: string | null): Promise<void> {
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  // JD2 の応答を待つ間（最長 60 秒）に、別のページへ移動したり（移動の途中も）ピン留めしたりしたタブは閉じない
+  if (!tab || !contentId || tab.pinned || contentIdFromUrl(tabUrl(tab)) !== contentId) return;
+  await closeTab(tab, 'sent');
 }

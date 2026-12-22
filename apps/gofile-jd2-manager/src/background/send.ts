@@ -21,7 +21,9 @@ import {
   validPasswords,
   validUnsent,
 } from '@/utils/cnl';
-import { errorText, getSettings, serialQueue, tabUrl, type TabId } from './core';
+import { contentIdFromUrl } from '@/utils/gofile';
+import { enqueue, errorText, getSettings, serialQueue, tabUrl, type TabId } from './core';
+import { closeSent } from './close';
 import { CnlOffline, cnlAdd, cnlCheck } from './cnl';
 import { markDone } from './done';
 
@@ -173,7 +175,7 @@ export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: Tab
   await afterSent(req.urls, req.opts.dir, tab.id);
   if (req.closeTab && tab.id != null) {
     const id = tab.id;
-    setTimeout(() => browser.tabs.remove(id).catch(() => {}), CLOSE_DELAY);
+    setTimeout(() => void enqueue(() => closeSent(id, contentIdFromUrl(tab.url))), CLOSE_DELAY);
   }
   return { ok: true };
 }
