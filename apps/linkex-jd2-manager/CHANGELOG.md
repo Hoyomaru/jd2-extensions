@@ -6,6 +6,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.12.0] - 2026-12-22
+
 - 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
 - 権限は v2.11.0 から変わっていません
 
@@ -36,6 +38,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-v2.11.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.12.0...main
+[2.12.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.12.0
 [2.11.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-v2.11.0
 [2.10.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-v2.10.1
