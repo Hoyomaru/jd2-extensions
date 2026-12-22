@@ -6,6 +6,20 @@ import { createSerial } from '../../../packages/jd2-common/src/async.ts';
 import { receivedBeforeGone } from '../../../packages/jd2-common/src/links.ts';
 import { originRuleUpdate } from '../../../packages/jd2-common/src/origin-rule.ts';
 import { fetchJd, jdApiUrl, QUICK } from '../../../packages/jd2-common/src/request.ts';
+import { groupTabs, splitDuplicates } from '../../../packages/jd2-common/src/tabs.ts';
+
+test('重複タブ：最初に開いたタブを残し、ピン留めがあればそれを優先する。ピン留めは閉じない', () => {
+  const tab = (id: number, key: string | null, pinned = false) => ({ id, key, pinned });
+  const groups = groupTabs([tab(5, 'a'), tab(2, 'b'), tab(3, 'a'), tab(9, null)], (t) => t.key);
+  assert.deepEqual([...groups.keys()], ['a', 'b']);
+  const ids = (list: { id: number; pinned: boolean }[]) => {
+    const { keep, dups } = splitDuplicates(list);
+    return [keep.id, dups.map((t) => t.id)];
+  };
+  assert.deepEqual(ids(groups.get('a')!), [3, [5]]);
+  assert.deepEqual(ids([tab(1, 'a'), tab(4, 'a', true), tab(6, 'a', true)]), [4, [1]]);
+  assert.deepEqual(ids([tab(1, 'a')]), [1, []]);
+});
 
 test('ずっとつながらなければ、決めた回数だけ呼んで null を返す', async () => {
   let calls = 0;

@@ -12,6 +12,7 @@
   - `engine-runtime.ts`：上のファイルで分け合う実行中の状態（「開始」で消すもの）
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）
   - `watch.ts`：共有の見張り（登録・間隔ごとの読み直し・新着の追加と通知）。新着の決め方・読み直す時刻・保存先・自動で開始する条件は `src/shared/share-watch.ts`。見張りの一覧は storage の `watches` に置きます
+  - `share-tabs.ts`：共有ページのタブの整理（重複・追加し終えたタブを閉じる、開き直す）。タブの見分け方と記録の形は `src/shared/closed-tabs.ts`、残すタブの決まりは2つの拡張機能で共通の `packages/jd2-common/src/tabs.ts`。「最近閉じたタブ」（storage の `closedTabs`）を書くのはここだけです
   - `settings-store.ts`：設定の読み書き（読んだ設定は覚えておき、変わったら入れ替えます）
   - `linkex-bridge.ts`：Linkexのページの中で動き、ページの通信部品でAPIを呼ぶ関数です。署名やログイン情報はページ自身が付けます。通信部品は `src/content/linkex-client.ts` が `import()` で取り出します
   - `linkex-frame.ts`：拡張機能の裏のページ（`offscreen.html`）にドライブを iframe で埋め込み、その中（`src/content/drive-frame.ts`）で上の関数を呼びます。タブのように凍結されません。埋め込みの中のスクリプトは、親がこの拡張機能のページのときだけ頼みを受けます（自分の ID は `src/content/drive-frame-id.ts` が先に印として付けます。ほかの拡張機能がドライブを埋め込んでも API を呼ばせないため）

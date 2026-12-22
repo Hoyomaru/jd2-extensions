@@ -5,6 +5,7 @@ import { parseShareToken } from '../shared/share-url';
 import { setupQueueView } from './queue-view';
 import { setupAccountsView } from './accounts-view';
 import { setupWatchView } from './watch-view';
+import { setupTabsView } from './tabs-view';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { setMeter } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
@@ -84,8 +85,11 @@ function listOf(data: any): any[] {
 // ---------- 見張り ----------
 setupWatchView(showError, log);
 
+// ---------- タブ整理 ----------
+setupTabsView(showError);
+
 // ---------- タブ ----------
-const TABS = ['queue', 'watch', 'log', 'settings', 'tools'];
+const TABS = ['queue', 'watch', 'tabs', 'log', 'settings', 'tools'];
 function showTab() {
   const name = location.hash.slice(1);
   const tab = TABS.includes(name) ? name : 'queue';
@@ -214,6 +218,8 @@ async function loadSettingsIntoForm() {
   (form.elements.namedItem('notifyEachShare') as HTMLInputElement).checked = s.notifyEachShare;
   (form.elements.namedItem('fixExtensions') as HTMLInputElement).checked = s.fixExtensions;
   (form.elements.namedItem('autoStartOnAdd') as HTMLInputElement).checked = s.autoStartOnAdd;
+  (form.elements.namedItem('closeDuplicateTabs') as HTMLInputElement).checked = s.closeDuplicateTabs;
+  (form.elements.namedItem('closeTabAfterAdd') as HTMLInputElement).checked = s.closeTabAfterAdd;
   formDirty = false;
 }
 form.addEventListener('submit', async (ev) => {
@@ -235,6 +241,8 @@ form.addEventListener('submit', async (ev) => {
     notifyEachShare: v('notifyEachShare').checked,
     fixExtensions: v('fixExtensions').checked,
     autoStartOnAdd: v('autoStartOnAdd').checked,
+    closeDuplicateTabs: v('closeDuplicateTabs').checked,
+    closeTabAfterAdd: v('closeTabAfterAdd').checked,
   };
   const res = await send({ type: 'settings.set', patch });
   const saved = $('settings-saved');

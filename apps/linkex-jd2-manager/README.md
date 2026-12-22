@@ -14,6 +14,7 @@ An unofficial Edge extension that downloads Linkex shares through JDownloader 2.
 - **[見届け](docs/how-it-works.md)**：JD2 での完了まで確かめ、途中で切れたものは新しい URL で取り直す
 - **[見張り](docs/watch.md)**：あとからファイルが足される共有を読み直し、新着だけを拾う
 - **[アカウントの切り替え](docs/accounts.md)**：転送量が尽きたら、Web 版に覚えさせた別のアカウントで続ける
+- **[タブの整理](docs/usage.md#共有ページのタブを整理する)**：同じ共有のタブが複数あれば、最初に開いたタブだけを残す
 - **[拡張子の直し](docs/fix-extensions.md)**：拡張子の無いファイルを中身から見分けて直す
 
 ## 最初に読むこと

@@ -1,4 +1,6 @@
 // 重複タブの整理。同じコンテンツ（contentId）のタブが 2 つ以上あれば、1 つを残して閉じる。
+// 残すタブの決まり（最初に開いたタブ・ピン留め優先）は、2つの拡張機能で共通（packages/jd2-common/src/tabs.ts）
+import { groupTabs, splitDuplicates } from '../../../../packages/jd2-common/src/tabs.ts';
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl } from '@/utils/gofile';
 import { tabUrl, type Tab } from './core';
@@ -6,23 +8,10 @@ import { closeTab } from './close';
 
 // Gofile タブを contentId ごとにまとめる。onlyIds を渡すとその contentId だけ。
 export function groupByContent(tabs: Tab[], onlyIds: Set<string> | null = null): Map<string, Tab[]> {
-  const groups = new Map<string, Tab[]>();
-  for (const t of tabs) {
+  return groupTabs(tabs, (t) => {
     const id = contentIdFromUrl(tabUrl(t));
-    if (!id || (onlyIds && !onlyIds.has(id))) continue;
-    const list = groups.get(id);
-    if (list) list.push(t);
-    else groups.set(id, [t]);
-  }
-  return groups;
-}
-
-// 同じ contentId のタブのうち「最初に開いたタブ」(= tab.id が最小) を残す。
-// ピン留めタブは閉じない。ピン留めが含まれる場合はそれを優先して残す。
-// 実際の整理（dedupe）とポップアップの件数（getStatus）は、この決まりを共通で使う。
-export function splitDuplicates(list: Tab[]): { keep: Tab; dups: Tab[] } {
-  const sorted = [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.id! - b.id!);
-  return { keep: sorted[0]!, dups: sorted.slice(1).filter((t) => !t.pinned) };
+    return id && (!onlyIds || onlyIds.has(id)) ? id : null;
+  });
 }
 
 export async function dedupe(onlyIds: Set<string> | null = null): Promise<number> {

@@ -29,6 +29,7 @@ import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
 import { addPending, addWatches, checkDueWatches, checkWatchesNow, dismissPending, removeWatch, setWatchMode } from './watch';
+import { clearClosedTabs, closeAddedTab, reopenClosedTab, tidyShareTabs, watchShareTabs } from './share-tabs';
 import { errorText } from '../shared/error-text';
 import { isCdnUrl, messageAllowed } from '../shared/message-guard';
 
@@ -96,6 +97,7 @@ export function startBackground(): void {
     );
   });
   watchTabs();
+  watchShareTabs();
 }
 
 /** 古い版の記録を今の形に移す */
@@ -262,6 +264,11 @@ const handlers: Handlers = {
   'watch.check': (req) => checkWatchesNow(req.token),
   'watch.addPending': (req) => addPending(req.token),
   'watch.dismiss': (req) => dismissPending(req.token),
+
+  'tabs.tidy': () => tidyShareTabs(),
+  'tabs.reopen': (req) => reopenClosedTab(req.url, req.at),
+  'tabs.clearClosed': () => clearClosedTabs(),
+  'tabs.closeAdded': (req, pageTabId) => closeAddedTab(pageTabId, req.token),
 };
 
 async function handle(req: Request, pageTabId?: number): Promise<unknown> {

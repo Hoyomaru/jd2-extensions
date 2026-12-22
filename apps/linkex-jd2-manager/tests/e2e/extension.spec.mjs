@@ -64,6 +64,41 @@ test('共有ページのパネルから追加すると、そのページの中�
   expect(errors).toEqual([]);
 });
 
+test('共有ページの重複は最初のタブだけ残し、追加し終えたタブも閉じて、「タブ整理」から開き直せる', async ({
+  context,
+  linkex,
+  dashboard,
+}) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'settings.set', patch: { closeTabAfterAdd: true } }));
+  const sharePages = () => context.pages().filter((p) => p.url() === SHARE_URL).length;
+
+  const first = await context.newPage();
+  await first.goto(SHARE_URL);
+  const second = await context.newPage();
+  const closed = second.waitForEvent('close');
+  await second.goto(SHARE_URL).catch(() => {});
+  await closed;
+  expect(first.isClosed()).toBe(false);
+
+  const closedFirst = first.waitForEvent('close');
+  await first.locator('#linkex-jd2-panel').getByRole('button', { name: '全部キューに追加' }).click();
+  await closedFirst;
+  await expect(dashboard.locator('#queue-groups')).toContainText('共有のなまえ');
+
+  await dashboard.getByRole('link', { name: 'タブ整理' }).click();
+  const rows = dashboard.locator('#closed-list li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('追加済み');
+  await expect(rows.nth(1)).toContainText('重複');
+  await expect(dashboard.locator('#tabs-count')).toHaveText('開いている共有ページ 0・重複 0');
+  await rows.nth(0).getByRole('button').click();
+  await expect(rows).toHaveCount(1);
+  await expect.poll(sharePages).toBe(1);
+  await expect(dashboard.locator('#tabs-count')).toHaveText('開いている共有ページ 1・重複 0');
+});
+
 /** フォルダのある共有：いちばん上に a.mp4 と b.jpg、「なか」に c.mp4 */
 const tree = [
   { id: 'a', name: 'a.mp4', size: 1_000, hash: 'hash-a_1000' },

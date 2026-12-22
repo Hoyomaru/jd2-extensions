@@ -1,9 +1,10 @@
 // 今開いている Gofile タブの状況（ポップアップの表示）と、アイコンのバッジ。
+import { splitDuplicates } from '../../../../packages/jd2-common/src/tabs.ts';
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl } from '@/utils/gofile';
 import type { Status } from '@/utils/settings';
 import { tabUrl, type Tab } from './core';
-import { groupByContent, splitDuplicates } from './dedupe';
+import { groupByContent } from './dedupe';
 import { getRetryMap } from './retry';
 import { getPasswordMap } from './password';
 import { getQueueStatus } from './queue';
