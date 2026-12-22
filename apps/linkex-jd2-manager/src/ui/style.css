@@ -1,7 +1,7 @@
 /* ==========================================================================
    共通の土台（gofile-tab-cleaner と linkex-jd2-manager で同じ内容）
    変えるときは両方のリポジトリでそろえること。違うのは末尾のアクセント色だけ。
-   共有ページのパネル（src/content/share-page.ts）は Shadow DOM の中なので、同じ値を写してある。
+   共有ページのパネル（src/content/share-panel-style.ts）は Shadow DOM の中なので、同じ値を写してある。
 
    決まりごと
    - 状態の色: 完了 = --ok / 注意・待ち = --warn / 失敗 = --danger / 処理中 = --info / それ以外 = --muted

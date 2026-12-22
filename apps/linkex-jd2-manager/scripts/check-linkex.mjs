@@ -282,7 +282,7 @@ async function main() {
     client: read('content/linkex-client.ts'),
     accounts: read('shared/accounts.ts'),
     accountOps: read('content/account-ops.ts'),
-    sharePage: read('content/share-page.ts'),
+    sharePage: read('content/share-folder.ts'),
     shareEntry: read('entrypoints/content.ts'),
     driveEntry: read('entrypoints/drive-frame.content.ts'),
   });
