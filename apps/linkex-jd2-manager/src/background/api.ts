@@ -42,6 +42,12 @@ export class LinkexTrafficLimitError extends Error {}
  */
 export class LinkexAccountChangedError extends Error {}
 
+/**
+ * 今のアカウントが分からないので、保存・コピー探し・削除をしなかった（Linkex には何も起きていない）。
+ * しばらく待ってから確かめ直す
+ */
+export class LinkexAccountUnknownError extends Error {}
+
 /** 最後に Linkex から応答を受け取れた時刻（つながらない時間を数えるため） */
 let okAt = Date.now();
 export const linkexOkAt = () => okAt;

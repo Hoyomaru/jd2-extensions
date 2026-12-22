@@ -352,6 +352,81 @@ test('切り替わった後に新しいアカウントで保存を始めた件�
   });
 });
 
+test('今のアカウントが分からない間は保存せずに待ち、分かったら、そのアカウントで取る', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const a = w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    b.files.push(ownFile('a'));
+    w.linkex.copyMs = 0;
+    w.linkex.hideAccounts = true;
+    // 保存が終わった直後に切り替わり、アカウントも読めるようになる（分からないまま保存すると、ここで取り違える）
+    w.linkex.override = (call) => {
+      if (call.name === 'task' && call.uid === 'u1') {
+        w.linkex.currentUid = 'u2';
+        w.linkex.hideAccounts = false;
+      }
+      return null;
+    };
+    await w.send({ type: 'queue.start' });
+    await w.advance(MINUTE);
+    assert.equal(w.linkex.count('copyFromShare') + w.linkex.count('deleteForever'), 0);
+    assert.match(w.item('a').note ?? '', /アカウントの確認待ち/);
+    // 待っている間のログは1回だけ
+    assert.equal(w.log().filter((m) => m.includes('アカウントが分からないため')).length, 1);
+
+    w.linkex.currentUid = 'u2';
+    w.linkex.hideAccounts = false;
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 5 * MINUTE);
+    assert.deepEqual([a.files, a.trash], [[], []]);
+    assert.deepEqual([b.files.map((f) => f.id), b.trash], [['own-a'], []]);
+    assert.equal(w.item('a').attempts, 0);
+  });
+});
+
+test('アカウントが分からないまま10分続いたら、件の失敗に数える（いつまでも待たない）', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    w.linkex.hideAccounts = true;
+    await w.send({ type: 'queue.start' });
+    await w.until('失敗に数える', () => w.item('a').attempts === 1, 12 * MINUTE);
+    assert.match(w.item('a').error ?? '', /アカウントが分からないため/);
+    assert.equal(w.linkex.count('copyFromShare'), 0);
+  });
+});
+
+test('アカウントが分からない理由がログイン切れなら、待たずに全体を止めて知らせる', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    w.linkex.hideAccounts = true;
+    w.linkex.override = () => ({ status: 401, headers: {}, body: { code: 401, message: 'unauthorized' } });
+    await w.send({ type: 'queue.start' });
+    await w.until('止まる', () => w.engine().status === 'stopped');
+    assert.match(w.engine().message, /ログインが切れています/);
+  });
+});
+
+test('保存した後にアカウントが分からなくなったら、コピーを探さず・消さずに待ち、分かったら続ける', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const me = w.linkex.addAccount('u1', 'A');
+    me.files.push(ownFile('a'));
+    w.linkex.copyMs = 10_000;
+    await w.send({ type: 'queue.start' });
+    await w.until('保存を頼んだ', () => w.linkex.count('copyFromShare') === 1);
+
+    w.linkex.hideAccounts = true;
+    const listed = w.linkex.count('myFiles');
+    await w.restart();
+    await w.advance(30_000);
+    assert.equal(w.item('a').state, 'copying');
+    assert.equal(w.linkex.count('myFiles'), listed);
+
+    w.linkex.hideAccounts = false;
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 5 * MINUTE);
+    assert.equal(w.linkex.count('copyFromShare'), 1);
+    assert.deepEqual([me.files.map((f) => f.id), me.trash], [['own-a'], []]);
+  });
+});
+
 // ---------- 速度制限（429） ----------
 
 test('429 は Retry-After の秒数だけ待って呼び直し、件の失敗に数えない', async () => {

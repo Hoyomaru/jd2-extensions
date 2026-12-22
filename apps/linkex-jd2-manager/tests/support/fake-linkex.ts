@@ -89,6 +89,8 @@ export function createFakeLinkex() {
     copyMs: 1_000,
     /** ドライブのページが埋め込みを断るか（E2E の偽のページが見る） */
     refuseFrame: false,
+    /** Web版のアカウントの一覧が読めないか（結合テストの偽の埋め込みページが見る） */
+    hideAccounts: false,
     /** 応答の差し替え。null を返せば、いつもどおり答える */
     override: null as ((call: FakeCall) => FakeReply | null) | null,
 

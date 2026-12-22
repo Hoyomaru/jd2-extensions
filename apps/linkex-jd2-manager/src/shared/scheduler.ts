@@ -220,9 +220,9 @@ export function sameStage(snapshot: QueueItem, current: QueueItem | undefined): 
   );
 }
 
-/** 保存したアカウントと今のアカウントが違うか（どちらかが分からなければ違うとは決めない） */
-export function copyFromOtherAccount(item: QueueItem, currentUid: string | null | undefined): boolean {
-  return Boolean(item.copyUid && currentUid && item.copyUid !== currentUid);
+/** 保存したアカウントと今のアカウントが違うか（保存したアカウントを覚えていない件も、同じとは確かめられないので違うとみなす） */
+export function copyFromOtherAccount(item: QueueItem, currentUid: string): boolean {
+  return item.copyUid !== currentUid;
 }
 
 /** コピーを探してよいか。保存前の一覧がなければ、ルートの全部が新しく見えて利用者のファイルを取り違えるので探さない */
