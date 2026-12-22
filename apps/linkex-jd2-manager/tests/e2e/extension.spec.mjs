@@ -64,6 +64,106 @@ test('共有ページのパネルから追加すると、そのページの中�
   expect(errors).toEqual([]);
 });
 
+/** フォルダのある共有：いちばん上に a.mp4 と b.jpg、「なか」に c.mp4 */
+const tree = [
+  { id: 'a', name: 'a.mp4', size: 1_000, hash: 'hash-a_1000' },
+  { id: 'b', name: 'b.jpg', size: 2 * 1024 ** 2, hash: 'hash-b_2097152' },
+  { id: 'd', name: 'なか', size: 0, hash: '', folder: true },
+  { id: 'c', name: 'c.mp4', size: 3_000, hash: 'hash-c_3000', parent: 'd' },
+];
+
+test('共有ページの「選んで追加」で、絞り込んで選んだファイルだけを追加する', async ({ context, linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', tree);
+  const errors = [];
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(SHARE_URL);
+  const panel = page.locator('#linkex-jd2-panel');
+  const rows = panel.locator('.item');
+  const shown = panel.locator('.item:not([hidden])');
+  const count = panel.locator('.pick-count');
+
+  await panel.getByRole('button', { name: '選んで追加' }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(panel.locator('.share-size')).toContainText('3件');
+  await expect(count).toContainText('3 / 3件');
+
+  // 名前・フォルダ名、種類、大きさで絞り込む。件数は表示中のものだけを数える
+  const search = panel.getByRole('searchbox');
+  await search.fill('なか');
+  await expect(shown).toHaveText([/c\.mp4/]);
+  await expect(count).toContainText('1 / 1件');
+  await search.fill('ないなまえ');
+  await expect(panel.locator('.list')).toContainText('一致するファイルはありません');
+  await search.press('Escape');
+  await expect(shown).toHaveCount(3);
+  await panel.locator('.kinds').getByRole('button', { name: '動画' }).click();
+  await expect(shown).toHaveCount(2);
+  await panel.locator('.kinds').getByRole('button', { name: 'すべて' }).click();
+  await panel.locator('.min-size').selectOption({ label: '1MB以上' });
+  await expect(shown).toHaveText([/b\.jpg/]);
+  await panel.locator('.min-size').selectOption({ label: '大きさを問わない' });
+
+  // すべて外してから a と c だけを選ぶ
+  await panel.getByLabel('すべて選択').uncheck();
+  await expect(panel.getByRole('button', { name: '選んだファイルを追加' })).toBeDisabled();
+  await rows.filter({ hasText: 'a.mp4' }).click();
+  await rows.filter({ hasText: 'c.mp4' }).click();
+  await expect(count).toContainText('2 / 3件');
+  await panel.getByRole('button', { name: '選んだファイルを追加' }).click();
+  await expect(panel.locator('.status')).toContainText('2件');
+  await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort()).toEqual(['a.mp4', 'c.mp4']);
+  expect(jd2.jd.downloads.map((d) => d.dir).sort()).toEqual(['C:\\Downloads\\共有のなまえ', 'C:\\Downloads\\共有のなまえ\\なか']);
+
+  // 一覧は開いたまま。追加した行は選べなくなり、残りは続けて選べる
+  await expect(rows.filter({ hasText: 'キューにあり' })).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'a.mp4' }).getByRole('checkbox')).toBeDisabled();
+  await expect(rows.filter({ hasText: 'b.jpg' }).getByRole('checkbox')).toBeEnabled();
+  await expect(count).toContainText('0 / 1件');
+  await expect(panel.locator('.progress')).toContainText('0 / 2');
+
+  // 落とし終えたら、行の印と進み具合に出る
+  jd2.jd.finishAll();
+  await expect(panel.locator('.progress')).toContainText('2 / 2', { timeout: 15_000 });
+  await expect(rows.filter({ hasText: '完了' })).toHaveCount(2);
+  await panel.getByRole('button', { name: 'やめる' }).click();
+  await expect(panel.locator('.list')).toBeHidden();
+  await expect(dashboard.locator('#queue-groups')).toContainText('完了 2 / 2');
+  expect(errors).toEqual([]);
+});
+
+test('共有ページで開いているフォルダの分だけを、選ぶ・全部追加する', async ({ context, linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', tree);
+  const page = await context.newPage();
+  await page.goto(SHARE_URL);
+  const panel = page.locator('#linkex-jd2-panel');
+  await expect(panel.getByRole('button', { name: '全部キューに追加' })).toBeVisible();
+  await expect(panel.locator('.folder')).toBeHidden();
+
+  // フォルダを開くと、ページのパンくずに名前が並ぶ
+  await page.evaluate(() => {
+    const crumbs = document.createElement('div');
+    crumbs.id = 'crumbs';
+    crumbs.innerHTML = '<span>すべてのファイル</span><i class="icon-breadcrumb_slash"></i><span>なか</span>';
+    document.body.append(crumbs);
+  });
+  await expect(panel.locator('.folder-name')).toHaveText('なか');
+  await panel.getByRole('button', { name: 'このフォルダから選ぶ' }).click();
+  await expect(panel.locator('.item')).toHaveText([/c\.mp4/]);
+  await expect(panel.locator('.folder-name')).toContainText('1件');
+
+  await panel.getByRole('button', { name: 'このフォルダを全部追加' }).click();
+  await expect(panel.locator('.list')).toBeHidden();
+  await expect.poll(() => jd2.jd.handed.map((h) => h.name)).toEqual(['c.mp4']);
+  expect(jd2.jd.downloads[0].dir).toBe('C:\\Downloads\\共有のなまえ\\なか');
+  await expect(dashboard.locator('#queue-groups')).toContainText('共有のなまえ');
+
+  await page.evaluate(() => document.getElementById('crumbs').remove());
+  await expect(panel.locator('.folder')).toBeHidden();
+});
+
 test('裏の埋め込みページが使えないときは、共有ページと固定タブの中で処理して完了まで見届ける', async ({
   context,
   linkex,

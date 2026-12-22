@@ -10,6 +10,10 @@ export interface FakeFile {
   name: string;
   size: number;
   hash: string;
+  /** フォルダなら true（共有の中だけ） */
+  folder?: boolean;
+  /** 入っているフォルダの id（いちばん上なら無し） */
+  parent?: string;
 }
 
 export interface FakeAccount {
@@ -142,7 +146,7 @@ export function createFakeLinkex() {
       case 'share':
         return shares.has(token) ? ok({ share: { name: shares.get(token)!.name } }) : fail(404, 'not found');
       case 'shareContent':
-        return list(shares.get(token)?.files ?? []);
+        return list((shares.get(token)?.files ?? []).filter((f) => f.parent === payload?.parent_id));
       case 'myFiles':
         return list(me.files);
       case 'trashList':
@@ -214,7 +218,13 @@ export function createFakeLinkex() {
     return ok({ file: { ...asApiFile(file), url } });
   }
 
-  const asApiFile = (f: FakeFile) => ({ id: f.id, name: f.name, size: f.size, type: 'file', hash: { vgroup: f.hash } });
+  const asApiFile = (f: FakeFile) => ({
+    id: f.id,
+    name: f.name,
+    size: f.size,
+    type: f.folder ? 'folder' : 'file',
+    hash: { vgroup: f.hash },
+  });
 
   return linkex;
 }
