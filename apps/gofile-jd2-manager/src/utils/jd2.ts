@@ -1,6 +1,6 @@
 // JD2（JDownloader 2）で落とし終えたかの見届けで使う、決まりごとと判定（chrome API も JD2 も触らない）。
 // JD2 を呼ぶのは src/background/jd2.ts、記録を書くのは src/background/done.ts。
-// 考え方は linkex-jd2 の src/shared/jd2-status.ts・jd-watch.ts・jd-url.ts と同じ（書き写して、この拡張機能に合わせた）
+// 考え方は linkex-jd2-manager の src/shared/jd2-status.ts・jd-watch.ts・jd-url.ts と同じ（書き写して、この拡張機能に合わせた）
 import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
 import { LOCAL_HOSTS } from '../../../../packages/jd2-common/src/origin-rule.ts';
 import { contentIdFromUrl } from './gofile';

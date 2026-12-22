@@ -1,7 +1,7 @@
 // JDownloader 2 のローカル API（JD2 の詳細設定の「Deprecated Api」、既定 http://127.0.0.1:3128）を呼ぶ。
 // 応答は { data: ... }。
 // JD2 は Origin ヘッダーの付いたリクエストを断るので、呼ぶ前に Origin を外す規則を入れる（origin-rule.ts）。
-// 呼び直し・URL の組み立ては packages/jd2-common にある（linkex-jd2 と共通）。
+// 呼び直し・URL の組み立ては packages/jd2-common にある（linkex-jd2-manager と共通）。
 import { LINK_FIELDS } from '../../../../packages/jd2-common/src/links.ts';
 import { fetchJd, jdApiUrl, QUICK, type RequestOptions } from '../../../../packages/jd2-common/src/request.ts';
 import type { JdLink } from '@/utils/jd2';
