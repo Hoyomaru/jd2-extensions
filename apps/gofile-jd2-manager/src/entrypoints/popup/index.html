@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Gofile JD2 Manager</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <img src="/icons/icon32.png" alt="" width="20" height="20">
+    <h1>Gofile JD2 Manager</h1>
+    <button type="button" id="openOptions" class="icon-btn" title="設定（履歴の保存期間・ダウンロード済みの記録の書き出しと読み込み）" aria-label="設定を開く">
+      <!-- 歯車（Lucide の settings をもとにした形。ISC License） -->
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  </header>
+
+  <section class="stats" aria-label="今のタブの状況">
+    <div class="stat"><span class="num" id="statTotal">–</span><span class="lbl">Gofile タブ</span></div>
+    <div class="stat"><span class="num" id="statDup">–</span><span class="lbl">重複</span></div>
+    <div class="stat"><span class="num" id="statSleep">–</span><span class="lbl">未読み込み</span></div>
+    <div class="stat"><span class="num" id="statRetry">–</span><span class="lbl">再試行待ち</span></div>
+  </section>
+
+  <section class="scan">
+    <button type="button" id="scan" class="btn primary wide">今すぐ全タブを整理</button>
+    <div id="progress" class="progress" hidden>
+      <div class="meter" role="progressbar" aria-label="整理の進み具合" aria-valuemin="0" aria-valuemax="100" id="progressBar">
+        <div class="fill" id="progressFill"></div>
+      </div>
+      <div class="progress-text" id="progressText" aria-live="polite"></div>
+    </div>
+    <div id="result" class="result" aria-live="polite"></div>
+    <div id="jdPending" class="result" title="JD2 へ送ったコンテンツは、JD2 で落とし終えてから「済み」にします"></div>
+    <button type="button" id="retryGaveUp" class="btn wide retry-again" hidden></button>
+    <button type="button" id="gotoPassword" class="btn wide retry-again" hidden></button>
+    <!-- biome-ignore lint/a11y/useSemanticElements: fieldset にすると枠と余白が付いて見た目が変わるので、div と role="group" のままにする -->
+    <div id="queue" class="queue" role="group" aria-label="待ち行列" hidden>
+      <span class="tag" id="queueState" aria-live="polite"></span>
+      <span class="queue-text" id="queueText"></span>
+      <button type="button" id="queueToggle" class="btn ghost"></button>
+      <button type="button" id="queueClear" class="btn ghost danger-text" data-confirm="もう一度で中止"
+        title="残りを開かずに待ち行列を空にします">中止</button>
+    </div>
+  </section>
+
+  <details class="auto" id="auto">
+    <summary>
+      <span class="auto-label">自動処理</span>
+      <span class="auto-summary" id="autoSummary"></span>
+      <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 10 8l-4.5 4.5" /></svg>
+    </summary>
+    <div class="auto-body">
+      <label class="row">
+        <span class="text">
+          <span class="title">不存在タブを閉じる</span>
+          <span class="desc">「This content does not exist」と表示されたら閉じます</span>
+        </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="autoNotFound">
+      </label>
+      <label class="row">
+        <span class="text">
+          <span class="title">重複タブを閉じる</span>
+          <span class="desc">最初に開いたタブを残します（全ウィンドウ対象）</span>
+        </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="autoDedupe">
+      </label>
+      <label class="row">
+        <span class="text">
+          <span class="title">Too many requests を再読み込み</span>
+          <span class="desc" id="retryDesc">間隔をあけて最大5回まで。タブは閉じません</span>
+        </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="autoRetry">
+      </label>
+      <label class="row">
+        <span class="text">
+          <span class="title">ダウンロード済みのタブを閉じる</span>
+          <span class="desc">JD2 へ送ったコンテンツを、また開いたら閉じます</span>
+        </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="autoDone">
+      </label>
+      <button type="button" id="moreSettings" class="row link-row">
+        <span class="text"><span class="title">履歴の保存期間・済みの記録</span></span>
+        <span class="link-hint">設定を開く</span>
+      </button>
+    </div>
+  </details>
+
+  <details class="auto open-list" id="openBox">
+    <summary>
+      <span class="auto-label">URL をまとめて開く</span>
+      <span class="auto-summary">貼った Gofile の URL を少しずつ開きます</span>
+      <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 10 8l-4.5 4.5" /></svg>
+    </summary>
+    <div class="open-body">
+      <textarea id="openText" class="textarea" rows="3" spellcheck="false" aria-label="開く URL（1 行に 1 つ）"
+        placeholder="https://gofile.io/d/… または ID を 1 行に 1 つ&#10;文の中の URL も拾います"></textarea>
+      <div class="open-actions">
+        <span class="open-count" id="openCount" aria-live="polite"></span>
+        <label class="open-limit" title="開いている Gofile のタブがこの数に達している間は、閉じるまで次を開きません">
+          同時に
+          <select id="openLimit" class="select">
+            <option value="0">上限なし</option>
+            <option value="5">5 タブ</option>
+            <option value="10">10 タブ</option>
+            <option value="20">20 タブ</option>
+          </select>
+        </label>
+        <button type="button" id="openGo" class="btn primary" disabled>開く</button>
+      </div>
+      <div class="result" id="openResult" aria-live="polite"></div>
+    </div>
+  </details>
+
+  <section class="history">
+    <div class="history-head">
+      <h2>最近閉じたタブ</h2>
+      <div class="actions">
+        <button type="button" id="reopenAll" class="btn ghost" title="表示中の履歴を待ち行列に入れて、少しずつ開き直します">すべて開く</button>
+        <button type="button" id="clear" class="btn ghost danger-text" data-confirm="もう一度押すと消します">履歴を消す</button>
+      </div>
+    </div>
+    <!-- biome-ignore lint/a11y/useSemanticElements: fieldset にすると枠と余白が付いて見た目が変わるので、div と role="group" のままにする -->
+    <div class="chips" role="group" aria-label="履歴の絞り込み">
+      <button type="button" class="chip active" data-filter="all" aria-pressed="true">すべて <span class="n" id="cntAll"></span></button>
+      <button type="button" class="chip" data-filter="notFound" aria-pressed="false">不存在 <span class="n" id="cntNotFound"></span></button>
+      <button type="button" class="chip" data-filter="duplicate" aria-pressed="false">重複 <span class="n" id="cntDuplicate"></span></button>
+      <button type="button" class="chip" data-filter="done" aria-pressed="false">済み <span class="n" id="cntDone"></span></button>
+    </div>
+    <ul id="log"></ul>
+  </section>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

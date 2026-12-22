@@ -1,0 +1,78 @@
+# push と pull request のたびに、型チェック・単体テスト・ビルド・manifest のチェックと E2E テストを回す。
+# v で始まるタグ（例: v0.8.0）を push したときは、タグと manifest.json の版がそろっているかも見る
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同じ PR に続けて push したら、前の実行は取り消す（main とタグへの push は取り消さない）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['24.x', '26.x']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: 依存を入れる
+        run: npm ci
+      - name: lint と書式（Biome）
+        run: npm run lint
+      - name: 型チェック
+        run: npm run typecheck
+      - name: 単体テスト
+        run: npm test
+      - name: ビルド
+        run: npm run build
+      - name: manifest.json（書いてあるファイルがあるか・権限・タグと版がそろっているか）
+        run: node scripts/check-manifest.mjs
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: npm
+      - name: 依存を入れる
+        run: npm ci
+      - name: ビルド
+        run: npm run build
+      # Chromium は Playwright の版ごとにキャッシュする。テストは channel: 'chromium'（完全版）で動かすので headless shell は入れない。
+      # 動かすのに要るライブラリは、ランナーに最初から入っている Chrome のものを使う（--with-deps の apt を省く）
+      - name: Playwright の版
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Playwright の Chromium のキャッシュ
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Playwright の Chromium を入れる
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --no-shell chromium
+      - name: E2E テスト
+        run: npx playwright test
+      - name: 失敗した時の記録を残す
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
