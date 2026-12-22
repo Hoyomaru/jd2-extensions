@@ -29,7 +29,8 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 
 - テストは Vitest で動かす（`import { test } from 'vitest'`）。確かめる文は `node:assert/strict` を使う。
 - 入り口は `src/entrypoints/` に薄く書き、処理は `src/background/`・`src/content/` に置く。WXT がビルド中に入り口を読み込むので、`chrome` や `document` に触る処理は、入り口から呼ぶ関数（`startBackground`・`startSharePage` など）の中に書く。イベントの登録は `startBackground` の中で待たずに行う。
-- `linkex-bridge.ts` の関数は文字列にしてページへ送るので、関数の外の変数や関数を使わない。
+- `linkex-bridge.ts` の関数は Linkex のページの中で動く。Service Worker からは型だけを import し、`runInLinkexTab`・`callLinkexPage` に名前を渡して呼ぶ。関数を足したら `src/content/linkex-page.ts` の一覧にも足す。
+- `executeScript` に `func` で渡す関数（`pageReady`・`diagnoseStall` など）は文字列にして送られるので、関数の外の変数や関数を使わない。
 - Linkex の作り（API のパス・ページの部品・localStorage の形・画面のクラス）に頼る所を足したら、README の「Linkex への依存点」の表と `scripts/check-linkex.mjs`（週次の点検）も直す。
 - 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` も直す。
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。

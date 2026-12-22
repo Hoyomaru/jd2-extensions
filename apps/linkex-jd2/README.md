@@ -172,7 +172,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - GitHub に push すると、Actions（`../../.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`linkex-jd2-v2.9.0` のようなタグを push すると、ビルドした拡張機能を `linkex-jd2-v2.9.0.zip` にして「下書き」の Release に付けます（タグと `package.json` の版がそろっていないと止まります）。手元で作るなら `npm run zip`（`.output/` にできます）
 - テストは Vitest で動かします（`vitest.config.ts`）。確かめる文は `node:assert/strict` です。1つのファイルだけなら `npx vitest run tests/queue-add.test.ts` のように書きます
 - 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
-- E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了までと、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます
+- E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了まで（埋め込みが使えず固定タブで進むときも）と、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます
 - キューの件数が多いときの保存と通知の時間は `node scripts/measure-queue.mjs`（ビルドの後）で測れます。結果は [docs/queue-size.md](docs/queue-size.md) にあります
 - ビルドし直したら、拡張機能の一覧で「再読み込み」を押し、開いている共有ページも再読み込みします。`npm run dev` にすると、開発用のブラウザが別に開き、ソースを変えるたびに自動で読み直されます（出力は `.output/chrome-mv3-dev/`。普段のブラウザの設定や記録は使いません）
 
@@ -188,9 +188,10 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）
   - `watch.ts`：共有の見張り（登録・間隔ごとの読み直し・新着の追加と通知）。新着の決め方・読み直す時刻・保存先・自動で開始する条件は `src/shared/share-watch.ts`。見張りの一覧は storage の `watches` に置きます
   - `settings-store.ts`：設定の読み書き（読んだ設定は覚えておき、変わったら入れ替えます）
-  - `linkex-bridge.ts`：Linkexのドライブのページ内で、ページの通信部品を `import()` で取り出してAPIを呼びます。署名やログイン情報はページ自身が付けます
+  - `linkex-bridge.ts`：Linkexのページの中で動き、ページの通信部品でAPIを呼ぶ関数です。署名やログイン情報はページ自身が付けます。通信部品は `src/content/linkex-client.ts` が `import()` で取り出します
   - `linkex-frame.ts`：拡張機能の裏のページ（`offscreen.html`）にドライブを iframe で埋め込み、その中（`src/content/drive-frame.ts`）で上の関数を呼びます。タブのように凍結されません。埋め込みの中のスクリプトは、親がこの拡張機能のページのときだけ頼みを受けます（自分の ID は `src/content/drive-frame-id.ts` が先に印として付けます。ほかの拡張機能がドライブを埋め込んでも API を呼ばせないため）
   - `linkex-tab.ts`：Linkexを呼ぶ入口。埋め込みが使えないときは、ドライブを固定タブで開いてその中で呼びます
+  - `linkex-page-call.ts`：固定タブ・共有ページに `linkex-page.js`（`src/content/linkex-page.ts`。中身は上と同じ関数）を入れ、名前で呼びます。前の版が残っていれば入れ直します。入れるのと呼ぶのは同じページにだけ行い、途中で読み込み直されたら動かしません（保存を二重に送らないため）
   - `linkex-accounts.ts`：Web版に覚えさせてあるアカウントの読み取りと切り替え、アカウントごとの記録（判定は `src/shared/accounts.ts`）
   - `account-maintenance.ts`：1時間ごとの見回り。今使っていないアカウントの期限を延ばし、尽きたアカウントの転送量を確かめます（ページの中の処理は `src/content/account-ops.ts`。トークンはページから出しません）
   - `jd2.ts`：JD2のローカルAPI
@@ -216,7 +217,7 @@ API のパスや保存場所の名前は、点検が下の表のソースから�
 | 依存しているもの | 使っている箇所 | 壊れた時の症状 |
 |---|---|---|
 | ドライブのページが `https://www.linkex.io/drive/` で開け、iframe に埋め込めること | `linkex-frame.ts`・`drive-frame.ts` | 固定タブでの処理に切り替わる。URL が変わると処理が始まらない |
-| 入り口のスクリプトの名前（`linkex-bridge.ts` の `index-….js` を探す正規表現）と、そこから `get`・`post`・`instance` を持つ通信部品が export されていること。ドライブ・`linkex.io`・`l2e.click` は別々の JS なので、それぞれ見る | `linkex-bridge.ts`・`account-ops.ts` | `index_not_found`・`client_not_found` のエラー。何も処理できない |
+| 入り口のスクリプトの名前（`src/content/linkex-client.ts` の `index-….js` を探す正規表現）と、そこから `get`・`post`・`instance` を持つ通信部品が export されていること。ドライブ・`linkex.io`・`l2e.click` は別々の JS なので、それぞれ見る | `src/content/linkex-client.ts` | `index_not_found`・`client_not_found` のエラー。何も処理できない |
 | 通信部品の指定 `skipGlobalMessage`（エラー表示を止める）・`skipAuth`（今のアカウントのログイン情報を付けない） | `linkex-bridge.ts`・`account-ops.ts` | Linkex の画面にエラーが出る。ほかのアカウントの転送量が正しく読めない |
 | API のパスと、送る項目・容量と転送量の項目の名前 | `linkex-endpoints.ts`・`account-ops.ts` | その呼び出しだけが失敗する |
 | localStorage の `linkex_user_cache_v1` の形（`currentUid`・`users`・`credentials` など）と、ログイン情報の期限 | `linkex-bridge.ts`・`account-ops.ts`・`src/shared/accounts.ts` | アカウントの一覧・切り替え・切り替わったことの見分けが働かない |

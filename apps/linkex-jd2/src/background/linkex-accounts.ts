@@ -13,7 +13,7 @@ import {
 } from '../shared/accounts';
 import type { RefreshResult, TrafficResult } from '../content/account-ops';
 import type { ImportAccount } from '../shared/account-import';
-import { linkexImportAccounts, linkexReadAccounts, linkexSwitchAccount, type ImportAccountsResult } from './linkex-bridge';
+import type { ImportAccountsResult, linkexSwitchAccount } from './linkex-bridge';
 import { frameRequest, refreshFrame } from './linkex-frame';
 import { runInLinkexTab } from './linkex-tab';
 
@@ -35,7 +35,7 @@ export async function readAccounts(opts: { fresh?: boolean; noNewTab?: boolean }
   if (!opts.fresh && cached && Date.now() - cached.at < READ_CACHE_MS) return cached.snapshot;
   const res =
     (await frameRequest<AccountsSnapshot | null>({ kind: 'accounts' })) ??
-    (await runInLinkexTab(linkexReadAccounts, [], { noNewTab: opts.noNewTab }));
+    (await runInLinkexTab('readAccounts', [], { noNewTab: opts.noNewTab }));
   // タブを開かずに済ませて読めなかったときは覚えない（後で処理が呼んだときに、固定タブで読めるように）
   if (!res && opts.noNewTab) return null;
   const snapshot = res?.value ?? null;
@@ -53,7 +53,7 @@ export async function switchAccount(toUid: string): Promise<{ ok: true; fromUid:
   const now = Date.now();
   const res =
     (await frameRequest<ReturnType<typeof linkexSwitchAccount>>({ kind: 'switch', toUid, now })) ??
-    (await runInLinkexTab(linkexSwitchAccount, [toUid, now]));
+    (await runInLinkexTab('switchAccount', [toUid, now]));
   if (!res?.value) return { ok: false, error: 'Linkexのページから返事がありません' };
   if (!res.value.ok) return { ok: false, error: res.value.error };
   refreshFrame();
@@ -70,7 +70,7 @@ export async function importAccounts(entries: ImportAccount[]): Promise<ImportAc
   const now = Date.now();
   const res =
     (await frameRequest<ImportAccountsResult>({ kind: 'importAccounts', entries, now })) ??
-    (await runInLinkexTab(linkexImportAccounts, [entries, now]));
+    (await runInLinkexTab('importAccounts', [entries, now]));
   if (!res?.value) throw new Error('Linkexのページから返事がありません（Linkexにログインしているか確かめてください）');
   if (!res.value.ok) throw new Error(res.value.error ?? 'Linkexの保存場所に書けませんでした');
   cached = null;

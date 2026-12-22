@@ -1,13 +1,8 @@
 import { createResultCache, createSerial, sleep } from '../shared/async';
 import { createSharedWatcher } from '../shared/shared-watch';
-import {
-  linkexBridgeCall,
-  linkexBridgeCancelWalk,
-  linkexBridgeWalkShare,
-  type BridgeRequest,
-  type BridgeResult,
-  type WalkResult,
-} from './linkex-bridge';
+import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
+import { callLinkexPage } from './linkex-page-call';
+import type { LinkexPageFunctions } from '../content/linkex-page';
 import { loadSettings } from './settings-store';
 import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
 import { logLater } from './store';
@@ -351,6 +346,7 @@ async function walkIn(
 ): Promise<WalkResult> {
   let lastAlive = Date.now();
   let stallTimer: ReturnType<typeof setInterval> | undefined;
+  const giveUp = new AbortController();
   const timer = setInterval(async () => {
     if (await relayProgress(tabId, token, path, state)) lastAlive = Date.now();
   }, 700);
@@ -360,15 +356,14 @@ async function walkIn(
         if (Date.now() - lastAlive > WALK_STALL_MS) resolve({ ok: false, error: 'tab_unresponsive' });
       }, 1000);
     });
-    const run = chrome.scripting
-      .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeWalkShare, args: [token, concurrency, path] })
-      .then(([injection]) => (injection?.result as WalkResult | undefined) ?? { ok: false as const, error: 'no_result' });
+    const run = callLinkexPage(tabId, 'walk', [token, concurrency, path], giveUp.signal).then(
+      (res) => res?.value ?? { ok: false as const, error: 'no_result' },
+    );
     const result = await Promise.race([run, stalled]);
     if (!result.ok && result.error === 'tab_unresponsive') {
       // ページの中で読み続けないよう止めておく（凍結されていれば、起きたときに止まる）
-      void chrome.scripting
-        .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeCancelWalk, args: [token, path] })
-        .catch(() => undefined);
+      giveUp.abort();
+      void callLinkexPage(tabId, 'cancelWalk', [token, path]).catch(() => undefined);
     }
     return result;
   } catch (e) {
@@ -382,17 +377,8 @@ async function walkIn(
 /** ページの途中経過を拾う。ページが返事をしたら true */
 async function relayProgress(tabId: number, token: string, path: string[], state: { finished: boolean }): Promise<boolean> {
   try {
-    const [injection] = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: 'MAIN',
-      // ページの中で動くので外の関数は使えない（キーは shared/walk.ts の walkKey と同じ決まり）
-      func: (t: string, folders: string[]) => {
-        const p = (window as any).__linkexJd2WalkProgress?.[[t, ...folders].join('\u0000')];
-        return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
-      },
-      args: [token, path],
-    });
-    const p = injection?.result as Omit<WalkProgress, 'at' | 'phase'> | null | undefined;
+    const res = await callLinkexPage(tabId, 'walkProgress', [token, path]);
+    const p = res?.value;
     // 読み終わった後に古い途中経過を書き戻さない
     if (p && !state.finished) await setProgress(walkKey(token, path), { ...p, at: Date.now() });
     return true;
@@ -526,16 +512,16 @@ async function diagnoseStall(tabId: number, req: BridgeRequest, since: number): 
 async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult> {
   const once = async () => {
     const frozen = watchFrozen(tabId);
+    const giveUp = new AbortController();
     try {
-      const [injection] = await Promise.race([
-        withTimeout(
-          chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeCall, args: [req] }),
-          CALL_TIMEOUT_MS,
-        ),
+      const res = await Promise.race([
+        withTimeout(callLinkexPage(tabId, 'call', [req], giveUp.signal), CALL_TIMEOUT_MS),
         frozen.promise,
       ]);
-      return (injection?.result as BridgeResult | undefined) ?? { ok: false as const, error: 'no_result' };
+      return res?.value ?? { ok: false as const, error: 'no_result' };
     } finally {
+      // あきらめた後に、まだ送っていない頼みを送らない
+      giveUp.abort();
       frozen.stop();
     }
   };
@@ -643,33 +629,29 @@ function watchFrozen(tabId: number): { promise: Promise<never>; stop: () => void
   return frozenWatcher.watch(tabId);
 }
 
-/**
- * ドライブの固定タブの中で関数を1つ実行する（埋め込みが使えないときの代わり）。
- * func は linkex-bridge.ts の関数と同じく、外の変数や関数を参照しないもの。使えなければ null
- */
-export function runInLinkexTab<A extends unknown[], T>(
-  func: (...args: A) => T,
-  args: A,
+/** ドライブの固定タブの中で linkex-page.js の関数を1つ実行する（埋め込みが使えないときの代わり）。使えなければ null */
+export function runInLinkexTab<K extends keyof LinkexPageFunctions>(
+  name: K,
+  args: Parameters<LinkexPageFunctions[K]>,
   opts: { noNewTab?: boolean } = {},
-): Promise<{ value: T } | null> {
-  return track(runInTab(func, args, opts));
+): ReturnType<typeof callLinkexPage<K>> {
+  return track(runInTab(name, args, opts));
 }
 
-async function runInTab<A extends unknown[], T>(
-  func: (...args: A) => T,
-  args: A,
+async function runInTab<K extends keyof LinkexPageFunctions>(
+  name: K,
+  args: Parameters<LinkexPageFunctions[K]>,
   opts: { noNewTab?: boolean },
-): Promise<{ value: T } | null> {
+): ReturnType<typeof callLinkexPage<K>> {
+  const giveUp = new AbortController();
   try {
     const tabId = opts.noNewTab ? await existingLinkexTab() : await ensureLinkexTab();
     if (tabId === null) return null;
-    const [injection] = await withTimeout(
-      chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args }),
-      CALL_TIMEOUT_MS,
-    );
-    return injection ? { value: injection.result as T } : null;
+    return await withTimeout(callLinkexPage(tabId, name, args, giveUp.signal), CALL_TIMEOUT_MS);
   } catch {
     return null;
+  } finally {
+    giveUp.abort();
   }
 }
 

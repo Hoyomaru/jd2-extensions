@@ -64,6 +64,32 @@ test('共有ページのパネルから追加すると、そのページの中�
   expect(errors).toEqual([]);
 });
 
+test('裏の埋め込みページが使えないときは、共有ページと固定タブの中で処理して完了まで見届ける', async ({
+  context,
+  linkex,
+  jd2,
+  dashboard,
+}) => {
+  // 埋め込みをあきらめるまでの30秒を、共有を読むときと処理を始めるときの2回待つ
+  test.setTimeout(180_000);
+  linkex.refuseFrame = true;
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  const page = await context.newPage();
+  await page.goto(SHARE_URL);
+  await page.locator('#linkex-jd2-panel').getByRole('button', { name: '全部キューに追加' }).click();
+
+  await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort(), { timeout: 120_000 }).toEqual(files.map((f) => f.name));
+  // 共有はそのページの中で読み、API は固定タブの中で呼んでいる
+  expect(await page.evaluate(() => Object.keys(window.__linkexJd2WalkProgress))).toEqual(['share1']);
+  const tab = context.pages().find((p) => p.url().includes('/drive/'));
+  expect(await tab?.evaluate(() => Object.keys(window.__linkexJd2Page.functions))).toContain('call');
+
+  jd2.jd.finishAll();
+  await expect(dashboard.locator('#engine-message')).toHaveText('すべて終わりました', { timeout: 15_000 });
+  await expect(dashboard.locator('#queue-groups')).toContainText('完了 2 / 2');
+});
+
 test('ポップアップから開始でき、終わった知らせが出る', async ({ context, linkex, dashboard }) => {
   linkex.addAccount('u1', 'アカウントA');
   const errors = [];

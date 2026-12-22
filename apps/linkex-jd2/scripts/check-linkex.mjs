@@ -23,19 +23,19 @@ const camel = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 // ---------------------------------------------------------------------------
 
 /**
- * @param {Record<'endpoints'|'bridge'|'accountOps'|'sharePage'|'shareEntry'|'driveEntry', string>} src 拡張機能のソース
+ * @param {Record<'endpoints'|'bridge'|'client'|'accounts'|'accountOps'|'sharePage'|'shareEntry'|'driveEntry', string>} src 拡張機能のソース
  */
 export function readNeeds(src) {
   const all = [src.endpoints, src.bridge, src.accountOps].join('\n');
   // ページの入り口のスクリプトを探す正規表現（/\/drive\/…index-[^/]+\.js(\?.*)?$/ の形）
   const scriptPattern = (dir) => {
-    const body = src.bridge.match(new RegExp(`/(\\\\/${dir}\\\\/.+?\\$)/`))?.[1];
+    const body = src.client.match(new RegExp(`/(\\\\/${dir}\\\\/.+?\\$)/`))?.[1];
     return body ? new RegExp(body) : null;
   };
   // パンくずを読む関数の中だけを見る（ほかの所には、拡張機能のパネル自身のクラスもある）
   const crumbs = src.sharePage.match(/function readCrumbs\([\s\S]*?\n\}/)?.[0] ?? '';
   const matches = (entry) => [...entry.matchAll(/'(https:\/\/[^'*]+\/)\*'/g)].map((m) => m[1]);
-  const [hours, ...units] = (src.bridge.match(/MEMORY_MS = ([\d *_]+);/)?.[1] ?? '')
+  const [hours, ...units] = (src.accounts.match(/MEMORY_MS = ([\d *_]+);/)?.[1] ?? '')
     .split('*')
     .map((n) => Number(n.replace(/_/g, '')));
   return {
@@ -279,6 +279,8 @@ async function main() {
   const needs = readNeeds({
     endpoints: read('shared/linkex-endpoints.ts'),
     bridge: read('background/linkex-bridge.ts'),
+    client: read('content/linkex-client.ts'),
+    accounts: read('shared/accounts.ts'),
     accountOps: read('content/account-ops.ts'),
     sharePage: read('content/share-page.ts'),
     shareEntry: read('entrypoints/content.ts'),

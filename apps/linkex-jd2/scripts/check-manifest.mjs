@@ -1,5 +1,5 @@
 // ビルドした manifest.json（.output/chrome-mv3）を確かめる。CI で npm run build のあとに動かす。
-// - 書いてあるファイルが出力にあるか（コードから開く専用ページと裏のページも）
+// - 書いてあるファイルが出力にあるか（コードから開く専用ページ・裏のページと、固定タブに入れるスクリプトも）
 // - 版が package.json とそろっているか
 // - 権限と、スクリプトを入れるページが増えていないか（増やす時は、ここも直す）
 // - key が入っていないか（足すと拡張 ID が変わり、今の利用者の設定や記録が見えなくなる）
@@ -20,6 +20,7 @@ const files = [
   m.action?.default_popup,
   'dashboard.html',
   'offscreen.html',
+  'linkex-page.js',
   ...(m.content_scripts || []).flatMap((c) => [...(c.js || []), ...(c.css || [])]),
   ...Object.values(m.icons || {}),
   ...Object.values(m.action?.default_icon || {}),
