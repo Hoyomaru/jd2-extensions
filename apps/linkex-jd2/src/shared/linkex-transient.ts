@@ -81,3 +81,6 @@ export function frameReloadOutcome(
     error: `timeout: 埋め込みページを作り直したため返事がなく、二重に保存しないよう送り直していません（${path}）`,
   };
 }
+
+/** 頼んだときとアカウントが変わっていたので、ページが送らずに断った印（linkexBridgeCall が返す） */
+export const ACCOUNT_CHANGED = 'account_changed';

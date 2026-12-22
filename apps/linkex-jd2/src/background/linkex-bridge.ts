@@ -16,6 +16,8 @@ export interface BridgeRequest {
   path: string;
   params?: unknown;
   data?: unknown;
+  /** このアカウントのときだけ送る。違えば送らずに ACCOUNT_CHANGED（shared/linkex-transient.ts）で断る */
+  expectUid?: string;
 }
 
 export type BridgeResult =
@@ -413,6 +415,17 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
     }
 
     const client = w.__linkexJd2Client;
+    // 送る直前に、頼んだときのアカウントのままかを確かめる（保存・コピー探し・削除を、切り替わった先で行わないため）。
+    // ここから送るまでに待ちを入れないこと。アカウントが読めなければ、違うとは決めずに送る
+    if (req.expectUid) {
+      let uid: unknown;
+      try {
+        uid = JSON.parse(localStorage.getItem('linkex_user_cache_v1') ?? '')?.currentUid;
+      } catch {
+        // 読めなければ「分からない」
+      }
+      if (typeof uid === 'string' && uid && uid !== req.expectUid) return { ok: false, error: 'account_changed' };
+    }
     // 画面にエラー表示を出さないよう skipGlobalMessage を付ける
     const config = { skipGlobalMessage: true };
     const res =

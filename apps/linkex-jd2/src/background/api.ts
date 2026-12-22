@@ -2,7 +2,13 @@ import { sleep } from '../shared/async';
 import { judgeLogin } from '../shared/auth';
 import { describeError } from '../shared/error-text';
 import { bindLinkexApi } from '../shared/linkex-endpoints';
-import { isTrafficRefusal, isTransientLinkexFailure, linkexRetryDelay, parseRetryAfter } from '../shared/linkex-transient';
+import {
+  ACCOUNT_CHANGED,
+  isTrafficRefusal,
+  isTransientLinkexFailure,
+  linkexRetryDelay,
+  parseRetryAfter,
+} from '../shared/linkex-transient';
 import { callLinkex, LinkexLoginError } from './linkex-tab';
 
 /** 容量不足のエラーコード（Web版のコードより） */
@@ -30,12 +36,23 @@ export class LinkexTransientError extends Error {}
  */
 export class LinkexTrafficLimitError extends Error {}
 
+/**
+ * 頼んだときのアカウントから切り替わっていたので、送らなかった（Linkex には何も起きていない）。
+ * 件ごとの失敗には数えず、新しいアカウントで取り直す
+ */
+export class LinkexAccountChangedError extends Error {}
+
 /** 最後に Linkex から応答を受け取れた時刻（つながらない時間を数えるため） */
 let okAt = Date.now();
 export const linkexOkAt = () => okAt;
 
-async function call<T>(method: 'get' | 'post', path: string, payload?: unknown): Promise<T> {
-  const req = { method, path, ...(method === 'get' ? { params: payload } : { data: payload }) };
+async function call<T>(method: 'get' | 'post', path: string, payload?: unknown, expectUid?: string): Promise<T> {
+  const req = {
+    method,
+    path,
+    ...(expectUid ? { expectUid } : {}),
+    ...(method === 'get' ? { params: payload } : { data: payload }),
+  };
   let res = await callLinkex(req);
   // 一時的な失敗は少し待って呼び直す（429 は枠が空くまで長めに。待ちは shared/linkex-transient.ts）
   for (let attempt = 0; !res.ok; attempt++) {
@@ -44,6 +61,8 @@ async function call<T>(method: 'get' | 'post', path: string, payload?: unknown):
     await sleep(delay);
     res = await callLinkex(req);
   }
+  if (!res.ok && res.error === ACCOUNT_CHANGED)
+    throw new LinkexAccountChangedError(`Linkexのアカウントが切り替わっています: ${path}`);
   // 中身付きのエラーでも、Linkex から応答は来ている
   if (res.ok || !isTransientLinkexFailure(res)) okAt = Date.now();
   if (!res.ok) {

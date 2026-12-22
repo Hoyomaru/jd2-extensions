@@ -21,7 +21,7 @@ import {
   stateAfterDelete,
 } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
-import { api, collectPages, DISK_SPACE_FULL, LinkexError, LinkexTrafficLimitError } from './api';
+import { api, collectPages, DISK_SPACE_FULL, LinkexAccountChangedError, LinkexError, LinkexTrafficLimitError } from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
 import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
 import { errorText } from '../shared/error-text';
@@ -69,6 +69,8 @@ async function logLaps(item: QueueItem): Promise<void> {
 }
 
 interface RootListing {
+  /** どのアカウントの一覧か（分からなければ undefined） */
+  uid?: string;
   /** 取り始めた時刻 */
   since: number;
   files: Promise<Map<string, any>>;
@@ -79,13 +81,15 @@ let rootListing: RootListing | null = null;
  * 自分のファイル（ルート）の一覧。notBefore 以降に取り始めた一覧を返す。
  * 同時に進めているほかの件が条件に合う一覧を取っている最中・取り終えたところなら、それを分け合う
  * （件ごとに全ページを取り直すと、同時に処理する数だけ同じ一覧を取ることになるため）
+ * uid があれば、そのアカウントの一覧だけを返す（切り替わっていれば失敗にし、ほかのアカウントで取った一覧も使わない）
  */
-function listRoot(notBefore: number): RootListing {
-  if (rootListing && rootListing.since >= notBefore) return rootListing;
+function listRoot(notBefore: number, uid: string | undefined): RootListing {
+  if (rootListing && rootListing.uid === uid && rootListing.since >= notBefore) return rootListing;
   const listing: RootListing = {
+    uid,
     since: Date.now(),
     files: (async () => {
-      const list = await collectPages((page) => api.myFiles(undefined, page));
+      const list = await collectPages((page) => api.myFiles(undefined, page, uid));
       const map = new Map<string, any>();
       for (const item of list) {
         const f = unwrapFile(item);
@@ -370,8 +374,8 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   // 保存（file/copy）を頼む前に取り終えた一覧なら、保存前の一覧として使える。
   // 取り始めがほんの少し前の、ほかの件の一覧も使う（同じ名前の件は同時に保存しないので取り違えない）
   // 保存前の一覧とコピーがどのアカウントのものかを覚えておく（一覧を取る前に読む）
-  const uid = await currentUid();
-  const before = await listRoot(Date.now() - BEFORE_LIST_REUSE_MS).files;
+  const uid = (await currentUid()) ?? undefined;
+  const before = await listRoot(Date.now() - BEFORE_LIST_REUSE_MS, uid).files;
   t = lap(item.id, `保存前の一覧(${before.size}件)`, t);
   // 一覧を取っているあいだにキューから外された件は、保存しない（保存すると持ち主のないコピーが残る）。
   // 保存中（copying）にした後は外せなくなる
@@ -379,7 +383,7 @@ export async function stepCopy(item: QueueItem): Promise<void> {
     state: 'copying',
     beforeIds: [...before.keys()],
     copyStartedAt: Date.now(),
-    copyUid: uid ?? undefined,
+    copyUid: uid,
     copiedAt: undefined,
     destFileId: undefined,
     jdId: undefined,
@@ -390,11 +394,12 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   });
   if (!started) return;
 
-  const res = await api.copyFromShare(item.shareToken, item.sourceFileId);
+  // 覚えていたアカウントが古い・429 の待ちの間に切り替わった、などで別のアカウントに保存しないよう、送る直前にページで確かめる
+  const res = await api.copyFromShare(item.shareToken, item.sourceFileId, uid);
   const taskId = res?.taskId ?? res?.task?.id;
   // 応答の時点で保存が終わっていれば、完了待ちを省く
   const doneAlready = String(res?.task?.status ?? res?.status ?? '').toLowerCase() === 'success';
-  if (taskId && !doneAlready) await waitTask(String(taskId));
+  if (taskId && !doneAlready) await waitTask(String(taskId), uid);
   lap(item.id, '保存', t);
   // 保存を待っているあいだ（最長5分）に、アカウントの切り替えの片付けで待機中に戻された件は、続けない
   // （保存前の一覧が消えているので、続けると今のアカウントのファイルをコピーと取り違える）
@@ -407,14 +412,14 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   if (fresh) await stepFindCopy(fresh);
 }
 
-async function waitTask(taskId: string): Promise<void> {
+async function waitTask(taskId: string, uid: string | undefined): Promise<void> {
   const started = Date.now();
   // 小さいファイルはすぐ終わることが多いので、最初は短く待ち、だんだん間隔を広げる
   let delay = 400;
   while (Date.now() - started < COPY_TIMEOUT_MS) {
     await sleep(delay);
     delay = Math.min(delay * 1.5, 5000);
-    const data = await api.task(taskId);
+    const data = await api.task(taskId, uid);
     const task = data?.task ?? data;
     const status = String(task?.status ?? '').toLowerCase();
     if (status === 'success') return;
@@ -440,7 +445,7 @@ export async function stepFindCopy(item: QueueItem): Promise<void> {
   const before = new Set(item.beforeIds ?? []);
   // 保存が終わった後に取り始めた一覧だけを見る（前の周回で見た一覧より新しいもの）
   const notBefore = Math.max(item.copiedAt ?? item.copyStartedAt ?? 0, (findListedAt.get(item.id) ?? -1) + 1);
-  const listing = listRoot(notBefore);
+  const listing = listRoot(notBefore, item.copyUid);
   findListedAt.set(item.id, listing.since);
   const now = await listing.files;
   lap(item.id, 'コピー探し', t);
@@ -488,7 +493,7 @@ export async function stepSend(item: QueueItem): Promise<void> {
 
 async function sendToJd(item: QueueItem): Promise<true> {
   const t = Date.now();
-  const data = await api.fileGet(item.destFileId!);
+  const data = await api.fileGet(item.destFileId!, item.copyUid);
   inBackground('URLを出した記録', noteUrlIssued());
   const { url, hash, fileSize } = readDownloadable(data, item);
   const since = lap(item.id, 'URL取得', t);
@@ -541,11 +546,12 @@ export async function stepDelete(item: QueueItem): Promise<void> {
 
   const t = Date.now();
   try {
-    await api.moveToTrash(destId);
-  } catch {
+    await api.moveToTrash(destId, item.copyUid);
+  } catch (e) {
+    if (e instanceof LinkexAccountChangedError) throw e;
     // すでにゴミ箱にある場合などは、そのまま完全削除へ進む
   }
-  await api.deleteForever(destId);
+  await api.deleteForever(destId, item.copyUid);
 
   const after: Partial<QueueItem> = { destFileId: undefined, beforeIds: undefined, deleteAttempts: undefined };
   lap(item.id, '削除', t);

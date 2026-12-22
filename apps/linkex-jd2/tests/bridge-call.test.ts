@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { linkexBridgeCall } from '../src/background/linkex-bridge.ts';
+import { ACCOUNT_CHANGED } from '../src/shared/linkex-transient.ts';
 import { judgeLogin } from '../src/shared/auth.ts';
 
 /** ページの通信部品が失敗を返す、Linkex のドライブのページを偽物で作る */
@@ -98,4 +99,27 @@ test('Linkex の出どころか（https の linkex.io・l2e.click だけ）', as
   assert.equal(isLinkexUrl('https://www.linkex.io.evil.example/x'), false);
   assert.equal(isLinkexUrl('https://evil-linkex.io/x'), false);
   assert.equal(isLinkexUrl('not a url'), false);
+});
+
+test('頼んだときのアカウントと違えば送らずに断り、同じ・分からないなら送る', async () => {
+  const g = globalThis as any;
+  const run = async (stored: Record<string, string>, expectUid?: string) => {
+    failingPage(stored);
+    const sent: unknown[] = [];
+    g.__linkexJd2Client.post = async (path: string) => {
+      sent.push(path);
+      return { code: 0 };
+    };
+    const res = await linkexBridgeCall({ method: 'post', path: '/x', ...(expectUid ? { expectUid } : {}) });
+    return { res, sent: sent.length };
+  };
+  const as = (uid: unknown) => ({ linkex_user_cache_v1: JSON.stringify({ currentUid: uid }) });
+
+  // 断るときは、今のアカウントの番号も返さない
+  assert.deepEqual(await run(as('u2'), 'u1'), { res: { ok: false, error: ACCOUNT_CHANGED }, sent: 0 });
+  assert.equal((await run(as('u1'), 'u1')).sent, 1);
+  assert.equal((await run(as('u2'))).sent, 1);
+  assert.equal((await run(as(null), 'u1')).sent, 1);
+  assert.equal((await run({}, 'u1')).sent, 1);
+  assert.equal((await run({ linkex_user_cache_v1: '{' }, 'u1')).sent, 1);
 });
