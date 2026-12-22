@@ -1,5 +1,5 @@
 /**
- * 処理（engine.ts・engine-steps.ts・jd-monitor.ts）で分け合う、実行中の状態と共通の決まり。
+ * 処理（engine.ts・engine-steps.ts・jd-monitor.ts・account-switch.ts）で分け合う、実行中の状態と共通の決まり。
  * Service Worker が止められると消えるが、どれも起き直したときに数え直せば済むものだけを置く。
  */
 import { notify } from './notify';
@@ -9,6 +9,8 @@ import { logEvent, writeEngine } from './store';
 export const MAX_ATTEMPTS = 3;
 /** ダウンロードの空き待ち。JD2への確認はPCの中で済み軽いので、短めに見る */
 export const IDLE_WAIT_MS = 1_000;
+/** 転送量の上限で待っているとき、戻ったかを確かめる間隔 */
+export const TRAFFIC_RECHECK_MS = 5 * 60_000;
 
 export { sleep } from '../shared/async';
 import { errorText } from '../shared/error-text';
