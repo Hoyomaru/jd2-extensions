@@ -7,7 +7,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Hoyomaru/linkex-jd2.git"
+    "url": "https://github.com/Hoyomaru/jd2-extensions.git",
+    "directory": "apps/linkex-jd2"
   },
   "engines": {
     "node": ">=22.18.0"

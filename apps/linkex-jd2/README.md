@@ -167,7 +167,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - `npm run build` は型チェック（`tsc --noEmit`）もしてからビルドします。コンテンツスクリプト（`content.js`・`drive-frame.js`・`drive-frame-id.js`）は import を使えないので、それぞれ別の設定（`vite.content.config.ts`・`vite.frame.config.ts`・`vite.frame-id.config.ts`）で1ファイルにまとめてビルドします
 - 型チェックだけなら `npm run typecheck`（テストのコードも `tsconfig.test.json` で型チェックします）、テストは `npm test`
 - lint と書式は [Biome](https://biomejs.dev/) で見ます。`npm run lint` で lint、`npm run format` で書式をそろえ、`npm run check` で両方を確かめます（直しはしません）。設定は `biome.json`（`any` と `!` は、Linkex の応答の形や strict の型チェックとの兼ね合いで使っているので見ません。CSS は lint だけで、書式は見ません）
-- GitHub に push すると、Actions（`.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`v2.9.0` のようなタグを push すると、ビルドした `dist` を `linkex-jd2-v2.9.0.zip` にして Release に付けます（タグと `package.json`・`manifest.json` の版がそろっていないと止まります）
+- GitHub に push すると、Actions（`../../.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`linkex-jd2-v2.9.0` のようなタグを push すると、ビルドした `dist` を `linkex-jd2-v2.9.0.zip` にして「下書き」の Release に付けます（タグと `package.json`・`manifest.json` の版がそろっていないと止まります）
 - テストは Node が `.ts` の型を外してそのまま動かすので、テストから読む `src/shared/` のモジュールは、ほかのモジュールの値を読むとき `./files.ts` のように拡張子を付けます（型だけなら不要です）
 - 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを1ファイルにまとめ、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
 - E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了までと、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます

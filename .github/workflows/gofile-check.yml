@@ -1,4 +1,4 @@
-# Gofile の依存点の定期点検（scripts/check-gofile.mjs。gofile-jd2 から移したもの）。
+# Gofile の依存点の定期点検（apps/gofile-jd2-manager/scripts/check-gofile.mjs。gofile-jd2 から移したもの）。
 #   gofile.io の公開 JS・CSS を GET で読み、「JD2 へ送る」ツールバーが頼っている Gofile の部品がまだあるかを確かめる。
 #   GoFile の更新で壊れたら ✖ になってこの workflow が失敗し、GitHub の通知で分かる。
 #   gofile.io が落ちていると PR の CI まで失敗するので、通常の CI（ci.yml）には入れない。
@@ -22,4 +22,4 @@ jobs:
         with:
           node-version: '24.x'
       - name: 点検
-        run: node scripts/check-gofile.mjs
+        run: node apps/gofile-jd2-manager/scripts/check-gofile.mjs
