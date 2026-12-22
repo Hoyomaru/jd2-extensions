@@ -6,7 +6,7 @@ An unofficial Chrome extension that sends Gofile links to JDownloader 2 and tidi
 
 Gofile のページから [JDownloader 2](https://jdownloader.org/)（JD2）へ送り、Gofile のコンテンツタブ（`https://gofile.io/d/<contentId>`）を整理する Chrome 拡張機能です。
 
-<img src="docs/images/popup-0.12.png" alt="Gofile JD2 Manager のポップアップ。開いている Gofile タブの数と、最近閉じたタブが「済み」「不存在」「重複」の印つきで並ぶ（中身はすべて作り物）" width="380">
+<img src="docs/images/popup-0.13.png" alt="Gofile JD2 Manager のポップアップ。開いている Gofile タブの数と、最近閉じたタブが「済み」「不存在」「重複」の印つきで並ぶ（中身はすべて作り物）" width="380">
 
 ## 何ができるか
 
