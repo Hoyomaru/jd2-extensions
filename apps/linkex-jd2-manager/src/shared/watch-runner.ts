@@ -51,6 +51,9 @@ export interface WatchDeps {
   now?(): number;
 }
 
+/** 見つけた新着をキューに足せなかったときの理由の頭 */
+const ADD_FAILED = '新着をキューに足せませんでした';
+
 export function createWatchRunner(deps: WatchDeps) {
   const now = deps.now ?? Date.now;
   // 見張りの一覧の書き換えは1本にまとめる（読み直しの結果と、画面からの扱いの変更・解除が重なっても消えないように）
@@ -105,22 +108,43 @@ export function createWatchRunner(deps: WatchDeps) {
       return { token, fresh: 0, added: 0, error };
     }
 
-    // 読んでいる間に扱いが変わった・外されたときは、今の見張りに当てる
-    const applied = await mutateWatches((watches) => {
+    // 読んでいる間に扱いが変わった・外されたときは、今の見張りに当てる。
+    // 新着はキューに足し終えてから基準に足す（先に基準へ足すと、足せなかった・途中で止まった新着が二度と見つからない。
+    // 足した後で止まっても、次に足すときにキューにある件として省かれる）
+    const applied = await serial(async () => {
+      const watches = await loadWatches();
       const i = watches.findIndex((w) => w.token === token);
       if (i < 0) return null;
       const r = applySuccess(watches[i], res, at);
-      watches[i] = r.watch;
-      return r;
+      let counts: AddCounts | null = null;
+      let addError: string | undefined;
+      if (r.fresh.length > 0 && r.watch.mode !== 'notify') {
+        try {
+          counts = await deps.addToQueue(sharesToAdd(r.watch, r.fresh));
+        } catch (e) {
+          addError = errorText(e);
+        }
+      }
+      watches[i] = addError === undefined ? r.watch : applyFailure(watches[i], `${ADD_FAILED}: ${addError}`, at);
+      await deps.save(watches);
+      return { ...r, counts, addError };
     });
     if (!applied) return { token, fresh: 0, added: 0 };
-    const { watch, fresh } = applied;
+    const { watch, fresh, counts, addError } = applied;
+    if (addError !== undefined) {
+      await deps.log(
+        'warn',
+        `見張っている「${watch.shareName}」の${ADD_FAILED}（次に読み直すときに、もう一度足します）: ${describeError(addError)}`,
+      );
+      return { token, fresh: fresh.length, added: 0, error: `${ADD_FAILED}: ${addError}` };
+    }
     const warning = truncatedText(res.truncated);
     if (warning) await deps.log('warn', `見張っている「${watch.shareName}」は${warning}`);
     if (fresh.length === 0) return { token, fresh: 0, added: 0 };
 
     const bytes = formatBytes(fresh.reduce((sum, f) => sum + (f.size ?? 0), 0));
-    if (watch.mode === 'notify') {
+    if (!counts) {
+      // 知らせるだけ
       await deps.log(
         'info',
         `見張っている「${watch.shareName}」に新着 ${fresh.length}件（${bytes}）。専用ページの「見張り」で追加できます`,
@@ -133,7 +157,6 @@ export function createWatchRunner(deps: WatchDeps) {
       return { token, fresh: fresh.length, added: 0 };
     }
 
-    const counts = await deps.addToQueue(sharesToAdd(watch, fresh));
     const skipped = fresh.length - counts.added;
     await deps.log(
       'info',
