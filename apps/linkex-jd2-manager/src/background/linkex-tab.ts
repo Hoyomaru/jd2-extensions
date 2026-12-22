@@ -199,16 +199,26 @@ async function existingLinkexTab(): Promise<number | null> {
   return null;
 }
 
+/**
+ * 自分で開いた固定タブ（id は OWNED_TAB_KEY）を、まだ自分のものとして動かしたり閉じたりしてよいか。
+ * ピン留めを外した・共有ページやほかのサイトを開いたタブは、利用者が使い始めたものとして触らない
+ */
+function stillOwn(tab: chrome.tabs.Tab): boolean {
+  const url = tab.url || tab.pendingUrl;
+  return tab.pinned && isLinkex(url) && !isSharePage(url);
+}
+
 async function findOrOpenTab(): Promise<number> {
   const saved = (await chrome.storage.session.get(TAB_KEY))[TAB_KEY] as number | undefined;
+  const owned = (await chrome.storage.session.get(OWNED_TAB_KEY))[OWNED_TAB_KEY] as number | undefined;
   let tab: chrome.tabs.Tab | undefined;
 
   if (saved !== undefined) {
     tab = await chrome.tabs.get(saved).catch(() => undefined);
-    // 自分の固定タブがLinkexの別のページ（ログイン画面など）にいる場合は、
-    // 新しいタブを増やさず、ドライブに戻してみる
+    // 自分で開いた固定タブがLinkexの別のページ（ログイン画面など）にいる場合は、
+    // 新しいタブを増やさず、ドライブに戻してみる。前に借りた利用者のタブは、移った先から動かさない
     if (tab?.id !== undefined && !isDrive(tab.url)) {
-      if (isLinkex(tab.url) || isLinkex(tab.pendingUrl)) {
+      if (tab.id === owned && stillOwn(tab)) {
         tab = await chrome.tabs.update(tab.id, { url: DRIVE_URL });
       } else {
         tab = undefined;
@@ -669,8 +679,8 @@ export async function closeOwnLinkexTab(): Promise<boolean> {
   const owned = (await chrome.storage.session.get(OWNED_TAB_KEY))[OWNED_TAB_KEY] as number | undefined;
   if (owned === undefined) return false;
   const tab = await chrome.tabs.get(owned).catch(() => undefined);
-  if (tab?.id === undefined || !isLinkex(tab.url ?? tab.pendingUrl)) {
-    // もう無い・ほかのサイトに移った（利用者が使い始めた）タブは、自分のものとして扱わない
+  if (tab?.id === undefined || !stillOwn(tab)) {
+    // もう無い・利用者が使い始めたタブは、自分のものとして扱わない
     await chrome.storage.session.remove(OWNED_TAB_KEY);
     return false;
   }
