@@ -226,6 +226,132 @@ test('JD2 に渡す直前（中身の種類を調べている間）に戻され�
   });
 });
 
+test('保存の直前に Web版で切り替えられたら、切り替え先には保存せず、新しいアカウントで取り直す', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const a = w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    b.files.push(ownFile('a'));
+    // 保存前の一覧を A で返した直後に切り替わる（保存を頼むのはこの後）
+    w.linkex.override = (call) => {
+      if (call.name === 'myFiles' && call.uid === 'u1') w.linkex.currentUid = 'u2';
+      return null;
+    };
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 10 * MINUTE);
+
+    assert.equal(w.linkex.count('copyFromShare'), 1);
+    assert.deepEqual(
+      b.files.map((f) => f.id),
+      ['own-a'],
+    );
+    assert.deepEqual([a.files, a.trash, b.trash], [[], [], []]);
+    assert.equal(w.item('a').attempts, 0);
+    assert.equal(w.jd.handed.length, 1);
+    assert.ok(w.jd.handed[0].url.includes('/u2/'));
+  });
+});
+
+test('保存が 429 で断られて待っている間に切り替えられたら、頼み直しを切り替え先に送らない', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const a = w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    b.files.push(ownFile('a'));
+    w.linkex.override = (call) => {
+      if (call.name !== 'copyFromShare' || call.uid !== 'u1') return null;
+      w.linkex.currentUid = 'u2';
+      return tooMany();
+    };
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 10 * MINUTE);
+
+    assert.deepEqual(
+      w.linkex.calls.filter((c) => c.name === 'copyFromShare').map((c) => c.uid),
+      ['u1', 'u2'],
+    );
+    assert.deepEqual([a.files, a.trash, b.files.map((f) => f.id), b.trash], [[], [], ['own-a'], []]);
+    assert.equal(w.item('a').attempts, 0);
+    assert.equal(w.jd.handed.length, 1);
+  });
+});
+
+test('保存を頼んだ直後に切り替えられたら、切り替え先の同じ名前のファイルをコピーと取り違えない', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const a = w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    b.files.push(ownFile('a'));
+    await w.send({ type: 'queue.start' });
+    await w.until('保存を頼んだ', () => w.linkex.count('copyFromShare') === 1);
+    w.linkex.currentUid = 'u2';
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 10 * MINUTE);
+
+    assert.deepEqual([b.files.map((f) => f.id), b.trash], [['own-a'], []]);
+    assert.ok(w.jd.handed[0].url.includes('/u2/'));
+    assert.equal(w.jd.handed.length, 1);
+    assert.equal(w.item('a').attempts, 0);
+    // 切り替わる前に頼んだ保存は、前のアカウントに残る（切り替え先からは消せない）
+    assert.equal(a.files.length, 1);
+  });
+});
+
+test('保存が終わってコピーを探す直前に切り替えられても、切り替え先のファイルをコピーと取り違えない', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    b.files.push(ownFile('a'));
+    w.linkex.copyMs = 0;
+    // 「保存が終わった」と A で返した直後に切り替わる（一覧を見るのはこの後）
+    w.linkex.override = (call) => {
+      if (call.name === 'task' && call.uid === 'u1') w.linkex.currentUid = 'u2';
+      return null;
+    };
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 10 * MINUTE);
+
+    assert.deepEqual([b.files.map((f) => f.id), b.trash], [['own-a'], []]);
+    // 切り替え先の一覧を見るのは、取り直しの保存前と保存後の2回だけ（前の保存のコピー探しには使わない）
+    assert.equal(w.linkex.calls.filter((c) => c.name === 'myFiles' && c.uid === 'u2').length, 2);
+    assert.equal(w.jd.handed.length, 1);
+    assert.equal(w.item('a').attempts, 0);
+  });
+});
+
+test('コピーを消す直前に切り替えられたら、消しに行かずに JD2 の見届けへ進む', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    w.linkex.addAccount('u2', 'B');
+    const release = w.hold('linkgrabberv2/moveToDownloadlist');
+    await w.send({ type: 'queue.start' });
+    await w.until('JD2 の一覧に入る', () => w.jd.downloads.length === 1);
+    w.linkex.currentUid = 'u2';
+    release();
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+
+    assert.equal(w.linkex.count('moveToTrash') + w.linkex.count('deleteForever'), 0);
+    assert.equal(w.jd.handed.length, 1);
+    assert.match(w.item('a').note ?? '', /前のアカウントのストレージに残っています/);
+  });
+});
+
+test('切り替わった後に新しいアカウントで保存を始めた件は、切り替えの片付けで外さない', async () => {
+  const settings = { ...VIA_STORAGE, maxDownloads: 1, prefetchItems: 0 };
+  await withWorld({ files: [file('a'), file('b')], settings }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    const b = w.linkex.addAccount('u2', 'B');
+    await w.send({ type: 'queue.start' });
+    await w.until('1件目がダウンロード中', () => w.item('a').state === 'downloading');
+    // 画面が一覧を読み直して、指示役の見回り（1分ごと）より先に切り替わりを覚える
+    w.linkex.currentUid = 'u2';
+    await w.send({ type: 'accounts.list' });
+    w.linkex.copyMs = 90_000;
+    w.jd.finishAll();
+    await w.until('2件目の保存を頼んだ', () => w.linkex.count('copyFromShare', 'b') === 1, 30_000);
+    await w.until('2件目がダウンロード中', () => w.item('b').state === 'downloading', 10 * MINUTE);
+
+    assert.equal(w.linkex.count('copyFromShare', 'b'), 1);
+    assert.deepEqual([b.files, b.trash], [[], []]);
+  });
+});
+
 // ---------- 速度制限（429） ----------
 
 test('429 は Retry-After の秒数だけ待って呼び直し、件の失敗に数えない', async () => {

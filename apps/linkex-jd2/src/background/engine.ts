@@ -19,6 +19,7 @@ import {
   resetAfterSwitch,
 } from '../shared/scheduler';
 import {
+  accountChangedPatch,
   classifyFailure,
   failOutcome,
   type FailureKind,
@@ -30,6 +31,7 @@ import {
   api,
   collectPages,
   DISK_SPACE_FULL,
+  LinkexAccountChangedError,
   LinkexError,
   linkexOkAt,
   LinkexTrafficLimitError,
@@ -43,6 +45,7 @@ import { closeOwnLinkexTab, LinkexLoginError, linkexIdle, takeFrozenReloads } fr
 import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
 import {
   accountName,
+  forgetAccounts,
   loadRecords,
   noteExhausted,
   noteTraffic,
@@ -63,6 +66,7 @@ import {
   updateIfNotReset,
   updateIfSameStage,
   updateItem,
+  updateWith,
   writeEngine,
 } from './store';
 
@@ -524,6 +528,8 @@ async function processItem(item: QueueItem): Promise<void> {
       case 'stop':
         // ログイン切れやJD2側の問題は件ごとの失敗に数えず、全体を止めて知らせる
         return stopWithNotice(errorText(e));
+      case 'accountChanged':
+        return onAccountChanged(item);
       case 'requeueForSwitch':
         return requeueForSwitch(item, e);
       case 'fail':
@@ -538,6 +544,7 @@ function failureKind(e: unknown): FailureKind {
   if (e instanceof Jd2ConnectionError) return 'jdDown';
   if (e instanceof LinkexTransientError) return 'transient';
   if (e instanceof LinkexTrafficLimitError) return 'trafficLimit';
+  if (e instanceof LinkexAccountChangedError) return 'accountChanged';
   if (e instanceof LinkexLoginError || isJdAuthFailure(e)) return 'stop';
   return 'other';
 }
@@ -616,6 +623,19 @@ async function onTrafficLimit(item: QueueItem): Promise<void> {
   runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
   runtime.trafficLeft = null;
   await updateItem(item.id, { note: TRAFFIC_ITEM_NOTE });
+}
+
+/**
+ * 頼んだときのアカウントから切り替わっていた。新しいアカウントで取り直す（失敗には数えない）。
+ * 次の周回で一覧を読み直し、ほかの件の片付けと埋め込みの読み込み直しもすぐに行う
+ */
+async function onAccountChanged(item: QueueItem): Promise<void> {
+  forgetAccounts();
+  accountsWatchedAt = 0;
+  if (await updateWith(item.id, (current) => accountChangedPatch(item, current))) {
+    await logEvent('warn', `Linkexのアカウントが切り替わったため、新しいアカウントで取り直します: ${item.name}`);
+  }
+  await sleep(ACCOUNT_CHANGED_WAIT_MS);
 }
 
 /** 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある） */
@@ -723,6 +743,9 @@ async function finishSwitch(sw: NonNullable<typeof runtime.switching>): Promise<
   accountLabel = after && after.accounts.length >= 2 ? accountName(after, sw.to) : null;
 }
 
+/** アカウントの切り替わりに気づいた件が、次に進む前に待つ時間（すぐ同じ失敗を繰り返さないため） */
+const ACCOUNT_CHANGED_WAIT_MS = 2_000;
+
 let accountsWatchedAt = 0;
 /** 状況の文に添える今のアカウント名（アカウントが1つなら null） */
 let accountLabel: string | null = null;
@@ -743,7 +766,7 @@ async function watchAccounts(): Promise<void> {
 
   if (knownUid !== null && s.currentUid !== knownUid) {
     await logEvent('info', `Linkexのアカウントが ${accountName(s, s.currentUid)} に切り替えられたので、そのアカウントで続けます`);
-    await releaseOldCopies('ほかで切り替えられたときに Linkex 側で処理中だった');
+    await releaseOldCopies('ほかで切り替えられたときに Linkex 側で処理中だった', s.currentUid);
     runtime.trafficWaitUntil = 0;
     runtime.cleanedAt = 0;
     runtime.trafficLeft = null;
@@ -782,14 +805,16 @@ async function maybeResume(): Promise<void> {
 /**
  * アカウントが切り替わったとき、Linkex 側で処理中だった件から前のアカウントのコピーの印を外す
  * （新しいアカウントでは使えないため。JD2 に渡し済みの件は見届けを続け、それ以外は新しいアカウントで取り直す）
+ * currentUid があれば、そのアカウントで保存した件は外さない（切り替わった後に始めた件のコピーが、持ち主のないまま残るため）
  */
-async function releaseOldCopies(why: string): Promise<void> {
+async function releaseOldCopies(why: string, currentUid?: string | null): Promise<void> {
   // 読んでから書くまでに担当が段階を進めても取りこぼさないよう、書く直前の件で決めて1回で書く
   const now = Date.now();
   const released = await mutateQueue((items) => {
     let n = 0;
     for (const i of items) {
       if (!IN_STORAGE_STATES.includes(i.state)) continue;
+      if (currentUid && i.copyUid === currentUid) continue;
       Object.assign(i, resetAfterSwitch(i, now), { updatedAt: now });
       n++;
     }

@@ -221,6 +221,9 @@ function answerFrame(linkex: FakeLinkex, body: any): unknown {
       return { ok: true, ready: true, path: '/drive/all' };
     case 'call': {
       const { method, path, params, data } = body.req;
+      // 本物の linkexBridgeCall と同じく、頼んだときのアカウントでなければ送らない
+      if (body.req.expectUid && body.req.expectUid !== linkex.currentUid)
+        return { ok: false, error: 'account_changed', authEntries: [] };
       const res = linkex.handle(method, path, method === 'get' ? params : data);
       if (res.status === 200) return { ok: true, data: res.body };
       return {

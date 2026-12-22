@@ -297,3 +297,17 @@ test('JD2 に渡した後: 渡している間に一覧から外されていた�
   const direct = item({ state: 'pending' });
   assert.equal(handedPatch(direct, undefined, { jdId: 'j1', hash: null, fileSize: undefined }), null);
 });
+
+test('アカウントが切り替わって送れなかった件：途中の件だけ印を外して戻し、先に片付けられた件は触らない', async () => {
+  const { accountChangedPatch } = await import('../src/shared/item-transitions.ts');
+  const pending = item({ state: 'pending' });
+  const copying = item({ state: 'copying', beforeIds: ['x'], copyUid: 'u1' });
+  assert.equal(accountChangedPatch(pending, pending), null);
+  const patch = accountChangedPatch(pending, copying);
+  assert.equal(patch?.state, 'pending');
+  assert.equal({ ...copying, ...patch }.copyUid, undefined);
+  assert.equal(patch?.attempts, undefined);
+  assert.equal(accountChangedPatch(copying, item({ state: 'deleting', jdId: '1' }))?.state, 'downloading');
+  assert.equal(accountChangedPatch(copying, { ...copying, resetAt: 5 }), null);
+  assert.equal(accountChangedPatch(copying, undefined), null);
+});

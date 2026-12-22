@@ -4,7 +4,7 @@
  * 実際に書くのは background（engine.ts・index.ts）。
  */
 import type { QueueItem } from './queue';
-import { canFindCopy, IN_STORAGE_STATES, ITEM_TRANSIENT_LIMIT_MS, itemTransientStep } from './scheduler.ts';
+import { canFindCopy, IN_STORAGE_STATES, ITEM_TRANSIENT_LIMIT_MS, itemTransientStep, resetAfterSwitch } from './scheduler.ts';
 
 /** 失敗した件のコピーを消すときのメモ */
 export const FAILED_COPY_NOTE = '失敗したコピーを削除します';
@@ -167,9 +167,10 @@ export function removePlan(items: QueueItem[], ids: Set<string>): RemovePlan {
  * - diskFull: Linkex の容量が足りない / jdDown: JD2 にずっとつながらない
  * - transient: Linkex が一時的に応えない（ネット・速度制限・5xx・時間切れ）/ trafficLimit: 転送量の上限で URL が出ない
  * - stop: 件ごとの失敗ではなく全体を止めて知らせるもの（Linkex のログイン切れ・JD2 に断られた）
+ * - accountChanged: 頼んだときのアカウントから切り替わっていたので、送らなかった
  * - other: それ以外（件ごとの失敗）
  */
-export type FailureKind = 'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'other';
+export type FailureKind = 'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'accountChanged' | 'other';
 
 export type FailureAction =
   | { kind: Exclude<FailureKind, 'other'> }
@@ -235,6 +236,15 @@ export function transientOutcome(input: TransientInput): TransientOutcome {
  */
 export function resetSince(snapshot: QueueItem, current: QueueItem | undefined): boolean {
   return current === undefined || current.resetAt !== snapshot.resetAt;
+}
+
+/**
+ * アカウントが切り替わっていて送れなかった件の書き換え。保存〜削除の途中なら、前のアカウントのコピーの印を外す
+ * （resetAfterSwitch）。まだ保存を始めていない件や、担当の外から先に片付けられた件はそのままにする（null）
+ */
+export function accountChangedPatch(snapshot: QueueItem, current: QueueItem | undefined): Partial<QueueItem> | null {
+  if (!current || resetSince(snapshot, current) || !IN_STORAGE_STATES.includes(current.state)) return null;
+  return resetAfterSwitch(current);
 }
 
 /** JD2 に渡している間に切り替えの片付けで戻されていた件のメモ */

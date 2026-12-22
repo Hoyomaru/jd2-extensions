@@ -22,6 +22,10 @@ export const ACCOUNT_STATE_KEY = 'accountState';
 const READ_CACHE_MS = 60_000;
 
 let cached: { at: number; snapshot: AccountsSnapshot | null } | null = null;
+/** 覚えた一覧を捨てる（アカウントの切り替わりに気づいたとき。次は読み直す） */
+export function forgetAccounts(): void {
+  cached = null;
+}
 
 /**
  * 一覧を読む。1分間は覚えた値を返す（fresh で読み直す）。読めなければ null。
