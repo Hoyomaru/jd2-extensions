@@ -30,6 +30,7 @@ import { enqueue, errorText, getSettings, serialQueue, tabUrl, type TabId } from
 import { closeSent } from './close';
 import { CnlOffline, cnlAdd, cnlCheck } from './cnl';
 import { markDone } from './done';
+import { notify } from './notify';
 
 // 未送信の自動の送り直し：30 秒ごとに JD2 を確かめ、起動していれば送り直す。自動で送るものがなくなったら止める
 export const CNL_RESEND_ALARM = 'cnlResend';
@@ -301,13 +302,25 @@ export async function autoResendTick(): Promise<void> {
   )
     return;
   const notice = await resendUnsent({ auto: true });
-  if (notice) await broadcastNotice(notice);
+  if (!notice) return;
+  // 見ている Gofile のページに出せなければ、通知で知らせる
+  if (await broadcastNotice(notice)) return;
+  const title = notice.level === 'error' ? '送り直せなかった未送信があります' : '未送信を送り直しました';
+  await notify('resend', title, notice.message);
 }
 
-// 開いている Gofile のタブ（の中のブリッジ）に知らせる。ページの中の画面がトーストで出す
-async function broadcastNotice(notice: Notice): Promise<void> {
+// 開いている Gofile のタブ（の中のブリッジ）に知らせる。ページの中の画面がトーストで出す。
+// 今見ているウィンドウの表に出ているタブに届いたら true
+async function broadcastNotice(notice: Notice): Promise<boolean> {
+  const focused = await browser.windows.getLastFocused().catch(() => null);
+  let seen = false;
   for (const t of await browser.tabs.query({})) {
     if (t.id == null || !/^https:\/\/(www\.)?gofile\.io\//.test(tabUrl(t))) continue;
-    await browser.tabs.sendMessage(t.id, { type: 'cnlNotice', ...notice }).catch(() => {});
+    const reached = await browser.tabs.sendMessage(t.id, { type: 'cnlNotice', ...notice }).then(
+      () => true,
+      () => false,
+    );
+    if (reached && t.active && focused?.focused && focused.id === t.windowId) seen = true;
   }
+  return seen;
 }

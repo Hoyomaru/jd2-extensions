@@ -34,7 +34,17 @@ if ('key' in m) fail('manifest.json に key があります（拡張 ID が変�
 
 const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...b].sort());
 // declarativeNetRequestWithHostAccess と 127.0.0.1・localhost：JD2 のローカル API（落とし終えたかを見る）
-if (!same(m.permissions, ['storage', 'scripting', 'alarms', 'contextMenus', 'activeTab', 'declarativeNetRequestWithHostAccess']))
+if (
+  !same(m.permissions, [
+    'storage',
+    'scripting',
+    'alarms',
+    'notifications',
+    'contextMenus',
+    'activeTab',
+    'declarativeNetRequestWithHostAccess',
+  ])
+)
   fail(`permissions が変わっています: ${m.permissions}`);
 if (!same(m.host_permissions, ['https://gofile.io/*', 'https://www.gofile.io/*', 'http://127.0.0.1/*', 'http://localhost/*']))
   fail(`host_permissions が変わっています: ${m.host_permissions}`);

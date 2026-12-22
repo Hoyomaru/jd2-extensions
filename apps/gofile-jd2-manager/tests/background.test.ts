@@ -607,6 +607,59 @@ test('JD2 待ち: 見届けない設定に変えたら、待っていたもの�
   await waitFor(() => doneIds().includes('Turn11') && !pendingOf());
 });
 
+// ---- 通知 ----
+const watchOnce = async () => {
+  chrome.alarms.names.add('jdWatch');
+  chrome.alarms.onAlarm.emit({ name: 'jdWatch' });
+  await sleep(500);
+};
+const doneEntry = (name?: string) => ({ ...(name ? { name } : {}), sentAt: Date.now() - 60_000, links: {} });
+
+test('通知: 送ったタブの名前を覚え、落とし終えたら残りの数と一緒に知らせる', async () => {
+  chrome._state.notifications.length = 0;
+  jd.online = true;
+  jd.downloads = [jdLink(1, 'Name11', false)];
+  chrome._state.tabs.push({ ...gofileTab(5, 'Name11'), title: 'なまえ · Gofile' });
+  await sent(['https://gofile.io/d/Name11']);
+  await waitFor(() => !!pendingOf()?.Name11?.seenAt);
+  assert.equal((pendingOf()!.Name11 as { name?: string }).name, 'なまえ');
+  chrome.storage.local.data.jdPending = { ...pendingOf(), Rest11: { sentAt: Date.now(), links: {} } };
+  assert.deepEqual(chrome._state.notifications, []);
+  jd.downloads = [jdLink(1, 'Name11', true)];
+  await watchOnce();
+  assert.deepEqual(chrome._state.notifications, [
+    { id: 'done', title: 'JD2 で 1 件を落とし終えました', message: '「なまえ」\n残り 1 件' },
+  ]);
+});
+
+test('通知: 待ちから外したら、理由を知らせる。設定がオフなら出さない', async () => {
+  chrome._state.notifications.length = 0;
+  jd.online = true;
+  const lost = { Lost11: { sentAt: Date.now() - 11 * 60_000, links: {} } };
+  chrome.storage.local.data.jdPending = lost;
+  await watchOnce();
+  assert.deepEqual(
+    chrome._state.notifications.map((n) => n.id),
+    ['dropped'],
+  );
+  assert.match(chrome._state.notifications[0]!.message, /「Lost11」\n送ってから 10 分たっても/);
+  chrome._state.notifications.length = 0;
+  chrome.storage.sync.data.notifyJd = false;
+  chrome.storage.local.data.jdPending = lost;
+  await watchOnce();
+  assert.equal(pendingOf(), undefined);
+  assert.deepEqual(chrome._state.notifications, []);
+});
+
+test('通知: 見届けない設定に変えたための済みは、知らせない', async () => {
+  chrome._state.notifications.length = 0;
+  chrome.storage.sync.data.jdApiUrl = '';
+  chrome.storage.local.data.jdPending = { Turn22: doneEntry('x') };
+  await watchOnce();
+  assert.ok(doneIds().includes('Turn22'));
+  assert.deepEqual(chrome._state.notifications, []);
+});
+
 test('JD2 待ち: 済みの記録を消すと、JD2 待ちも消す', async () => {
   chrome.storage.local.data.done = { Aaa111: 1 };
   chrome.storage.local.data.jdPending = { Bbb222: { sentAt: Date.now(), links: {} } };

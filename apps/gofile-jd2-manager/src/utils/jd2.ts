@@ -88,6 +88,8 @@ export interface SeenLink {
 
 // storage.local の jdPending（JD2 で落とし終えるのを待っているコンテンツ）の 1 件
 export interface PendingEntry {
+  // コンテンツの名前（送ったタブのタイトルから。分からなければ無し）。知らせに出す
+  name?: string;
   // 送り始めた時刻（これより前に JD2 に足されたリンクは、今回送った分ではない）
   sentAt: number;
   // 一覧（ダウンロード一覧かリンクグラバー）で最初に見た時刻
@@ -121,6 +123,8 @@ const seenOf = (l: JdLink, now: number, sentAt: number): SeenLink => ({
   ...(l.addedDate && l.addedDate < sentAt ? { old: true } : {}),
 });
 
+// 待ちから外した理由：7 日たった / 落とし終える前に一覧から消えた / 一覧に出てこなかった
+export type DropReason = 'expired' | 'gone' | 'notSeen';
 export type PendingVerdict = 'done' | 'drop' | 'wait';
 
 /**
@@ -134,9 +138,9 @@ export function decidePending(
   downloads: JdLink[],
   grabbed: number,
   now: number,
-): { verdict: PendingVerdict; next: PendingEntry } {
+): { verdict: PendingVerdict; why?: DropReason; next: PendingEntry } {
   const wait = (next: PendingEntry) => ({ verdict: 'wait' as const, next });
-  if (now - entry.sentAt > PENDING_MAX_MS) return { verdict: 'drop', next: entry };
+  if (now - entry.sentAt > PENDING_MAX_MS) return { verdict: 'drop', why: 'expired', next: entry };
 
   const seenAt = entry.seenAt ?? (downloads.length || grabbed ? now : undefined);
   const known = Object.keys(entry.links);
@@ -153,17 +157,24 @@ export function decidePending(
       const links = { ...entry.links, ...seenAll(downloads, now, entry.sentAt) };
       return wait({ ...entry, ...(seenAt ? { seenAt } : {}), missing, links });
     }
-    if (!goneEarly.every((id) => finishedBeforeMissing(entry.links[id]!, now))) return { verdict: 'drop', next: entry };
+    if (!goneEarly.every((id) => finishedBeforeMissing(entry.links[id]!, now)))
+      return { verdict: 'drop', why: 'gone', next: entry };
   }
   // 消えたリンクは（受け取り終えていたので）完了として覚えておく
   const links: Record<string, SeenLink> = {};
   for (const id of gone) links[id] = { ...entry.links[id]!, done: true };
   Object.assign(links, seenAll(downloads, now, entry.sentAt));
-  const next: PendingEntry = { sentAt: entry.sentAt, links, ...(seenAt ? { seenAt } : {}) };
+  const next: PendingEntry = {
+    ...(entry.name ? { name: entry.name } : {}),
+    sentAt: entry.sentAt,
+    links,
+    ...(seenAt ? { seenAt } : {}),
+  };
 
   if (!downloads.length && !gone.length) {
     // まだダウンロード一覧にない（リンクグラバーにある・JD2 が読み取り中）。一度も見えないまま時間がたったら外す
-    if (!grabbed && !known.length && now - (seenAt ?? entry.sentAt) >= NOT_SEEN_MS) return { verdict: 'drop', next };
+    if (!grabbed && !known.length && now - (seenAt ?? entry.sentAt) >= NOT_SEEN_MS)
+      return { verdict: 'drop', why: 'notSeen', next };
     return wait(next);
   }
   // リンクグラバーにまだ残っている（一部だけダウンロード一覧へ移した）間は待つ
@@ -171,7 +182,7 @@ export function decidePending(
   // 送る前から JD2 にあったリンクしかない。今回送った分はまだ出てきていないので、済みにしない
   // （前に落とした後で足されたファイルを、落とさないまま済みにしないため）。時間がたっても出てこなければ外す
   if (Object.values(links).every((s) => s.old)) {
-    return now - entry.sentAt >= NOT_SEEN_MS ? { verdict: 'drop', next } : wait(next);
+    return now - entry.sentAt >= NOT_SEEN_MS ? { verdict: 'drop', why: 'notSeen', next } : wait(next);
   }
   // 全部完了していて、前に見た時から数が変わっていない（JD2 がまだリンクを足している途中ではない）なら済み
   const allDone = Object.values(links).every((s) => s.done);

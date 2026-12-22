@@ -2,13 +2,14 @@
 // storage.local の done に { contentId: 済みにした時刻 } で覚える。期限なし、DONE_MAX を超えたら古いものから消す。
 // JD2 につながる時は、送ったものをいったん jdPending（JD2 待ち）に置き、JD2 で落とし終えたのを見届けてから done に移す。
 import { browser } from 'wxt/browser';
-import { contentIdFromUrl } from '@/utils/gofile';
+import { contentIdFromUrl, nameFromTitle } from '@/utils/gofile';
 import { capDone, isDone, mergeDone, parseDoneExport } from '@/utils/settings';
-import { checkJdUrl, decidePending, linksByContent, type PendingRecord } from '@/utils/jd2';
+import { checkJdUrl, decidePending, type DropReason, linksByContent, type PendingRecord } from '@/utils/jd2';
 import { getSettings, tabUrl, withLog, type Tab, type TabId } from './core';
 import { getDone, getPending } from './log';
 import { closeTab } from './close';
 import { pingJd, queryAll } from './jd2';
+import { nameList, notify } from './notify';
 
 // JD2 待ちの見張り：1 分ごと。待ちがなくなったら止める
 export const JD_WATCH_ALARM = 'jdWatch';
@@ -33,7 +34,11 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
   if (!ids.length) return;
   // 送ったタブ自身は閉じない（そのまま残りの操作を続けられるように）
   // （送ってすぐ閉じたタブは覚えない）
-  if (senderTabId != null && (await browser.tabs.get(senderTabId).catch(() => null))) await allowDone(senderTabId);
+  const sender = senderTabId != null ? await browser.tabs.get(senderTabId).catch(() => null) : null;
+  if (sender) await allowDone(sender.id!);
+  // 知らせに出す名前。分かるのは、送ったタブが開いているコンテンツだけ
+  const senderId = contentIdFromUrl(sender?.url);
+  const senderName = nameFromTitle(sender?.title);
   const base = await jdBase();
   const watch =
     !!base &&
@@ -51,7 +56,7 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
     }
     const pending = await getPending();
     // もう待っているものは、最初に送った時から数える
-    for (const id of ids) pending[id] ??= { sentAt, links: {} };
+    for (const id of ids) pending[id] ??= { ...(id === senderId && senderName ? { name: senderName } : {}), sentAt, links: {} };
     await browser.storage.local.set({ jdPending: pending });
   });
   if (watch) {
@@ -79,6 +84,8 @@ export async function watchPending(): Promise<void> {
     // 見届けない設定に変えた時は、待っていたものを今の動き（送れたら済み）と同じく済みにする
     const lists = base ? await queryAll(base).catch(() => null) : null;
     if (base && !lists) return; // JD2 につながらない回は何もしない（次の回にまた見る）
+    const finished: string[] = [];
+    const dropped: { name: string; why: DropReason }[] = [];
     const left = await withLog(async () => {
       const pending = await getPending();
       const done = await getDone();
@@ -90,11 +97,14 @@ export async function watchPending(): Promise<void> {
       for (const [id, entry] of Object.entries(pending)) {
         const r = lists
           ? decidePending(entry, downloads.get(id) ?? [], grabbed.get(id)?.length ?? 0, now)
-          : { verdict: 'done' as const, next: entry };
+          : { verdict: 'done' as const, next: entry, why: undefined };
+        const name = entry.name ?? id;
         if (r.verdict === 'done') {
           done[id] = now;
           changedDone = true;
+          finished.push(name);
         } else if (r.verdict === 'wait') next[id] = r.next;
+        else dropped.push({ name, why: r.why ?? 'expired' });
       }
       if (changedDone) await browser.storage.local.set({ done: capDone(done) });
       if (Object.keys(next).length) await browser.storage.local.set({ jdPending: next });
@@ -102,8 +112,32 @@ export async function watchPending(): Promise<void> {
       return Object.keys(next).length;
     });
     if (!left) await browser.alarms.clear(JD_WATCH_ALARM);
+    // 見届けない設定に変えたための済みは、落とし終えたのを見ていないので知らせない
+    if (lists) await notifyWatched(finished, dropped, left);
   } finally {
     watching = false;
+  }
+}
+
+const DROP_TEXT: Record<DropReason, string> = {
+  expired: '7 日たっても落とし終えませんでした',
+  gone: '落とし終える前に、JD2 の一覧から消えました',
+  notSeen: '送ってから 10 分たっても、JD2 の一覧に出てきませんでした',
+};
+
+// 見届けた結果を知らせる（1 回の見張りの分をまとめて）
+async function notifyWatched(finished: string[], dropped: { name: string; why: DropReason }[], left: number): Promise<void> {
+  if (finished.length) {
+    const rest = left ? `\n残り ${left} 件` : '';
+    await notify('done', `JD2 で ${finished.length} 件を落とし終えました`, nameList(finished) + rest);
+  }
+  if (dropped.length) {
+    const whys = [...new Set(dropped.map((d) => DROP_TEXT[d.why]))].join('。');
+    await notify(
+      'dropped',
+      `${dropped.length} 件は、落とし終えたのを確かめられませんでした`,
+      `${nameList(dropped.map((d) => d.name))}\n${whys}。「済み」にはしていません`,
+    );
   }
 }
 

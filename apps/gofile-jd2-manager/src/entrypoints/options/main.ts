@@ -78,7 +78,7 @@ cnlDirs.addEventListener('change', () => {
   browser.storage.sync.set({ cnlDirs: dirs }).catch(() => {});
 });
 
-const CNL_SWITCHES = ['cnlAutoStart', 'cnlCloseTab', 'cnlAutoResend', 'cnlWarnDup'] as const;
+const CNL_SWITCHES = ['cnlAutoStart', 'cnlCloseTab', 'cnlAutoResend', 'cnlWarnDup', 'notifyJd'] as const;
 for (const key of CNL_SWITCHES) {
   const sw = $<HTMLInputElement>(key);
   sw.addEventListener('change', () => {

@@ -11,6 +11,7 @@
   - `retry.ts`：Too many requests の再試行。`password.ts`：パスワード待ちの記録
   - `open.ts`：履歴から開き直す・一覧のリンクを待ち行列に入れる。`queue.ts`：待ち行列（storage.local の `openQueue` に残し、上限と間隔を守って開く。読み書きはここだけ）。`menu.ts`：右クリックメニュー
   - `scan.ts`：手動の一括整理。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
+  - `notify.ts`：通知（落とし終えた・待ちから外した・未送信を送り直した）。種類ごとに 1 つだけ出す
   - `send.ts`：JD2 へ送る（Gofile のページから・ポップアップと右クリックから）・未送信の送り直し（自動はアラーム `cnlResend`）・送信履歴。storage.local の `sendHistory`・`unsent`・`pagePasswords` を書くのはここだけ。`cnl.ts`：JD2 の Click'n'Load（`/jdcheck.js`・`/flashgot`）を呼ぶ
 - `src/entrypoints/content.ts`：Gofile のページで動く（不存在・Too many requests・パスワード待ちの検出）
 - JD2 へ送る画面は、Gofile のページで 2 つの content script が分担します
