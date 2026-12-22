@@ -19,11 +19,11 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 ## 進め方
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
-- 必須のチェック `check`・`latest-node`・`e2e` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
+- 必須のチェックとマージのしかたは、リポジトリの一番上の `CLAUDE.md` にある。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
-- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
+- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`../../.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
-- 版を上げるときは `package.json` と `public/manifest.json` をそろえる（CI が確かめる）。`v<版>` のタグを push すると Release に zip が付く。
+- 版を上げるときは `package.json` と `public/manifest.json` をそろえる（CI が確かめる）。`linkex-jd2-v<版>` のタグを push すると、下書きの Release に zip が付く。
 
 ## 気をつけること
 

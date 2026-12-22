@@ -8,7 +8,9 @@ updates:
       github-actions:
         patterns: ["*"]
   - package-ecosystem: "npm"
-    directory: "/"
+    directories:
+      - "/apps/linkex-jd2"
+      - "/apps/gofile-jd2-manager"
     schedule:
       interval: "monthly"
     groups:

@@ -16,11 +16,11 @@ npm run e2e        # ビルドして E2E だけ（初回は npx playwright insta
 ## 進め方
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
-- 必須のチェック `check (24.x)`・`check (26.x)`・`e2e` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
+- 必須のチェックとマージのしかたは、リポジトリの一番上の `CLAUDE.md` にある。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
-- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
+- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`../../.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・コメント・PR）は日本語で、むずかしい言葉を避けて書く。
-- リリースは `package.json` の version を上げてコミットし、`v<版>` のタグを push する（下書きの Release に ZIP が付く。下書きができたら、ZIP が付いているのを確かめて Claude が `gh release edit v<版> --draft=false` で公開してよい）。
+- リリースは `package.json` の version を上げてコミットし、`gofile-jd2-manager-v<版>` のタグを push する（下書きの Release に ZIP が付く。下書きができたら、ZIP が付いているのを確かめて Claude が `gh release edit gofile-jd2-manager-v<版> --draft=false` で公開してよい）。
 
 ## 気をつけること
 

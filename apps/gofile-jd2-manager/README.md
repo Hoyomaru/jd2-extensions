@@ -294,8 +294,8 @@ npm run check       # lint・型チェック・単体テスト・E2E をまと�
   - `tests/e2e/`：ビルドした拡張機能を Playwright の Chromium に入れて動かすテスト。gofile.io への要求は作り物のページ（`tests/e2e/fake-gofile.mjs`）で返し、JD2 は 127.0.0.1 に立てた作り物（`tests/e2e/fake-jd2.mjs`。本物と同じく Origin 付きは断る）を使い、ほかの要求と名前解決は止めるので、外へは通信しません。初めて動かす時は `npx playwright install chromium` でブラウザを入れてください。`HEADED=1` を付けると画面を出して動かします
   - 履歴（`log`）と済み（`done`）の読み書きは background の 1 本の列（`withLog`）でだけ行い、書くのは `src/background/log.ts` と `done.ts` だけです。ポップアップと設定の画面からは storage.local に直接書かず、メッセージで background に頼みます（テストで見張っています）
 - lint と書式は [Biome](https://biomejs.dev/) で見ます（設定は `biome.json`。linkex-jd2 とそろえています）。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます
-- GitHub に push すると、CI（`.github/workflows/ci.yml`）で lint と書式・型チェック・単体テスト（Node 24・26）・ビルド・manifest のチェック・E2E が走ります
-- リリース：`package.json` の version を上げてコミットし、同じ名前のタグ（例：`v0.8.0`）を付けて push すると、`.github/workflows/release.yml` が ZIP（`gofile-jd2-manager-v<版>.zip`。中にはビルドした拡張機能のファイルだけが入ります）を作って「下書き」の Release に付けます。ZIP が付いているのを確かめてから公開します（GitHub の画面か `gh release edit v<版> --draft=false`）。手元で作るなら `npm run zip`（`.output/` にできます）
+- GitHub に push すると、CI（`../../.github/workflows/ci.yml`）で lint と書式・型チェック・単体テスト（Node 24・26）・ビルド・manifest のチェック・E2E が走ります
+- リリース：`package.json` の version を上げてコミットし、拡張機能の名前と版のタグ（例：`gofile-jd2-manager-v0.8.0`）を付けて push すると、`../../.github/workflows/release.yml` が ZIP（`gofile-jd2-manager-v<版>.zip`。中にはビルドした拡張機能のファイルだけが入ります）を作って「下書き」の Release に付けます。ZIP が付いているのを確かめてから公開します（GitHub の画面か `gh release edit gofile-jd2-manager-v<版> --draft=false`）。手元で作るなら `npm run zip`（`.output/` にできます）
 - アイコン（`src/public/icons/`）は PowerShell のスクリプトで作りました。作り直す時は、履歴から `git restore --source=v0.5.0 tools/make-icons.ps1` で元の場所に戻し、`pwsh tools/make-icons.ps1` を実行して、できた `icons/` を `src/public/icons/` に移してください（Windows）。終わったら `tools/` は消してかまいません
 - テストのうち JD2 へ送る分
   - `tests/send.test.ts`：background の送る・未送信・送り直し・履歴（Click'n'Load も `tests/fake-chrome.ts` の作り物の JD2 を使います）
@@ -310,7 +310,7 @@ npm run check       # lint・型チェック・単体テスト・E2E をまと�
 node scripts/check-gofile.mjs
 ```
 
-GitHub Actions の「GoFile の依存点」（`.github/workflows/gofile-check.yml`）が毎週月曜に同じものを動かし、✖ があれば失敗して GitHub から通知が来ます。Actions の画面から手動でも動かせます。60 日間リポジトリに動きがないと GitHub が定期実行を止めるので、そのときは Actions の画面から再開します。判定は `tests/check-gofile.test.mjs` で確かめています。
+GitHub Actions の「GoFile の依存点」（`../../.github/workflows/gofile-check.yml`）が毎週月曜に同じものを動かし、✖ があれば失敗して GitHub から通知が来ます。Actions の画面から手動でも動かせます。60 日間リポジトリに動きがないと GitHub が定期実行を止めるので、そのときは Actions の画面から再開します。判定は `tests/check-gofile.test.mjs` で確かめています。
 
 ### Gofile への依存点
 

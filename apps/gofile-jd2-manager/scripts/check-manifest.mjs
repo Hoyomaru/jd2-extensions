@@ -1,7 +1,7 @@
 // ビルドした manifest.json（.output/chrome-mv3）を確かめる。CI で npm run build のあとに動かす。
 // - 書いてあるファイルが出力にあるか（手動整理で注入する probe.js、設定の画面も）
 // - version の形
-// - v で始まるタグの時は、タグと version がそろっているか
+// - gofile-jd2-manager-v で始まるタグの時は、タグと version がそろっているか
 // - 権限が増えていないか（増やす時は、README の「必要な権限」と一緒にここも直す）
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,7 @@ if (missing.length) fail(`manifest.json にあるのに見つからないファ�
 
 if (!/^\d+(\.\d+){0,3}$/.test(m.version)) fail(`manifest.json の version の形が正しくありません: ${m.version}`);
 const ref = process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : null;
-if (ref && ref !== `v${m.version}`) fail(`タグ ${ref} と manifest.json の版 v${m.version} が違います`);
+if (ref && ref !== `gofile-jd2-manager-v${m.version}`) fail(`タグ ${ref} と manifest.json の版 ${m.version} が違います`);
 
 const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...b].sort());
 // declarativeNetRequestWithHostAccess と 127.0.0.1・localhost：JD2 のローカル API（落とし終えたかを見る）
