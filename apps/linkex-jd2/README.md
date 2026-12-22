@@ -20,7 +20,7 @@
 
 ### ビルド済みのものを使う（かんたん）
 
-1. [Releases](https://github.com/Hoyomaru/linkex-jd2/releases/latest) から `linkex-jd2-vX.Y.Z.zip` をダウンロードし、好きな場所に展開します（このフォルダは消さずに置いておきます）
+1. [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) から `linkex-jd2-vX.Y.Z.zip` をダウンロードし、好きな場所に展開します（このフォルダは消さずに置いておきます）
 2. `edge://extensions` を開き、左下の「開発者モード」をオンにします
 3. 「展開して読み込み」で、展開したフォルダ（`manifest.json` が入っているフォルダ）を選びます
 
