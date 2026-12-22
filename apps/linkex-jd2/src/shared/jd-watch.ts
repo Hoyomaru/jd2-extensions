@@ -2,6 +2,7 @@
  * JD2 に渡した件の見届けで、1件ごとに「どうするか」を決める（storage や JD2 は触らない）。
  * 呼び出し・書き込みは background/jd-monitor.ts が受け持つ
  */
+import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
 import { jdLinkState, type JdLinkLike } from './jd2-status.ts';
 import { formatBytes } from './files.ts';
 import type { EventEntry, QueueItem } from './queue';
@@ -52,9 +53,6 @@ export interface LastSeen {
   running: boolean;
 }
 
-/** 消えるまでの間に受け取れたとみなす量の、速さからの見込みに掛けるゆとり */
-const SPEED_SLACK = 2;
-
 /**
  * JD2 の一覧から消えた件が、消える前に受け取り終えていたと言えるか。
  * - complete: 受け取り終えていた（最後に見た量で足りている、または最後に見た速さなら消えるまでに受け取れた）
@@ -67,10 +65,7 @@ export function missingVerdict(
   now: number,
 ): 'complete' | 'incomplete' | 'unknown' {
   if (expected === null || expected <= 0 || !seen) return 'unknown';
-  if (seen.bytes >= expected) return 'complete';
-  if (!seen.running || seen.speed <= 0) return 'incomplete';
-  const reachable = seen.bytes + (seen.speed * Math.max(0, now - seen.at) * SPEED_SLACK) / 1000;
-  return reachable >= expected ? 'complete' : 'incomplete';
+  return receivedBeforeGone(seen, expected, now) ? 'complete' : 'incomplete';
 }
 
 /** 受け取るべき大きさ（CDN が配っている大きさ。無ければ共有一覧の大きさ） */

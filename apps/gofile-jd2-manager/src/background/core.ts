@@ -1,5 +1,6 @@
 // background のどこでも使う小物：設定の読み込み、タブの URL、待ち時間、処理の列。
 // どのモジュールも、読み込んだだけでは chrome API を呼ばない（呼ぶのは関数が呼ばれた時だけ）。
+import { createSerial } from '../../../../packages/jd2-common/src/async.ts';
 import { browser, type Browser } from 'wxt/browser';
 import { DEFAULTS, type Settings } from '@/utils/settings';
 
@@ -15,20 +16,13 @@ export const getSettings = () => browser.storage.sync.get(DEFAULTS) as Promise<S
 //   判定はページの中身を見るので、実際に表示されているページの URL と合わせる
 export const tabUrl = (t: Tab): string => t.pendingUrl || t.url || '';
 
-export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export { sleep } from '../../../../packages/jd2-common/src/async.ts';
 
 export const errorText = (e: unknown): string => String((e as Error)?.message || e);
 
 // 処理を 1 本の列に並べる関数を作る（同時に動かすと記録を上書きし合う処理のため）。
 // 前の処理が終わってから次を始め、前が失敗しても次は動く。失敗は呼んだ側にそのまま返し、列の中では console.warn に出す
-export const serialQueue = () => {
-  let tail: Promise<unknown> = Promise.resolve();
-  return <T>(fn: () => T | Promise<T>): Promise<T> => {
-    const next = tail.then(fn, fn);
-    tail = next.catch((e: unknown) => console.warn(e));
-    return next;
-  };
-};
+export const serialQueue = () => createSerial((e) => console.warn(e));
 
 // 処理を1本の列に並べて、同時実行による二重クローズを防ぐ。失敗した時は undefined を返す
 const runQueued = serialQueue();

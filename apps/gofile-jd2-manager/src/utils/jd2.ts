@@ -1,6 +1,8 @@
 // JD2（JDownloader 2）で落とし終えたかの見届けで使う、決まりごとと判定（chrome API も JD2 も触らない）。
 // JD2 を呼ぶのは src/background/jd2.ts、記録を書くのは src/background/done.ts。
 // 考え方は linkex-jd2 の src/shared/jd2-status.ts・jd-watch.ts・jd-url.ts と同じ（書き写して、この拡張機能に合わせた）
+import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
+import { LOCAL_HOSTS } from '../../../../packages/jd2-common/src/origin-rule.ts';
 import { contentIdFromUrl } from './gofile';
 
 // 送ったのに、JD2 の一覧（ダウンロード一覧・リンクグラバー）にこの時間たっても出てこなければ、待ちから外す（済みにしない）
@@ -10,8 +12,6 @@ export const PENDING_MAX_MS = 7 * 86_400_000;
 // 見えていたリンクが一覧から消えた時、この回数続けて消えていたら判断する
 // （JD2 の起動直後などは、一覧が一時的に空で返ることがあるため）
 export const MISSING_CHECKS = 2;
-// 消えるまでの間に受け取れたとみなす量の、速さからの見込みに掛けるゆとり
-const SPEED_SLACK = 2;
 
 // JD2 の一覧（downloadsV2/queryLinks・linkgrabberv2/queryLinks）の 1 件。頼んだ項目だけが入る
 export interface JdLink {
@@ -103,10 +103,7 @@ export type PendingRecord = Record<string, PendingEntry>;
 export function finishedBeforeMissing(seen: SeenLink, now: number): boolean {
   if (seen.done) return true;
   if (seen.total <= 0) return false;
-  if (seen.bytes >= seen.total) return true;
-  if (!seen.running || seen.speed <= 0) return false;
-  const reachable = seen.bytes + (seen.speed * Math.max(0, now - seen.at) * SPEED_SLACK) / 1000;
-  return reachable >= seen.total;
+  return receivedBeforeGone(seen, seen.total, now);
 }
 
 const seenOf = (l: JdLink, now: number): SeenLink => ({
@@ -178,7 +175,6 @@ const seenAll = (downloads: JdLink[], now: number): Record<string, SeenLink> =>
 // この拡張機能が JD2 を呼べるのは、manifest の host_permissions と、Origin を外す規則（background/origin-rule.ts）が
 // 効く http の 127.0.0.1 / localhost だけ。空なら見届けない（送れた時にすぐ済みにする）
 export type JdUrlCheck = { ok: true; url: string } | { ok: false; error: string };
-const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
 
 export function checkJdUrl(input: string): JdUrlCheck {
   let text = input.trim();

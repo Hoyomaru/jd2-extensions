@@ -4,6 +4,7 @@
 
 - `apps/linkex-jd2/CLAUDE.md`
 - `apps/gofile-jd2-manager/CLAUDE.md`
+- 共通の部品は `packages/jd2-common/`（下の「共通の部品」）
 
 ## 進め方
 
@@ -14,6 +15,12 @@
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。領域は `linkex`・`gofile`・`共通`・`CI` など。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
 - タグは `<拡張機能の名前>-v<版>`。配布は、移設が落ち着くまで元の2つのリポジトリの Releases で続ける。
+
+## 共通の部品（packages/jd2-common）
+
+- 2つの拡張機能で動きに差のない部品だけを置く（JD2 の呼び直し、Origin を外す規則、一覧で頼む項目など）。似ていても動きが違うものは、それぞれの `apps/` に残す。
+- `chrome`・`browser` に触らない関数だけを書く。相対パスで読み込み、依存は足さない（`package.json` を持たない）。
+- 変えたら両方の拡張機能の確かめるコマンドを通す。lint は linkex-jd2 の `npm run check`、テストは `apps/linkex-jd2/tests/jd2-common.test.ts` にまとめてある。
 
 ## 決めたこと
 

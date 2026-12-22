@@ -23,7 +23,7 @@
     "e2e": "npm run build && playwright test",
     "lint": "biome lint",
     "format": "biome format --write",
-    "check": "biome ci"
+    "check": "biome ci && biome ci --config-path=../../packages/jd2-common ../../packages/jd2-common"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
