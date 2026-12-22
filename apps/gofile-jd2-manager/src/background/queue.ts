@@ -178,8 +178,10 @@ async function openNext(): Promise<Step> {
       warn(e);
       return null;
     });
-    if (tab?.id != null) recentlyOpened.set(tab.id, Date.now());
-    if (tab && item.reopen) await allowDone(tab.id!);
+    // 開けなかった（ウィンドウが 1 つもない時など）。URL を失わないよう先頭に残して止め、次に起きた時（1 分ごとの alarm など）に試す
+    if (!tab) return 'stop';
+    if (tab.id != null) recentlyOpened.set(tab.id, Date.now());
+    if (item.reopen) await allowDone(tab.id!);
     step = 'opened';
   }
   if (item.reopen) await removeFromLog(item.reopen);
