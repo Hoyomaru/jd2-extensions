@@ -250,6 +250,7 @@ function answerFrame(linkex: FakeLinkex, body: any): unknown {
       };
     }
     case 'accounts':
+      if (linkex.hideAccounts) return null;
       return {
         currentUid: linkex.currentUid,
         accounts: [...linkex.accounts.values()].map((a) => ({

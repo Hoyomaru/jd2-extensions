@@ -168,9 +168,11 @@ export function removePlan(items: QueueItem[], ids: Set<string>): RemovePlan {
  * - transient: Linkex が一時的に応えない（ネット・速度制限・5xx・時間切れ）/ trafficLimit: 転送量の上限で URL が出ない
  * - stop: 件ごとの失敗ではなく全体を止めて知らせるもの（Linkex のログイン切れ・JD2 に断られた）
  * - accountChanged: 頼んだときのアカウントから切り替わっていたので、送らなかった
+ * - accountUnknown: 今のアカウントが分からないので、保存・コピー探し・削除をしなかった
  * - other: それ以外（件ごとの失敗）
  */
-export type FailureKind = 'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'accountChanged' | 'other';
+export type FailureKind =
+  'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'accountChanged' | 'accountUnknown' | 'other';
 
 export type FailureAction =
   | { kind: Exclude<FailureKind, 'other'> }

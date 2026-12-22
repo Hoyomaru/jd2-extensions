@@ -21,7 +21,15 @@ import {
   stateAfterDelete,
 } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
-import { api, collectPages, DISK_SPACE_FULL, LinkexAccountChangedError, LinkexError, LinkexTrafficLimitError } from './api';
+import {
+  api,
+  collectPages,
+  DISK_SPACE_FULL,
+  LinkexAccountChangedError,
+  LinkexAccountUnknownError,
+  LinkexError,
+  LinkexTrafficLimitError,
+} from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
 import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
 import { errorText } from '../shared/error-text';
@@ -118,13 +126,16 @@ export function forgetStepRecords(activeIds: ReadonlySet<string>): void {
   keepOnlyKeys(findListedAt, activeIds);
 }
 
-/** 今の Linkex のアカウント（タブは開かない。分からなければ null） */
-async function currentUid(): Promise<string | null> {
-  try {
-    return (await readAccounts({ noNewTab: true }))?.currentUid ?? null;
-  } catch {
-    return null;
-  }
+/**
+ * 今の Linkex のアカウント。分からなければ失敗にする（呼び出し元は保存・コピー探し・削除をせずに待つ）。
+ * 分からないまま進めると、途中で切り替わっても気づけず、切り替わった先の利用者のファイルをコピーと取り違えて消しかねない
+ */
+async function requireUid(): Promise<string> {
+  const uid = (await readAccounts().catch(() => null))?.currentUid;
+  if (uid) return uid;
+  // ログイン切れや Linkex の不調なら、その理由で止める・待つ（軽い呼び出しを1回して確かめる）
+  await api.usage();
+  throw new LinkexAccountUnknownError('今の Linkex のアカウントが分からないため、保存も削除もせずに待っています');
 }
 
 /**
@@ -133,12 +144,12 @@ async function currentUid(): Promise<string | null> {
  * 利用者の同じ名前のファイルをコピーと取り違えて消しかねない
  */
 async function releasedForOtherAccount(item: QueueItem): Promise<boolean> {
-  if (!copyFromOtherAccount(item, await currentUid())) return false;
+  if (!copyFromOtherAccount(item, await requireUid())) return false;
   if (await updateIfSameStage(item, resetAfterSwitch(item))) {
-    await logEvent(
-      'warn',
-      `保存したときと Linkex のアカウントが変わっているため、前のアカウントのコピーは探さず・消さずに残します: ${item.name}`,
-    );
+    const why = item.copyUid
+      ? '保存したときと Linkex のアカウントが変わっているため、前のアカウントの'
+      : '保存したときの Linkex のアカウントを覚えていないため、';
+    await logEvent('warn', `${why}コピーは探さず・消さずに残します: ${item.name}`);
   }
   return true;
 }
@@ -374,7 +385,7 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   // 保存（file/copy）を頼む前に取り終えた一覧なら、保存前の一覧として使える。
   // 取り始めがほんの少し前の、ほかの件の一覧も使う（同じ名前の件は同時に保存しないので取り違えない）
   // 保存前の一覧とコピーがどのアカウントのものかを覚えておく（一覧を取る前に読む）
-  const uid = (await currentUid()) ?? undefined;
+  const uid = await requireUid();
   const before = await listRoot(Date.now() - BEFORE_LIST_REUSE_MS, uid).files;
   t = lap(item.id, `保存前の一覧(${before.size}件)`, t);
   // 一覧を取っているあいだにキューから外された件は、保存しない（保存すると持ち主のないコピーが残る）。

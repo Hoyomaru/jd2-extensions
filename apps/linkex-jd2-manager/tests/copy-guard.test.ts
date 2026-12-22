@@ -52,9 +52,8 @@ test('保存したアカウントと今のアカウントが違えば、コピ�
   assert.equal(copyFromOtherAccount(item({ copyUid: 'u1' }), 'u1'), false);
 });
 
-test('どちらかのアカウントが分からないときは、違うとは決めない', () => {
-  assert.equal(copyFromOtherAccount(item({ copyUid: undefined }), 'u2'), false);
-  assert.equal(copyFromOtherAccount(item({ copyUid: 'u1' }), null), false);
+test('保存したアカウントを覚えていない件（前の版で保存した件）も、コピーを探したり消したりしない', () => {
+  assert.equal(copyFromOtherAccount(item({ copyUid: undefined }), 'u2'), true);
 });
 
 test('保存前の一覧がない件は、コピーを探さない（ルートの全部が新しく見えて、利用者のファイルを取り違えるため）', () => {

@@ -32,6 +32,7 @@ import {
   collectPages,
   DISK_SPACE_FULL,
   LinkexAccountChangedError,
+  LinkexAccountUnknownError,
   LinkexError,
   linkexOkAt,
   LinkexTrafficLimitError,
@@ -78,6 +79,8 @@ const TRAFFIC_CACHE_MS = 60_000;
 const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機中';
 /** 転送量の上限で URL を断られた件に付けるメモ */
 const TRAFFIC_ITEM_NOTE = '転送量の上限待ち';
+/** 今のアカウントが分からずに待っている件に付けるメモ */
+const ACCOUNT_UNKNOWN_NOTE = 'Linkexのアカウントの確認待ち';
 /** アカウントを切り替える前に、Linkex 側で処理中の件が片付くのを待つ上限 */
 const SWITCH_PREP_LIMIT_MS = 10 * 60_000;
 /** 切り替えの前にコピーを消している件のメモ */
@@ -530,6 +533,8 @@ async function processItem(item: QueueItem): Promise<void> {
         return stopWithNotice(errorText(e));
       case 'accountChanged':
         return onAccountChanged(item);
+      case 'accountUnknown':
+        return onAccountUnknown(item, e);
       case 'requeueForSwitch':
         return requeueForSwitch(item, e);
       case 'fail':
@@ -545,6 +550,7 @@ function failureKind(e: unknown): FailureKind {
   if (e instanceof LinkexTransientError) return 'transient';
   if (e instanceof LinkexTrafficLimitError) return 'trafficLimit';
   if (e instanceof LinkexAccountChangedError) return 'accountChanged';
+  if (e instanceof LinkexAccountUnknownError) return 'accountUnknown';
   if (e instanceof LinkexLoginError || isJdAuthFailure(e)) return 'stop';
   return 'other';
 }
@@ -636,6 +642,23 @@ async function onAccountChanged(item: QueueItem): Promise<void> {
     await logEvent('warn', `Linkexのアカウントが切り替わったため、新しいアカウントで取り直します: ${item.name}`);
   }
   await sleep(ACCOUNT_CHANGED_WAIT_MS);
+}
+
+/**
+ * 今のアカウントが分からない。件をそのままにして待ち、確かめ直す。
+ * 長く続いたら件の失敗に数える（数えないと、いつまでも終わらない）
+ */
+async function onAccountUnknown(item: QueueItem, e: unknown): Promise<void> {
+  const now = Date.now();
+  const since = item.transientSince ?? now;
+  if (now - since >= ITEM_TRANSIENT_LIMIT_MS) {
+    await updateItem(item.id, { transientSince: undefined });
+    await fail(item, `${errorText(e)}（${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
+    return;
+  }
+  if (item.note !== ACCOUNT_UNKNOWN_NOTE) await logEvent('warn', `${errorText(e)}: ${item.name}`);
+  await updateItem(item.id, { note: ACCOUNT_UNKNOWN_NOTE, transientSince: since });
+  await sleep(LINKEX_RETRY_MS);
 }
 
 /** 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある） */
