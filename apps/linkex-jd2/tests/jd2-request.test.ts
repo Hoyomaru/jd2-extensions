@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { Jd2ConnectionError, requestJd } from '../src/shared/jd2-request.ts';
 
 // JD2 の Deprecated Api は、負荷に関係なく接続の2〜3割をいきなり切る（Connection was reset）。

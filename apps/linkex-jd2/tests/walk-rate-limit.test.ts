@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { linkexBridgeCancelWalk, linkexBridgeWalkShare } from '../src/background/linkex-bridge.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

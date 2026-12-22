@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { crumbPath } from '../src/shared/share-crumbs.ts';
 
 test('パンくずが見つからなければ、今のフォルダは分からない', () => {

@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { engineView } from '../src/shared/engine-view.ts';
 
 const pending = [{ state: 'pending' }];

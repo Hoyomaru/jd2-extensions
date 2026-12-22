@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { ITEM_TRANSIENT_LIMIT_MS, itemTransientStep } from '../src/shared/scheduler.ts';
 
 const MIN = 60_000;

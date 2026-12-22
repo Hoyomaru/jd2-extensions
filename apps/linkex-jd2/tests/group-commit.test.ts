@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { createGroupCommit } from '../src/shared/group-commit.ts';
 
 /** 保存先の代わり。save を止めておける */

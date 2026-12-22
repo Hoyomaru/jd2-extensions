@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          # package.json の engines（テストが .ts をそのまま node で動かすため 22.18 以上）
+          # package.json の engines のいちばん古い系統
           node-version: '22.x'
           cache: npm
           cache-dependency-path: apps/linkex-jd2/package-lock.json

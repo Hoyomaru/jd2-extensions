@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { joinSaveDir } from '../src/shared/files.ts';
 
 test('基準フォルダがドライブ直下でフォルダを足さないときは、ドライブ直下のまま（C: だけだとドライブ相対になる）', () => {

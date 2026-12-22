@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { createWatchRunner, type WatchDeps, type WatchWalkResult } from '../src/shared/watch-runner.ts';
 import { newWatch, type WatchedShare, type WatchMode } from '../src/shared/share-watch.ts';
 import type { EngineState } from '../src/shared/queue.ts';

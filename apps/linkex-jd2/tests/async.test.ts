@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { createResultCache, createSerial, sleep } from '../src/shared/async.ts';
 
 test('createSerial は頼まれた順に1本ずつ実行する', async () => {

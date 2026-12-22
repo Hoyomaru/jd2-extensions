@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { normalizeSettings } from '../src/shared/settings.ts';
 
 test('保存がなければ初期値を返す', () => {

@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { linkexReadAccounts, linkexSwitchAccount } from '../src/background/linkex-bridge.ts';
 
 const KEY = 'linkex_user_cache_v1';

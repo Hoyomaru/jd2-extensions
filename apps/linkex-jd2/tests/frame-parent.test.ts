@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { isOwnExtensionParent } from '../src/shared/frame-parent.ts';
 
 test('ほかの拡張機能のページに埋め込まれたときは、頼みを受け付けない', () => {

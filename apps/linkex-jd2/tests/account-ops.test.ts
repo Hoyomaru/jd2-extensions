@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { accountTraffic, applyRefreshedTokens, refreshAccount } from '../src/content/account-ops.ts';
 
 const KEY = 'linkex_user_cache_v1';

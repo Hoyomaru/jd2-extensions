@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { parseAccountCsv, parseCsv } from '../src/shared/account-import.ts';
 import { linkexImportAccounts } from '../src/background/linkex-bridge.ts';
 

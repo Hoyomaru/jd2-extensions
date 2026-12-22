@@ -14,7 +14,7 @@
 - Microsoft Edge（Chromium版。Chromeでもおそらく動きますが未確認です）
 - [JDownloader 2](https://jdownloader.org/)。「設定 → 詳細設定」で `RemoteAPI: Deprecated Api Enabled` をオンにして再起動しておきます（この拡張機能は 127.0.0.1:3128 のローカルAPIで追加・完了確認・速度表示をします。このAPIはこのPCの中からしか使えず、パスワードはありません）
 - Linkexのアカウント（共有ファイルは自分のストレージに保存しないと落とせないため、ログインが必要です）
-- ビルドする場合は Node.js 22.18 以上（テストが `.ts` をそのまま Node で動かすためです。`package.json` の `engines` にも書いてあります）
+- ビルドする場合は Node.js 22.18 以上（Vite と Vitest が必要とする版です。`package.json` の `engines` にも書いてあります）
 
 ## インストール
 
@@ -168,8 +168,8 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - 型チェックだけなら `npm run typecheck`（テストのコードも `tsconfig.test.json` で型チェックします）、テストは `npm test`
 - lint と書式は [Biome](https://biomejs.dev/) で見ます。`npm run lint` で lint、`npm run format` で書式をそろえ、`npm run check` で両方を確かめます（直しはしません）。設定は `biome.json`（`any` と `!` は、Linkex の応答の形や strict の型チェックとの兼ね合いで使っているので見ません。CSS は lint だけで、書式は見ません）
 - GitHub に push すると、Actions（`../../.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`linkex-jd2-v2.9.0` のようなタグを push すると、ビルドした `dist` を `linkex-jd2-v2.9.0.zip` にして「下書き」の Release に付けます（タグと `package.json`・`manifest.json` の版がそろっていないと止まります）
-- テストは Node が `.ts` の型を外してそのまま動かすので、テストから読む `src/shared/` のモジュールは、ほかのモジュールの値を読むとき `./files.ts` のように拡張子を付けます（型だけなら不要です）
-- 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを1ファイルにまとめ、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
+- テストは Vitest で動かします（`vitest.config.ts`）。確かめる文は `node:assert/strict` です。1つのファイルだけなら `npx vitest run tests/queue-add.test.ts` のように書きます
+- 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
 - E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了までと、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます
 - キューの件数が多いときの保存と通知の時間は `node scripts/measure-queue.mjs`（ビルドの後）で測れます。結果は [docs/queue-size.md](docs/queue-size.md) にあります
 - ビルドし直したら、拡張機能の一覧で「再読み込み」を押し、開いている共有ページも再読み込みします。`npm run watch` にしておくと、ソースを変えるたびに `dist` が作り直されます（このときも「再読み込み」は必要です）
