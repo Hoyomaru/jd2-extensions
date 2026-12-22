@@ -84,6 +84,54 @@ test('JD2 に3分つながらなければ全体を止め、「開始」し直し
   });
 });
 
+/** JD2 を止めて、全体が止まるまで進める */
+async function stopByJd(w: World): Promise<void> {
+  w.jd.online = false;
+  await w.until('止まる', () => w.engine().status === 'stopped', 5 * MINUTE);
+}
+
+test('JD2 につながらずに止まったら、つながった後の見回りで自動で再開し、知らせる', async () => {
+  await downloading(async (w) => {
+    await stopByJd(w);
+    assert.match(w.engine().message, /自動で再開します/);
+    // まだつながらない間は止まったまま。知らせも増やさない
+    const notices = w.notifications.length;
+    await w.tick();
+    assert.equal(w.engine().status, 'stopped');
+    // Service Worker が止まっても、止まった理由は残っている
+    await w.restart();
+    await w.advance(5_000);
+    assert.deepEqual([w.engine().status, w.notifications.length], ['stopped', notices]);
+
+    // JD2 が起動していないうちに「開始」を押しても、自動の再開は残る
+    await assert.rejects(w.send({ type: 'queue.start' }));
+    w.jd.online = true;
+    w.jd.finishAll();
+    await w.tick();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    assert.equal(w.item('a').state, 'done');
+    assert.equal(w.jd.handed.length, 1);
+    assert.ok(w.notifications.some((n) => n.title === '処理を再開しました'));
+  });
+});
+
+test('設定がオフのとき・自分で一時停止したときは、JD2 につながっても再開しない', async () => {
+  await downloading(async (w) => {
+    await w.send({ type: 'settings.set', patch: { autoResumeJd: false } });
+    await stopByJd(w);
+    assert.ok(!w.engine().message.includes('自動で再開します'));
+    w.jd.online = true;
+    await w.tick();
+    assert.equal(w.engine().status, 'stopped');
+
+    // オンに戻しても、その後で自分で一時停止していれば再開しない
+    await w.send({ type: 'settings.set', patch: { autoResumeJd: true } });
+    await w.send({ type: 'queue.pause' });
+    await w.tick();
+    assert.deepEqual([w.engine().paused, w.engine().status], [true, 'paused']);
+  });
+});
+
 test('ダウンロード中の進み具合は、30秒に1回までしか保存しない', async () => {
   await downloading(async (w) => {
     await w.advance(5_000);

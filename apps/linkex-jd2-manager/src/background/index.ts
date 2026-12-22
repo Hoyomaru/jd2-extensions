@@ -3,7 +3,7 @@ import { FINISHED_STATES, type QueueItem } from '../shared/queue';
 import { setSharePriority } from '../shared/scheduler';
 import { claimedCopies, removePlan, retryPatch } from '../shared/item-transitions';
 import { loadSettings, saveSettings } from './settings-store';
-import { kick, pause, start } from './engine';
+import { kick, pause, resumeAfterJdDown, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
@@ -75,7 +75,10 @@ export function startBackground(): void {
       '1分ごとの見回り',
       readEngine().then(async (engine) => {
         if (!engine.paused) kick();
-        else await refreshDownloads().catch(() => undefined);
+        else {
+          await refreshDownloads().catch(() => undefined);
+          await resumeAfterJdDown();
+        }
       }),
     );
   });
