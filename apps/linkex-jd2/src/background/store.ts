@@ -3,7 +3,6 @@ import {
   EVENTS_KEY,
   HASHES_KEY,
   MAX_EVENTS,
-  QUEUE_KEY,
   type EngineState,
   type EventEntry,
   type QueueItem,
@@ -13,6 +12,7 @@ import { createGroupCommit } from '../shared/group-commit';
 import { errorText } from '../shared/error-text';
 import { resetSince } from '../shared/item-transitions';
 import { sameStage } from '../shared/scheduler';
+import { migrateQueue, queueWrites, readStoredQueue } from '../shared/queue-chunks';
 import { mergeHashes, type HashRecords } from '../shared/records-io';
 
 // 処理ログ。新しいものを先頭に、最大 MAX_EVENTS 件まで残す
@@ -63,13 +63,38 @@ export async function clearEvents(): Promise<void> {
  * （画面は storage を読み、onChanged で変化を受け取る）。Service Worker が起き直したら storage から読み直す
  */
 let queueCache: QueueItem[] | null = null;
+let queueLoading: Promise<QueueItem[]> | null = null;
 
+/** 同時に頼まれても、読むのは1回だけにする（古い形からの移し替えを、書き換えと重ねないため） */
 async function loadQueue(): Promise<QueueItem[]> {
   if (queueCache) return queueCache;
-  const stored = await chrome.storage.local.get(QUEUE_KEY);
-  // 読んでいるあいだに書き込みが済んでいれば、そちらが新しい
-  queueCache ??= (stored[QUEUE_KEY] as QueueItem[] | undefined) ?? [];
-  return queueCache;
+  queueLoading ??= readAndMigrate().finally(() => {
+    queueLoading = null;
+  });
+  return queueLoading;
+}
+
+/** storage からキューを読む。v2.10.1 までの1つのキーで残っていたら、分けた形に移す */
+async function readAndMigrate(): Promise<QueueItem[]> {
+  const { items, legacy } = await readStoredQueue();
+  if (legacy) await migrateQueue(items);
+  queueCache = items;
+  return items;
+}
+
+/** 変わったかたまりだけを保存する */
+async function saveQueue(items: QueueItem[]): Promise<void> {
+  const { set, remove } = queueWrites(await loadQueue(), items);
+  if (Object.keys(set).length > 0) await chrome.storage.local.set(set);
+  // 余ったかたまりは、残っていても読まれない。消せなくても保存はできているので、失敗にしない
+  if (remove.length > 0) {
+    await chrome.storage.local.remove(remove).catch((e) => console.warn('余ったキューのキーを消せませんでした', e));
+  }
+}
+
+/** 持っているキューをそのまま見る（写さないので、書き換えてはいけない） */
+export function peekQueue(): Promise<readonly QueueItem[]> {
+  return loadQueue();
 }
 
 /** キューの写しを返す（書き換えても保存されない。書き換えは mutateQueue で） */
@@ -97,7 +122,7 @@ export function nextQueueChange(): Promise<void> {
  */
 const commitQueue = createGroupCommit<QueueItem[]>({
   load: loadQueue,
-  save: (items) => chrome.storage.local.set({ [QUEUE_KEY]: items }),
+  save: saveQueue,
   commit: (items) => {
     queueCache = items;
     const changed = queueChanged;

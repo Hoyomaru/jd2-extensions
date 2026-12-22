@@ -87,12 +87,12 @@ test('JD2 に3分つながらなければ全体を止め、「開始」し直し
 test('ダウンロード中の進み具合は、30秒に1回までしか保存しない', async () => {
   await downloading(async (w) => {
     await w.advance(5_000);
-    const before = w.writes('queue');
+    const before = w.writes('queue:0');
     for (let i = 0; i < 60; i++) {
       w.jd.downloads[0].bytesLoaded += 1_000;
       await w.advance(1_000);
     }
-    assert.ok(w.writes('queue') - before <= 3, `1分間の保存回数: ${w.writes('queue') - before}`);
+    assert.ok(w.writes('queue:0') - before <= 3, `1分間の保存回数: ${w.writes('queue:0') - before}`);
     assert.ok((w.item('a').completedLength ?? 0) > 0);
   });
 });

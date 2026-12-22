@@ -1,4 +1,6 @@
-import { ENGINE_KEY, QUEUE_KEY, summarizeQueue, type EngineState, type QueueItem } from '../shared/queue';
+import { ENGINE_KEY, summarizeQueue, type EngineState } from '../shared/queue';
+import { isQueueChange } from '../shared/queue-chunks';
+import { peekQueue } from './store';
 
 const GREEN = '#1f9d6b';
 const RED = '#c93c3c';
@@ -9,8 +11,7 @@ const GREY = '#6b7480';
  * 失敗があれば赤、止まっていれば灰色、動いていれば緑。
  */
 async function updateBadge(): Promise<void> {
-  const stored = await chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY]);
-  const items = (stored[QUEUE_KEY] as QueueItem[] | undefined) ?? [];
+  const [items, stored] = await Promise.all([peekQueue(), chrome.storage.local.get(ENGINE_KEY)]);
   const engine = stored[ENGINE_KEY] as EngineState | undefined;
   const s = summarizeQueue(items);
   const remaining = s.counts.active + s.counts.waiting;
@@ -35,7 +36,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 /** キューは頻繁に変わるので、まとめて更新する */
 export function watchBadge(): void {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || (!changes[QUEUE_KEY] && !changes[ENGINE_KEY])) return;
+    if (area !== 'local' || (!isQueueChange(changes) && !changes[ENGINE_KEY])) return;
     clearTimeout(timer);
     timer = setTimeout(() => void updateBadge().catch(() => undefined), 300);
   });

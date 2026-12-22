@@ -1,15 +1,17 @@
 // キューの件数が多いときに、保存と画面への通知にどれだけかかるかを測る。
 // 使い方: npm run build の後に node scripts/measure-queue.mjs [件数 ...]（省くと 1000 10000 50000）
 //
-// ビルドした拡張機能を Playwright の Chromium に入れ、Service Worker の中でキューの1件だけを変えて全体を保存する
-// （store.ts の mutateQueue と同じ形）。外へは通信しない。1回ごとに次の時間を測り、中央値と最大を出す。
+// ビルドした拡張機能を Playwright の Chromium に入れ、Service Worker の中でキューの1件だけを変えて保存する
+// （store.ts の mutateQueue・saveQueue と同じ形。変わったかたまりだけを書く）。外へは通信しない。1回ごとに次の時間を測り、中央値と最大を出す。
 // - 写し: structuredClone（指示役が周回ごとに1回、書き換えのたびに1回以上行う）
+// - 比較: 変わったかたまりを探す時間
 // - 保存: storage.local.set が返るまで
 // - 通知: 保存を始めてから、専用ページの onChanged に届くまで
 // - 固まり: 1回の保存で、専用ページが 50ms 以上続けて動けなかった時間の合計（受け取った値の読み取りと描き直し）
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { appendWalked } from '../src/shared/queue-add.ts';
+import { CHUNK_SIZE, QUEUE_CHUNKS_KEY, queueWrites, sameValue } from '../src/shared/queue-chunks.ts';
 
 const ROUNDS = 10;
 const SHARE_FILES = 1_000;
@@ -44,7 +46,10 @@ function makeQueue(count) {
 async function saveRounds(rounds) {
   const now = () => performance.timeOrigin + performance.now();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  let { queue } = await chrome.storage.local.get('queue');
+  const { queueChunks } = await chrome.storage.local.get('queueChunks');
+  const keys = Array.from({ length: queueChunks }, (_, i) => `queue:${i}`);
+  const stored = await chrome.storage.local.get(keys);
+  let queue = keys.flatMap((k) => stored[k]);
   const results = [];
   for (let i = 0; i < rounds; i++) {
     // 前の回の描き直しが落ち着くのを待つ
@@ -54,9 +59,11 @@ async function saveRounds(rounds) {
     const cloned = now();
     next[i].note = `計測 ${i}`;
     next[i].updatedAt = Date.now();
+    const changedAt = now();
+    const { set } = globalThis.__queueWrites(queue, next);
     const startedAt = now();
-    await chrome.storage.local.set({ queue: next });
-    results.push({ clone: cloned - t0, save: now() - startedAt, startedAt });
+    await chrome.storage.local.set(set);
+    results.push({ clone: cloned - t0, diff: startedAt - changedAt, save: now() - startedAt, startedAt });
     queue = next;
   }
   await wait(1_500);
@@ -69,7 +76,7 @@ function watchPage() {
   window.__arrived = [];
   window.__busy = [];
   chrome.storage.onChanged.addListener((changes) => {
-    if (changes.queue) window.__arrived.push(now());
+    if (Object.keys(changes).some((k) => k.startsWith('queue:'))) window.__arrived.push(now());
   });
   // 10ms ごとのタイマーが遅れた分を、動けなかった時間とみなす
   let last = now();
@@ -80,6 +87,15 @@ function watchPage() {
   }, 10);
 }
 
+/** 本物の queueWrites を Service Worker の中に作る（ビルドした中の関数は外から呼べないので、文字列にして渡す） */
+const QUEUE_WRITES_IN_SW = `globalThis.__queueWrites = (() => {
+  const CHUNK_SIZE = ${CHUNK_SIZE};
+  const QUEUE_CHUNKS_KEY = ${JSON.stringify(QUEUE_CHUNKS_KEY)};
+  const chunkKey = (i) => 'queue:' + i;
+  ${sameValue}
+  return ${queueWrites};
+})(); undefined`;
+
 const summary = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   const sec = (ms) => `${(ms / 1000).toFixed(3)}秒`;
@@ -88,8 +104,8 @@ const summary = (values) => {
 
 const EXT_DIR = path.resolve('.output/chrome-mv3');
 console.log('時間は「中央値 / 最大」');
-console.log('| 件数 | 大きさ | 写し | 保存（画面なし） | 保存（専用ページあり） | 通知 | 固まり |');
-console.log('|---|---|---|---|---|---|---|');
+console.log('| 件数 | 大きさ | 写し | 比較 | 保存（画面なし） | 保存（専用ページあり） | 通知 | 固まり |');
+console.log('|---|---|---|---|---|---|---|---|');
 for (const count of sizes) {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
@@ -105,7 +121,8 @@ for (const count of sizes) {
   await sw.evaluate(() => chrome.storage.local.set({ settings: { jdUrl: 'http://127.0.0.1:9' } }));
   const queue = makeQueue(count);
   const bytes = Buffer.byteLength(JSON.stringify(queue));
-  await sw.evaluate((q) => chrome.storage.local.set({ queue: q }), queue);
+  await sw.evaluate((set) => chrome.storage.local.set(set), queueWrites(null, queue).set);
+  await sw.evaluate(QUEUE_WRITES_IN_SW);
 
   const alone = await sw.evaluate(saveRounds, ROUNDS);
   const page = await context.newPage();
@@ -125,6 +142,7 @@ for (const count of sizes) {
       count.toLocaleString('en-US'),
       `約${Math.round(bytes / 1024 ** 2)}MB`,
       summary([...alone, ...open].map((r) => r.clone)),
+      summary([...alone, ...open].map((r) => r.diff)),
       summary(alone.map((r) => r.save)),
       summary(open.map((r) => r.save)),
       summary(open.map((r, i) => arrived[i] - r.startedAt)),

@@ -5,7 +5,6 @@ import {
   EVENTS_KEY,
   GROUP_LABELS,
   GROUP_OF,
-  QUEUE_KEY,
   STATE_LABELS,
   summarizeQueue,
   type EngineState,
@@ -23,6 +22,7 @@ import { createDisclosure, type Disclosure } from '../ui/disclosure';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
 import { errorText } from '../shared/error-text';
+import { watchQueue } from '../shared/queue-chunks';
 import { normalizeWatches, WATCHES_KEY } from '../shared/share-watch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -176,10 +176,6 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
   // ---------- データの受け取り ----------
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[QUEUE_KEY]) {
-      items = (changes[QUEUE_KEY].newValue as QueueItem[] | undefined) ?? [];
-      scheduleRender();
-    }
     if (changes[ENGINE_KEY]) {
       engine = changes[ENGINE_KEY].newValue as EngineState | undefined;
       renderEngine();
@@ -193,14 +189,22 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       scheduleRender();
     }
   });
-  chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY, EVENTS_KEY, WATCHES_KEY]).then((stored) => {
-    items = (stored[QUEUE_KEY] as QueueItem[] | undefined) ?? [];
+  chrome.storage.local.get([ENGINE_KEY, EVENTS_KEY, WATCHES_KEY]).then((stored) => {
     watched = new Set(normalizeWatches(stored[WATCHES_KEY]).map((w) => w.token));
     engine = stored[ENGINE_KEY] as EngineState | undefined;
     events = (stored[EVENTS_KEY] as EventEntry[] | undefined) ?? [];
-    render();
+    // キューを読み終える前に描くと、空のキューが一瞬出てしまう
+    if (queueLoaded) render();
     renderEngine();
     renderEvents();
+  });
+
+  let queueLoaded = false;
+  watchQueue((all) => {
+    items = all;
+    if (queueLoaded) scheduleRender();
+    else render();
+    queueLoaded = true;
   });
 
   pollJd((live, error) => {
