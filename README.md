@@ -19,7 +19,7 @@ JDownloader 2 と一緒に使う、2つのブラウザ拡張機能（非公式�
 
 ## 開発
 
-`apps/` の下で、それぞれ独立して動きます（`package.json` も `package-lock.json` も別々です）。
+`apps/` の下で、それぞれ独立して動きます（`package.json` も `package-lock.json` も別々です）。2つで差のない部品は `packages/jd2-common/` に置き、両方から読み込みます。
 
 ```
 cd apps/linkex-jd2        # または apps/gofile-jd2-manager

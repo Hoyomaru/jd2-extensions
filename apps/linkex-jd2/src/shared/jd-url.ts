@@ -1,11 +1,11 @@
+import { LOCAL_HOSTS } from '../../../../packages/jd2-common/src/origin-rule.ts';
+
 /**
  * 設定の「JD2の接続先」を確かめ、使える形にそろえる。
  * この拡張機能が JD2 を呼べるのは、manifest の host_permissions と、Origin を外す規則（origin-rule.ts）が効く
  * http の 127.0.0.1 / localhost だけなので、それ以外は保存する前に理由を示して断る
  */
 export type JdUrlCheck = { ok: true; url: string } | { ok: false; error: string };
-
-const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
 
 export function checkJdUrl(input: string): JdUrlCheck {
   let text = input.trim();

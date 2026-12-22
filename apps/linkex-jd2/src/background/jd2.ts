@@ -1,8 +1,9 @@
+import { LINK_FIELDS } from '../../../../packages/jd2-common/src/links.ts';
 import { sleep } from '../shared/async';
 import { joinSaveDir } from '../shared/files';
 import { directHttpLink, findHandedLink, grabbedWithUrl } from '../shared/jd2-status';
 import type { JdInfo } from '../shared/messages';
-import { Jd2ApiError, Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
+import { Jd2ApiError, Jd2ConnectionError, jdApiUrl, QUICK, requestJd, type RequestOptions } from '../shared/jd2-request';
 import { checkJdUrl } from '../shared/jd-url';
 import { loadSettings } from './settings-store';
 
@@ -15,21 +16,13 @@ export function jd<T = unknown>(path: string, ...params: unknown[]): Promise<T> 
   return jdWith<T>({}, path, ...params);
 }
 
-/**
- * 呼び直しを少なくした呼び方（画面の状態確認・開始前の確認用）。
- * JD2 が起動していないときに、ふつうの呼び方だと約9秒待ってからでないと分からないため。
- * JD2 は接続の2〜3割をいきなり切るので、5回（待ちは合計約3秒）までは呼び直す（続けて5回切られるのは 0.3% ほど）
- */
-const QUICK: RequestOptions = { attempts: 5, timeoutMs: 3_000 };
-
 async function jdWith<T>(options: RequestOptions, path: string, ...params: unknown[]): Promise<T> {
   const { jdUrl } = await loadSettings();
   // 保存するときに確かめているが、前の版で保存した値は確かめていないので、呼ぶ前にも確かめる
   // （呼べない接続先だと、呼び直しを待ってから「つながらない」としか分からないため）
   const checked = checkJdUrl(jdUrl);
   if (!checked.ok) throw new Jd2ConnectionError(`${checked.error}。専用ページの設定で直してください`);
-  const query = params.map((p) => encodeURIComponent(JSON.stringify(p))).join('&');
-  const url = `${checked.url}/${path}${query ? `?${query}` : ''}`;
+  const url = jdApiUrl(checked.url, path, params);
 
   // 切られたら呼び直す。ずっとつながらなければ Jd2ConnectionError
   const res = await requestJd(url, options);
@@ -203,19 +196,6 @@ export interface JdLink {
   status?: string;
   statusIconKey?: string;
 }
-
-const LINK_FIELDS = {
-  bytesLoaded: true,
-  bytesTotal: true,
-  speed: true,
-  finished: true,
-  running: true,
-  enabled: true,
-  skipped: true,
-  status: true,
-  maxResults: -1,
-  startAt: 0,
-};
 
 /** 取り終えた一覧を、ほかの呼び出しに使い回してよい時間 */
 const LINKS_SHARE_MS = 1_000;
