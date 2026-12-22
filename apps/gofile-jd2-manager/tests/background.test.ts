@@ -355,6 +355,42 @@ test('待ち行列: service worker が止まって起き直しても、残りを
   await waitFor(() => openedIds().includes('Wake11'));
 });
 
+test('待ち行列: タブを開けなかった分は、待ち行列にも履歴にも残し、アラームで起きた時に続きから開く', async () => {
+  await sleep(2000); // 前のテストの待ち行列が、開いた後の間隔（1.5 秒）を待ち終えて止まるまで
+  const at = Date.now();
+  const entries = [
+    { url: 'https://gofile.io/d/Fail11', contentId: 'Fail11', title: '', reason: 'duplicate', at },
+    { url: 'https://gofile.io/d/Fail22', contentId: 'Fail22', title: '', reason: 'duplicate', at: at - 1 },
+  ];
+  chrome.storage.local.data.log = entries;
+  let tried = 0;
+  // ウィンドウが 1 つもない時など
+  const create = vi.spyOn(chrome.tabs, 'create').mockImplementation(async () => {
+    tried++;
+    throw new Error('No current window');
+  });
+  try {
+    await sendMessage(chrome, { type: 'reopen', entries, focus: false });
+    await sleep(5000);
+    // 続けて失敗させず、次に起きるまで待つ
+    assert.equal(tried, 1);
+    assert.deepEqual(
+      queueOf()?.items.map((i) => i.url),
+      entries.map((e) => e.url),
+    );
+    assert.equal((chrome.storage.local.data.log as unknown[]).length, 2);
+    assert.ok(chrome.alarms.names.has('openQueue'));
+  } finally {
+    create.mockRestore();
+  }
+  chrome.alarms.onAlarm.emit({ name: 'openQueue' });
+  await waitFor(() => openedIds().length === 2 && !queueOf());
+  assert.deepEqual(openedIds(), ['Fail11', 'Fail22']);
+  // 「済みで閉じない」の印は background のメモリにも残るので、閉じて消しておく（後のテストが数える）
+  for (const id of chrome._state.tabs.map((t) => t.id)) await chrome.tabs.remove(id);
+  await waitFor(() => (chrome.storage.session.data.allowDone as number[]).length === 0);
+});
+
 test('待ち行列: ブラウザを起動し直した後に残っていた分は、開かずに一時停止にする', async () => {
   chrome.storage.local.data.openQueue = { items: [item('Boot11')], paused: false };
   chrome.tabs.onRemoved.emit(999, {});
