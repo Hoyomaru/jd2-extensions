@@ -1,12 +1,16 @@
-// ---- 右クリックメニュー「Gofile のリンクをまとめて開く」と、Gofile のページの「JD2 へ送る」----
+// ---- 右クリックメニュー「Gofile のリンクをまとめて開く」「Gofile のリンクを JD2 へ送る」と、Gofile のページの「JD2 へ送る」----
 // リンクの上ならそのリンク 1 つ。それ以外は、選択範囲があればその中のリンクと文字、なければページ全体のリンクを拾う。
 // ページの中を読むのは右クリックした時だけ（activeTab）。読めないページ（chrome:// など）では選択した文字だけを使う。
 import { browser, type Browser } from 'wxt/browser';
+import { sendListText } from '@/utils/cnl';
+import { collectLinks } from '@/utils/collect-links';
 import { openResultText, type OpenListResult } from '@/utils/settings';
 import type { Tab, TabId } from './core';
 import { openList } from './open';
+import { sendList } from './send';
 
 const MENU_ID = 'openGofileLinks';
+const SEND_MENU_ID = 'sendGofileLinks';
 
 // 入れた時・更新した時に作る。更新した時は前の版のメニューが残っているので、作り直して設定を入れ替える
 export function createMenu(): void {
@@ -18,6 +22,17 @@ export function createMenu(): void {
         contexts: ['page', 'selection', 'link'],
         // リンクの上で右クリックした時は、Gofile のリンクの時だけ出す（ほかのリンクでは開くものがない）。
         // 何もないところや選択範囲では、この指定は効かずに出る（*.gofile.io は gofile.io も含む）
+        targetUrlPatterns: ['*://*.gofile.io/d/*'],
+      },
+      () => void browser.runtime.lastError,
+    );
+    // どのページからでも、タブを開かずに送る。何もないところには出さない（ページ全体のリンクを、確かめずに送らないため。
+    // ページ全体から送る時は、ポップアップの「このページから集める」で一覧を見てから送る）
+    browser.contextMenus.create(
+      {
+        id: SEND_MENU_ID,
+        title: 'Gofile のリンクを JD2 へ送る',
+        contexts: ['selection', 'link'],
         targetUrlPatterns: ['*://*.gofile.io/d/*'],
       },
       () => void browser.runtime.lastError,
@@ -61,32 +76,13 @@ function handleJd2Menu(itemId: string, tab?: Tab): void {
   });
 }
 
-// ページの中で動く（executeScript の func。外の変数を使わない）。
-// 選択範囲（なければページ全体）のリンク先と、選択した文字を 1 行ずつ返す
-function collectLinks(): string {
-  const sel = getSelection();
-  const lines: string[] = [];
-  if (sel?.rangeCount && !sel.isCollapsed) {
-    for (let i = 0; i < sel.rangeCount; i++) {
-      for (const a of sel.getRangeAt(i).cloneContents().querySelectorAll<HTMLAnchorElement>('a[href]')) lines.push(a.href);
-    }
-    // 範囲の中に部分的に入ったリンク（リンクの文字の途中から選んだ時）
-    for (let i = 0; i < sel.rangeCount; i++) {
-      const node = sel.getRangeAt(i).commonAncestorContainer;
-      const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-      const a = el?.closest<HTMLAnchorElement>('a[href]');
-      if (a) lines.push(a.href);
-    }
-    lines.push(sel.toString());
-  } else {
-    for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href]')) lines.push(a.href);
-  }
-  return lines.join('\n');
-}
-
 export async function handleMenuClick(info: Browser.contextMenus.OnClickData, tab?: Tab): Promise<OpenListResult | undefined> {
   if (typeof info.menuItemId === 'string' && info.menuItemId.startsWith('jd2:')) {
     handleJd2Menu(info.menuItemId, tab);
+    return undefined;
+  }
+  if (info.menuItemId === SEND_MENU_ID) {
+    await sendFromMenu(info, tab);
     return undefined;
   }
   if (info.menuItemId !== MENU_ID) return undefined;
@@ -114,6 +110,30 @@ export async function handleMenuClick(info: Browser.contextMenus.OnClickData, ta
     );
   }
   return r;
+}
+
+// 「Gofile のリンクを JD2 へ送る」。リンクの上ならそのリンク、それ以外は選択範囲の中のリンクと文字を送る。
+// 前に送ったものは飛ばす（右クリックでは確かめる画面を出せないため。もう一度送る時はポップアップから送る）
+async function sendFromMenu(info: Browser.contextMenus.OnClickData, tab?: Tab): Promise<void> {
+  const tabId = tab?.id;
+  const say = (message: string) => {
+    if (tabId != null) showToast(tabId, message);
+  };
+  let text = info.linkUrl || '';
+  if (!text) {
+    const res =
+      tabId != null
+        ? await browser.scripting
+            .executeScript({ target: { tabId, frameIds: [info.frameId ?? 0] }, func: collectLinks, args: ['selection'] })
+            .catch(() => null)
+        : null;
+    // 入力欄の中の選択やページを読めない時は、メニューが渡す文字だけを使う
+    text = `${res?.[0]?.result || ''}\n${info.selectionText || ''}`;
+  }
+  say('JD2 へ送っています…');
+  const r = await sendList(text, { bareIds: 'none', prior: 'skip' });
+  // 拾うのはページのリンクと文字なので、Gofile 以外の行を「読み取れなかった行」としては数えない
+  say(sendListText('unreadable' in r ? { ...r, unreadable: 0 } : r));
 }
 
 const NO_LINKS = 'Gofile のリンクは見つかりませんでした';

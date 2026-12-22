@@ -308,6 +308,41 @@ test('ポップアップ: 貼った URL を数え、開いているものを飛�
     .toEqual(['https://gofile.io/d/New11111', 'https://gofile.io/d/New22222', 'https://gofile.io/d/Open1111']);
 });
 
+test('ポップアップ: このページから集めて、JD2 へ送る。もう一度送る時は確かめる', async ({ context, sw, extensionId }) => {
+  const jd2 = await startFakeJd2();
+  try {
+    await storageSet(sw, 'sync', { jdApiUrl: '', cnlUrl: jd2.url });
+    const page = await openGofile(context, 'Links111');
+    await expect(page).toHaveTitle('Links111 · Gofile');
+    const tab = (await allTabs(sw)).find((t) => t.url === 'https://gofile.io/d/Links111');
+    const popup = await openPopup(context, extensionId);
+    // テストのポップアップはタブで開いているので、「今見ているタブ」を Gofile のページに差し替える
+    await popup.evaluate((id) => {
+      chrome.tabs.query = async () => [{ id }];
+    }, tab.id);
+    await popup.click('#openBox > summary');
+    await popup.click('#collect');
+    await expect(popup.locator('#openResult')).toHaveText('2 件のリンクを欄に入れました');
+    await expect(popup.locator('#openText')).toHaveValue(
+      'https://gofile.io/d/Link1111\nhttps://gofile.io/d/Link2222#file=abc-123',
+    );
+    await popup.click('#sendGo');
+    await expect(popup.locator('#openResult')).toHaveText('2 件を JD2 へ送りました');
+    await expect(popup.locator('#openText')).toHaveValue('');
+    expect(sentUrls(jd2)).toEqual(['https://gofile.io/d/Link1111\nhttps://gofile.io/d/Link2222#file=abc-123']);
+
+    await popup.fill('#openText', 'gofile.io/d/Link1111\ngofile.io/d/Fresh111');
+    await popup.click('#sendGo');
+    await expect(popup.locator('#openResult')).toHaveText('2 件のうち 1 件は、前に JD2 へ送っています');
+    await popup.getByRole('button', { name: '前に送っていない 1 件だけ送る' }).click();
+    await expect(popup.locator('#openResult')).toHaveText('1 件を JD2 へ送りました。前に送った 1 件は飛ばしました');
+    await expect(popup.locator('#sendAsk')).toBeHidden();
+    expect(sentUrls(jd2).at(-1)).toBe('https://gofile.io/d/Fresh111');
+  } finally {
+    await jd2.close();
+  }
+});
+
 test('ポップアップ: 履歴は 2 回押すと消える', async ({ context, sw, extensionId }) => {
   const at = Date.now();
   await storageSet(sw, 'local', {
@@ -513,6 +548,12 @@ test('ポップアップ: どの欄を開いても高さが 600px に収まる',
   });
   expect(await height()).toBeLessThanOrEqual(600);
   await popup.click('#openBox > summary');
+  expect(await height()).toBeLessThanOrEqual(600);
+  // 前に送ったものを確かめるボタンが出ている時
+  await popup.evaluate(() => {
+    document.getElementById('openResult').textContent = '2 件のうち 1 件は、前に JD2 へ送っています';
+    document.getElementById('sendAsk').hidden = false;
+  });
   expect(await height()).toBeLessThanOrEqual(600);
   await popup.click('#openBox > summary');
   expect(await height()).toBeLessThanOrEqual(600);

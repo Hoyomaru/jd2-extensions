@@ -92,15 +92,18 @@
 
   <details class="auto open-list" id="openBox">
     <summary>
-      <span class="auto-label">URL をまとめて開く</span>
-      <span class="auto-summary">貼った Gofile の URL を少しずつ開きます</span>
+      <span class="auto-label">URL を送る・まとめて開く</span>
+      <span class="auto-summary">貼る・このページから集める</span>
       <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 10 8l-4.5 4.5" /></svg>
     </summary>
     <div class="open-body">
-      <textarea id="openText" class="textarea" rows="3" spellcheck="false" aria-label="開く URL（1 行に 1 つ）"
+      <textarea id="openText" class="textarea" rows="3" spellcheck="false" aria-label="Gofile の URL（1 行に 1 つ）"
         placeholder="https://gofile.io/d/… または ID を 1 行に 1 つ&#10;文の中の URL も拾います"></textarea>
       <div class="open-actions">
+        <button type="button" id="collect" class="btn ghost" title="今開いているページの中から、Gofile のリンクを拾って上の欄に入れます">このページから集める</button>
         <span class="open-count" id="openCount" aria-live="polite"></span>
+      </div>
+      <div class="open-actions">
         <label class="open-limit" title="開いている Gofile のタブがこの数に達している間は、閉じるまで次を開きません">
           同時に
           <select id="openLimit" class="select">
@@ -110,9 +113,16 @@
             <option value="20">20 タブ</option>
           </select>
         </label>
-        <button type="button" id="openGo" class="btn primary" disabled>開く</button>
+        <span class="open-buttons">
+          <button type="button" id="openGo" class="btn" disabled>開く</button>
+          <button type="button" id="sendGo" class="btn primary" title="タブを開かずに、設定の保存先・開始方法で JD2 へ送ります" disabled>JD2 へ送る</button>
+        </span>
       </div>
       <div class="result" id="openResult" aria-live="polite"></div>
+      <div class="send-ask" id="sendAsk" hidden>
+        <button type="button" id="sendFresh" class="btn">前に送っていないものだけ送る</button>
+        <button type="button" id="sendAll" class="btn">すべて送る</button>
+      </div>
     </div>
   </details>
 

@@ -6,7 +6,7 @@ import { enqueue, errorText } from './core';
 import { clearRecords } from './log';
 import { handleNotFound } from './close';
 import { checkJd, importDone } from './done';
-import { checkCnl, clearHistory, clearUnsent, dropUnsent, rememberPassword, resendUnsent, sendFromPage } from './send';
+import { checkCnl, clearHistory, clearUnsent, dropUnsent, rememberPassword, resendUnsent, sendFromPage, sendList } from './send';
 import { forgetRetry, handleTooMany, retryGaveUp } from './retry';
 import { setPassword } from './password';
 import { openList, startReopen } from './open';
@@ -35,6 +35,7 @@ const EXTENSION_ONLY = new Set([
   'status',
   'reopen',
   'openList',
+  'sendList',
   'retryGaveUp',
   'focusTab',
   'queuePause',
@@ -151,6 +152,12 @@ export function onMessage(msg: Message, sender: Sender, sendResponse: Respond): 
   }
   if (msg?.type === 'openList') {
     reply(openList(String(msg.text || '')), sendResponse);
+    return true;
+  }
+  // ポップアップの「JD2 へ送る」
+  if (msg?.type === 'sendList') {
+    const prior = msg.prior === 'skip' || msg.prior === 'send' ? msg.prior : 'ask';
+    reply(sendList(String(msg.text || ''), { bareIds: 'digit', prior }), sendResponse);
     return true;
   }
   // 待ち行列の一時停止・再開・中止（ポップアップ）

@@ -162,6 +162,95 @@ test('JD2 が断った時は取っておかずに理由を返す', async () => {
   assert.equal(local().sendHistory, undefined);
 });
 
+// ---- ポップアップと右クリックメニューから送る（sendList）----
+const sendList = (text: string, prior?: string, sender?: Record<string, unknown>) =>
+  sendMessage(chrome, { type: 'sendList', text, prior }, sender, { timeout: 120_000 });
+const sentUrls = () =>
+  jd.flashgot.map((b) =>
+    b
+      .get('urls')!
+      .split('\n')
+      .map((u) => u.replace('https://gofile.io/d/', '')),
+  );
+
+test('ポップアップから送る：設定の保存先（1 行目）と開始方法で送り、履歴に残して済みにする', async () => {
+  chrome.storage.sync.data.cnlDirs = ['/dl', '/other'];
+  chrome.storage.sync.data.cnlAutoStart = false;
+  const r = await sendList('https://gofile.io/d/Pop111\nhello');
+  assert.deepEqual(r, { sent: 1, queued: false, skipped: 0, unreadable: 1, autoStart: false });
+  assert.deepEqual(sentUrls(), [['Pop111']]);
+  assert.equal(jd.flashgot[0]!.get('dir'), '/dl/<jd:packagename>');
+  assert.equal(jd.flashgot[0]!.get('autostart'), null);
+  assert.equal(jd.flashgot[0]!.get('source'), 'https://gofile.io/');
+  assert.equal(local().sendHistory.length, 1);
+  await waitFor(() => !!local().done);
+  assert.deepEqual(Object.keys(local().done), ['Pop111']);
+});
+
+test('ポップアップから送る：前に送ったものがあれば送る前に聞き、選んだとおりに送る', async () => {
+  await sendList('gofile.io/d/Old111');
+  jd.flashgot.length = 0;
+  const text = 'gofile.io/d/Old111\ngofile.io/d/New111';
+  assert.deepEqual(await sendList(text), { ask: { total: 2, prior: 1 } });
+  assert.equal(jd.flashgot.length, 0);
+  assert.deepEqual(await sendList(text, 'skip'), { sent: 1, queued: false, skipped: 1, unreadable: 0, autoStart: true });
+  assert.deepEqual(await sendList(text, 'send'), { sent: 2, queued: false, skipped: 0, unreadable: 0, autoStart: true });
+  assert.deepEqual(sentUrls(), [['New111'], ['Old111', 'New111']]);
+  // 確かめない設定なら、聞かずに送る
+  chrome.storage.sync.data.cnlWarnDup = false;
+  assert.equal((await sendList(text)).sent, 2);
+});
+
+test('ポップアップから送る：JD2 に接続できなければ未送信に取っておく。Gofile のページからは受け付けない', async () => {
+  jd.cnlOnline = false;
+  assert.equal((await sendList('gofile.io/d/Off111')).queued, true);
+  assert.deepEqual(local().unsent[0].urls, ['https://gofile.io/d/Off111']);
+  assert.equal(await sendList('gofile.io/d/Bad111', 'send', fromPage), undefined);
+  assert.equal(local().unsent.length, 1);
+});
+
+// 右クリック。ページに入れた関数のうち、知らせ（toast）に渡した文を集める
+async function clickSend(info: Record<string, unknown>, selection = '') {
+  const toasts: string[] = [];
+  const modes: unknown[] = [];
+  chrome._state.executeScript = async (o) => {
+    const { func, args = [] } = o as { func: { name: string }; args?: unknown[] };
+    if (func.name === 'toastInPage') toasts.push(String(args[0]));
+    else modes.push(args[0]);
+    return [{ result: selection }];
+  };
+  await globalThis.handleMenuClick(
+    { menuItemId: 'sendGofileLinks', frameId: 0, editable: false, pageUrl: '', ...info } as never,
+    { id: 7 } as never,
+  );
+  await sleep(20);
+  return { toast: toasts.at(-1), modes };
+}
+
+test('右クリックから送る：リンクの上ならそのリンクを送り、結果をページに知らせる。前に送ったものは飛ばす', async () => {
+  const link = { linkUrl: 'https://gofile.io/d/Ctx111' };
+  assert.equal((await clickSend(link)).toast, '1 件を JD2 へ送りました');
+  assert.match((await clickSend(link)).toast!, /^前に送った 1 件は飛ばしました/);
+  assert.deepEqual(sentUrls(), [['Ctx111']]);
+});
+
+test('右クリックから送る：続けて 2 回押しても、二重に送らない', async () => {
+  const link = { linkUrl: 'https://gofile.io/d/Twice1' };
+  await Promise.all([clickSend(link), clickSend(link)]);
+  assert.deepEqual(sentUrls(), [['Twice1']]);
+});
+
+test('右クリックから送る：選んだ範囲だけを読み、ID だけの語は送らない（ページ全体のリンクは送らない）', async () => {
+  const r = await clickSend({ selectionText: 'Mirror1' }, 'https://gofile.io/d/Sel111\nMirror1');
+  assert.deepEqual(r.modes, ['selection']);
+  assert.equal(r.toast, '1 件を JD2 へ送りました');
+  assert.deepEqual(sentUrls(), [['Sel111']]);
+  // 入力欄の中の選択は、メニューが渡す文字から読む
+  await clickSend({ selectionText: 'gofile.io/d/Inp111' });
+  assert.deepEqual(sentUrls().at(-1), ['Inp111']);
+  assert.equal((await clickSend({ selectionText: 'なし' })).toast, 'Gofile のリンクは見つかりませんでした');
+});
+
 test('ページから届いた頼みは確かめる：Gofile 以外の URL・Gofile 以外のページからは送らない', async () => {
   assert.deepEqual(await send({ urls: ['https://evil.example/d/AbC123'] }), { error: '送れる Gofile の URL ではありません' });
   assert.deepEqual(await send({ urls: [] }), { error: '送れる Gofile の URL ではありません' });
