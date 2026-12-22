@@ -1,9 +1,10 @@
 /**
  * 全体の指示役。キューから次の件を選んで担当を付け、失敗の数え方と全体の一時停止を決める。
  * 1件ごとの段階の処理は engine-steps.ts、JD2 での完了の見届けは jd-monitor.ts、
- * 両方で分け合う実行中の状態は engine-runtime.ts にある。
+ * アカウントの切り替えは account-switch.ts、ストレージの容量は engine-storage.ts、
+ * これらで分け合う実行中の状態は engine-runtime.ts にある。
  */
-import { formatBytes, isFolder, unwrapFile } from '../shared/files';
+import { formatBytes } from '../shared/files';
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
 import { isJdAuthFailure, Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
@@ -13,10 +14,8 @@ import {
   ITEM_TRANSIENT_LIMIT_MS,
   loopWaitMs,
   mayFinish,
-  pickLeftovers,
   pickStarts,
   requeueBeforeSwitch,
-  resetAfterSwitch,
 } from '../shared/scheduler';
 import {
   accountChangedPatch,
@@ -29,7 +28,6 @@ import {
 import { loadSettings } from './settings-store';
 import {
   api,
-  collectPages,
   DISK_SPACE_FULL,
   LinkexAccountChangedError,
   LinkexAccountUnknownError,
@@ -38,28 +36,35 @@ import {
   LinkexTrafficLimitError,
   LinkexTransientError,
 } from './api';
-import { IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
+import {
+  advanceSwitch,
+  currentAccountLabel,
+  maybeResume,
+  onTrafficExhausted,
+  recheckAccounts,
+  watchAccounts,
+} from './account-switch';
+import {
+  IDLE_WAIT_MS,
+  MAX_ATTEMPTS,
+  noteJdDown,
+  resetRuntime,
+  runtime,
+  sleep,
+  stopWithNotice,
+  TRAFFIC_RECHECK_MS,
+} from './engine-runtime';
 import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
+import { cleanupLeftovers, largerThanStorage, storageBudget } from './engine-storage';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
 import { closeOwnLinkexTab, LinkexLoginError, linkexIdle, takeFrozenReloads } from './linkex-tab';
 import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
-import {
-  accountName,
-  forgetAccounts,
-  loadRecords,
-  noteExhausted,
-  noteTraffic,
-  readAccounts,
-  switchAccount,
-  updateRecord,
-} from './linkex-accounts';
-import { nextResume, pickNextAccount, RECHECK_MS } from '../shared/accounts';
+import { noteTraffic } from './linkex-accounts';
 import { notify } from './notify';
 import {
   inBackground,
   logEvent,
-  mutateQueue,
   nextEngineChange,
   nextQueueChange,
   readEngine,
@@ -73,7 +78,6 @@ import {
 
 /** JD2 の完了を取り込む間隔（JD2 の一覧は全件で返ってくるので、毎周は取らない） */
 const DOWNLOADS_REFRESH_MS = 3_000;
-const TRAFFIC_RECHECK_MS = 5 * 60_000;
 /** 転送量を調べ直すまでの間（その間は、調べた残りから始めた件のサイズを引いて見込む） */
 const TRAFFIC_CACHE_MS = 60_000;
 const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機中';
@@ -81,20 +85,12 @@ const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機中';
 const TRAFFIC_ITEM_NOTE = '転送量の上限待ち';
 /** 今のアカウントが分からずに待っている件に付けるメモ */
 const ACCOUNT_UNKNOWN_NOTE = 'Linkexのアカウントの確認待ち';
-/** アカウントを切り替える前に、Linkex 側で処理中の件が片付くのを待つ上限 */
-const SWITCH_PREP_LIMIT_MS = 10 * 60_000;
 /** 切り替えの前にコピーを消している件のメモ */
 const SWITCH_CLEANUP_NOTE = 'アカウント切り替えの前にコピーを削除中';
-/** 全部のアカウントが尽きているとき、再開を試せるかを見る間隔 */
-const RESUME_CHECK_MS = 60_000;
-/** アカウントの一覧を見る間隔（手で切り替えられていないか） */
-const ACCOUNTS_WATCH_MS = 60_000;
 /** 残ったコピーの片付けの間隔（容量が足りないと言われたら、次に手が空いたときすぐ片付ける） */
 const CLEANUP_INTERVAL_MS = 10 * 60_000;
 /** 容量が足りないと言われてから、新しい件を始めずに待つ時間 */
 const CAPACITY_WAIT_MS = 30_000;
-/** 保存中のコピーの合計の上限（Linkexの容量の空きがこれより少なければ、空きのほうに合わせる） */
-const STORAGE_CAP_BYTES = 5 * 1024 ** 3;
 /** 空き容量を調べ直す間隔 */
 const BUDGET_REFRESH_MS = 5 * 60_000;
 /** JD2 につながらなかった件を、もう一度渡してみるまでの間 */
@@ -233,7 +229,7 @@ async function runLoop(): Promise<void> {
     if (!runtime.switching) await watchAccounts();
     // アカウントを切り替える準備中なら、Linkex 側で処理中の件が片付きしだい切り替える（切り替えたら一覧を読み直す）
     if (runtime.switching) {
-      if (await advanceSwitch(prep.length)) continue;
+      if (await advanceSwitch(workers.size > 0 || prep.length > 0)) continue;
     } else if (Date.now() < runtime.trafficWaitUntil) {
       // 転送量の上限待ちのあいだ、戻っていそうなほかのアカウントがあれば切り替えて確かめる
       await maybeResume();
@@ -274,6 +270,7 @@ async function runLoop(): Promise<void> {
     // 周回の途中で止められていたら（ログイン切れ・一時停止など）、止まった理由を上書きしない
     const state = statusMessage(items, downloading, waiting.length, settings.maxDownloads);
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
+    const accountLabel = currentAccountLabel();
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;
     await writeEngine(state, (cur) => !cur.paused);
     // 担当が1つ終わったら、すぐ次の件を割り当てる。待っているだけなら間隔を延ばし、
@@ -395,53 +392,6 @@ async function releaseLinkexPages(): Promise<void> {
   if (await closeOwnLinkexTab()) closed.push('固定タブ');
   if (closed.length)
     await logEvent('info', `すべて終わったので、Linkexの${closed.join('と')}を閉じました（次に使うときに開き直します）`);
-}
-
-/**
- * 自分のストレージのルートとゴミ箱に残ったファイルを完全削除する（設定でオンにしたときだけ）。
- * キューの件のコピーとして決まっているものは消さない。消した数を返す
- */
-async function cleanupLeftovers(items: QueueItem[]): Promise<number> {
-  const claimed = new Set(items.filter((i) => i.destFileId).map((i) => String(i.destFileId)));
-  let count = 0;
-  let bytes = 0;
-  try {
-    const root = (await collectPages((page) => api.myFiles(undefined, page))).map(unwrapFile);
-    for (const f of pickLeftovers(root, claimed, isFolder)) {
-      if ((await readEngine()).paused) break;
-      try {
-        await api.moveToTrash(String(f.id));
-      } catch {
-        // ゴミ箱に移せなくても、完全削除を試す
-      }
-      await api.deleteForever(String(f.id));
-      count++;
-      bytes += Number(f.size) || 0;
-    }
-    const trash = (await collectPages((page) => api.trashList(page))).map(unwrapFile);
-    for (const f of pickLeftovers(trash, claimed, isFolder)) {
-      if ((await readEngine()).paused) break;
-      await api.deleteForever(String(f.id));
-      count++;
-      bytes += Number(f.size) || 0;
-    }
-  } catch (e) {
-    await logEvent('warn', `残ったファイルの片付けに失敗しました: ${errorText(e)}`);
-  }
-  if (count > 0)
-    await logEvent('info', `自分のストレージに残っていたファイルを ${count}件（${formatBytes(bytes)}）完全削除しました`);
-  return count;
-}
-
-/** 保存中のコピーに使ってよい容量。5GBとLinkexの空き容量の小さいほう */
-async function storageBudget(): Promise<number> {
-  try {
-    const usage = await api.usage();
-    if (usage.totalSpace > 0) return Math.min(STORAGE_CAP_BYTES, Math.max(0, usage.totalSpace - (usage.usedSpace ?? 0)));
-  } catch {
-    // 調べられなければ上限だけで進める（足りなければLinkexが容量不足と返す）
-  }
-  return STORAGE_CAP_BYTES;
 }
 
 /**
@@ -636,8 +586,7 @@ async function onTrafficLimit(item: QueueItem): Promise<void> {
  * 次の周回で一覧を読み直し、ほかの件の片付けと埋め込みの読み込み直しもすぐに行う
  */
 async function onAccountChanged(item: QueueItem): Promise<void> {
-  forgetAccounts();
-  accountsWatchedAt = 0;
+  recheckAccounts();
   if (await updateWith(item.id, (current) => accountChangedPatch(item, current))) {
     await logEvent('warn', `Linkexのアカウントが切り替わったため、新しいアカウントで取り直します: ${item.name}`);
   }
@@ -670,17 +619,6 @@ async function requeueForSwitch(item: QueueItem, e: unknown): Promise<void> {
   );
 }
 
-/** ファイルが容量の上限そのものより大きいか（確認できなければ false） */
-async function largerThanStorage(item: QueueItem): Promise<boolean> {
-  if (item.size === null) return false;
-  try {
-    const usage = await api.usage();
-    return usage.totalSpace > 0 && item.size > usage.totalSpace;
-  } catch {
-    return false;
-  }
-}
-
 /** JD2 に渡した後のコピー削除を、何回まで試すか（ダウンロードの再試行回数とは別に数える） */
 const MAX_DELETE_ATTEMPTS = 5;
 
@@ -703,150 +641,5 @@ function trafficWaitMessage(): string {
   return `${TRAFFIC_WAIT_MESSAGE}（${time}ごろに ${hint.name} で再開）`;
 }
 
-/**
- * 今のアカウントの転送量が尽きた。尽きたことを記録し、別のアカウントに切り替えられるなら切り替えの準備に入る。
- * 準備に入った（または入っている）なら true、切り替えられないなら false（今までどおり待つ）
- */
-async function onTrafficExhausted(): Promise<boolean> {
-  const now = Date.now();
-  const s = await readAccounts();
-  await noteExhausted(s, now);
-  if (runtime.switching?.reason === 'traffic') return true;
-  const settings = await loadSettings();
-  if (!settings.switchAccounts || !s) return false;
-  const to = pickNextAccount(s, await loadRecords(), settings.accountsDisabled, now);
-  if (!to) return false;
-  runtime.switching = { reason: 'traffic', since: now, to };
-  await logEvent(
-    'warn',
-    `${accountName(s, s.currentUid)} の転送量が尽きたため、Linkex側で処理中の件を片付けてから ${accountName(s, to)} に切り替えます`,
-  );
-  return true;
-}
-
-/**
- * 切り替えの準備を進める。Linkex 側で処理中の件が片付いたら（待ちの上限を過ぎても）切り替える。
- * 切り替えを試したら true
- */
-async function advanceSwitch(prepCount: number): Promise<boolean> {
-  const sw = runtime.switching;
-  if (!sw) return false;
-  const busy = workers.size > 0 || prepCount > 0;
-  if (busy && Date.now() - sw.since < SWITCH_PREP_LIMIT_MS) return false;
-  await finishSwitch(sw);
-  return true;
-}
-
-/** アカウントを切り替え、転送量や容量の見込みを捨てて続ける */
-async function finishSwitch(sw: NonNullable<typeof runtime.switching>): Promise<void> {
-  const now = Date.now();
-  await releaseOldCopies('切り替えの前に片付けが終わらなかった');
-
-  const before = await readAccounts();
-  const res = await switchAccount(sw.to);
-  runtime.switching = null;
-  if (!res.ok) {
-    await logEvent('warn', `Linkexのアカウントを ${accountName(before, sw.to)} に切り替えられませんでした: ${res.error}`);
-    // しばらくはこのアカウントを選ばない。転送量の上限待ちに戻り、次の確認でほかのアカウントを選ぶ
-    await updateRecord(sw.to, { checkAgainAt: now + RECHECK_MS });
-    runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
-    return;
-  }
-  const after = await readAccounts();
-  runtime.trafficWaitUntil = 0;
-  runtime.trafficLeft = null;
-  runtime.budget = null;
-  runtime.cleanedAt = 0;
-  runtime.resumeHint = null;
-  await logEvent(
-    'info',
-    `転送量が尽きたため、Linkexのアカウントを ${accountName(before, res.fromUid)} から ${accountName(after, sw.to)} に切り替えました`,
-  );
-  knownUid = sw.to;
-  accountLabel = after && after.accounts.length >= 2 ? accountName(after, sw.to) : null;
-}
-
 /** アカウントの切り替わりに気づいた件が、次に進む前に待つ時間（すぐ同じ失敗を繰り返さないため） */
 const ACCOUNT_CHANGED_WAIT_MS = 2_000;
-
-let accountsWatchedAt = 0;
-/** 状況の文に添える今のアカウント名（アカウントが1つなら null） */
-let accountLabel: string | null = null;
-/** 拡張機能が知っている今のアカウント（ほかで切り替えられたことに気づくため） */
-let knownUid: string | null = null;
-
-/**
- * 1分に1回、アカウントの一覧を見て、ユーザーが Web版で切り替えていたら、そのアカウントで続ける
- * （前のアカウントのコピーの印を外し、転送量や容量の見込みを捨てる）。
- * 今使っていないアカウントの期限の延長と転送量の確認は、account-maintenance.ts が1時間ごとに行う
- */
-async function watchAccounts(): Promise<void> {
-  const now = Date.now();
-  if (now - accountsWatchedAt < ACCOUNTS_WATCH_MS) return;
-  accountsWatchedAt = now;
-  const s = await readAccounts();
-  if (!s) return;
-
-  if (knownUid !== null && s.currentUid !== knownUid) {
-    await logEvent('info', `Linkexのアカウントが ${accountName(s, s.currentUid)} に切り替えられたので、そのアカウントで続けます`);
-    await releaseOldCopies('ほかで切り替えられたときに Linkex 側で処理中だった', s.currentUid);
-    runtime.trafficWaitUntil = 0;
-    runtime.cleanedAt = 0;
-    runtime.trafficLeft = null;
-    runtime.budget = null;
-    runtime.resumeHint = null;
-    refreshFrame();
-  }
-  knownUid = s.currentUid;
-  accountLabel = s.accounts.length >= 2 ? accountName(s, s.currentUid) : null;
-}
-
-let resumeCheckedAt = 0;
-/**
- * 全部のアカウントが尽きて待っているとき、いちばん早く戻りそうなアカウントを表示用に覚え、
- * その時刻を過ぎていれば切り替えの準備に入る（今のアカウントなら、今までどおり5分ごとの確認に任せる）
- */
-async function maybeResume(): Promise<void> {
-  const now = Date.now();
-  if (now - resumeCheckedAt < RESUME_CHECK_MS) return;
-  resumeCheckedAt = now;
-  const settings = await loadSettings();
-  if (!settings.switchAccounts) {
-    runtime.resumeHint = null;
-    return;
-  }
-  const s = await readAccounts();
-  if (!s) return;
-  const next = nextResume(s, await loadRecords(), settings.accountsDisabled, now);
-  runtime.resumeHint = next ? { name: accountName(s, next.uid), at: next.at } : null;
-  if (next && next.at <= now && next.uid !== s.currentUid) {
-    runtime.switching = { reason: 'traffic', since: now, to: next.uid };
-    await logEvent('info', `${accountName(s, next.uid)} の転送量が戻っている見込みなので、切り替えて確かめます`);
-  }
-}
-
-/**
- * アカウントが切り替わったとき、Linkex 側で処理中だった件から前のアカウントのコピーの印を外す
- * （新しいアカウントでは使えないため。JD2 に渡し済みの件は見届けを続け、それ以外は新しいアカウントで取り直す）
- * currentUid があれば、そのアカウントで保存した件は外さない（切り替わった後に始めた件のコピーが、持ち主のないまま残るため）
- */
-async function releaseOldCopies(why: string, currentUid?: string | null): Promise<void> {
-  // 読んでから書くまでに担当が段階を進めても取りこぼさないよう、書く直前の件で決めて1回で書く
-  const now = Date.now();
-  const released = await mutateQueue((items) => {
-    let n = 0;
-    for (const i of items) {
-      if (!IN_STORAGE_STATES.includes(i.state)) continue;
-      if (currentUid && i.copyUid === currentUid) continue;
-      Object.assign(i, resetAfterSwitch(i, now), { updatedAt: now });
-      n++;
-    }
-    return n;
-  });
-  if (released > 0) {
-    await logEvent(
-      'warn',
-      `${why} ${released}件は、前のアカウントにコピーが残っている場合があります（新しいアカウントで取り直します）`,
-    );
-  }
-}
