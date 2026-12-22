@@ -653,7 +653,8 @@ function showDiagnosis(rows: DiagRow[]): void {
   }
   const note = document.createElement('div');
   note.style.cssText = 'margin-top:6px;color:#94a3b8;font-size:12px';
-  note.textContent = '✖ を直すときは README の「Gofile への依存点」を見てください。△ は読み込み中や空のフォルダでも出ます。';
+  note.textContent =
+    '✖ を直すときは docs/dev/dependencies.md の「Gofile への依存点」を見てください。△ は読み込み中や空のフォルダでも出ます。';
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.textContent = '結果をコピー';

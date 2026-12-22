@@ -2,7 +2,7 @@
 // - 書いてあるファイルが出力にあるか（手動整理で注入する probe.js、設定の画面も）
 // - version の形
 // - gofile-jd2-manager-v で始まるタグの時は、タグと version がそろっているか
-// - 権限が増えていないか（増やす時は、README の「必要な権限」と一緒にここも直す）
+// - 権限が増えていないか（増やす時は、docs/permissions.md の「必要な権限」と一緒にここも直す）
 import fs from 'node:fs';
 import path from 'node:path';
 

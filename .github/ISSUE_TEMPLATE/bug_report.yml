@@ -1,0 +1,63 @@
+name: 不具合・困っていること
+description: うまく動かない、思ったのとちがう、使い方がわからない、など
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        知らせてくださってありがとうございます。不具合かどうかわからない「困っていること」でもかまいません。
+        わからない欄は空のままでよいので、そのまま出してください。
+
+        出す前に：共有や Gofile の URL・ファイル名・アカウント名など、人に見せたくないものは消すか「ファイルA」のように書きかえてください。パスワードやトークンは絶対に書かないでください。
+  - type: dropdown
+    id: app
+    attributes:
+      label: どちらの拡張機能か
+      options:
+        - Linkex JD2
+        - Gofile JD2 Manager
+        - わからない
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 拡張機能の版
+      description: 拡張機能の一覧（`edge://extensions` か `chrome://extensions`）に出る版
+      placeholder: 2.11.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 何をしたら、何が起きたか
+      description: 押したボタンや開いた画面の順に書いてください。どうなってほしかったかもあると助かります
+      placeholder: |
+        1. 専用ページで「キューに追加」を押した
+        2. 「〇〇できません」と出た
+        → キューに入ってほしかった
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 処理ログ・自己診断の結果（あれば）
+      description: Linkex JD2 は専用ページの「処理ログ」、Gofile JD2 Manager は右クリックの「JD2 へ送る」→「自己診断」の「結果をコピー」。URL やファイル名は消してから貼ってください
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: browser
+    attributes:
+      label: ブラウザと Windows などの版
+      description: ブラウザの版は `edge://settings/help` か `chrome://settings/help` に出ます
+      placeholder: Edge 143・Windows 11 24H2
+    validations:
+      required: false
+  - type: textarea
+    id: images
+    attributes:
+      label: 画面の画像
+      description: あれば、ここに貼り付けてください（URL・ファイル名・アカウント名が写っていたら隠してください）
+    validations:
+      required: false

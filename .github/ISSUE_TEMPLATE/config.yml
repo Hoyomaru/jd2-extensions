@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Linkex JD2 の「困ったとき」
+    url: https://github.com/Hoyomaru/jd2-extensions/blob/main/apps/linkex-jd2/docs/troubleshooting.md
+    about: JD2 につながらない・止まった・進まないとき。出す前に、ここに答えがないか見てください
+  - name: Gofile JD2 Manager の「困ったとき」
+    url: https://github.com/Hoyomaru/jd2-extensions/blob/main/apps/gofile-jd2-manager/docs/troubleshooting.md
+    about: JD2 へ送れない・ツールバーが出ない・更新で記録が消えたとき

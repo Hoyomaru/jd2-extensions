@@ -1,6 +1,6 @@
 // Gofile の依存点の点検（gofile-jd2 の tools/check-gofile.mjs から移したもの）。
 //   gofile.io の公開 JS・CSS を読み（GET だけ。書き込みはしない）、「JD2 へ送る」ツールバー（src/page/）が頼っている
-//   Gofile の部品がまだあるかを 1 つずつ確かめる。README の「Gofile への依存点」の表と対応する。
+//   Gofile の部品がまだあるかを 1 つずつ確かめる。docs/dev/dependencies.md の「Gofile への依存点」の表と対応する。
 //   Gofile の更新で壊れたことを、利用者が気づく前に知るためのもの。
 //
 //   node scripts/check-gofile.mjs      … ✔ / ✖ の一覧を出し、✖ があれば終了コード 1
@@ -242,7 +242,7 @@ async function main() {
   }
   if (ng.length) {
     console.error(
-      `\n✖ が ${ng.length} つあります。README の「Gofile への依存点」を見て、src/page/gofile-fm.ts の gofile オブジェクトなどを直してください。`,
+      `\n✖ が ${ng.length} つあります。docs/dev/dependencies.md の「Gofile への依存点」を見て、src/page/gofile-fm.ts の gofile オブジェクトなどを直してください。`,
     );
     process.exitCode = 1;
   }

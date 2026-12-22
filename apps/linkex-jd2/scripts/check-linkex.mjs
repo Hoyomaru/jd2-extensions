@@ -1,6 +1,6 @@
 // Linkex の依存点の点検。
 //   Linkex の公開ページと JS を読み（ログインなし・GET だけ。API は呼ばない）、拡張機能が頼っている部品がまだあるかを
-//   1 つずつ確かめる。README の「Linkex への依存点」の表と対応する。
+//   1 つずつ確かめる。docs/dev/dependencies.md の「Linkex への依存点」の表と対応する。
 //   Linkex の更新で壊れたことを、利用者が気づく前に知るためのもの。
 //
 //   node scripts/check-linkex.mjs      … ✔ / ✖ の一覧を出す。✖ があれば終了コード 1、読めずに点検できなければ 2
@@ -312,7 +312,9 @@ async function main() {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md.join('\n')}\n`);
   }
   if (ng.length) {
-    console.error(`\n✖ が ${ng.length} つあります。README の「Linkex への依存点」を見て、該当する箇所を確かめてください。`);
+    console.error(
+      `\n✖ が ${ng.length} つあります。docs/dev/dependencies.md の「Linkex への依存点」を見て、該当する箇所を確かめてください。`,
+    );
     process.exitCode = 1;
   }
 }
