@@ -55,6 +55,10 @@ export interface Settings {
   accountsDisabled: string[];
   /** 見張っている共有を読み直す間隔（時間） */
   watchIntervalHours: number;
+  /** 同じ共有のページを2つ以上開いたら、最初に開いたタブだけを残して閉じる */
+  closeDuplicateTabs: boolean;
+  /** 共有ページのパネルから「全部キューに追加」できたら、そのタブを閉じる */
+  closeTabAfterAdd: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -74,6 +78,8 @@ export const DEFAULT_SETTINGS: Settings = {
   switchAccounts: true,
   accountsDisabled: [],
   watchIntervalHours: 3,
+  closeDuplicateTabs: true,
+  closeTabAfterAdd: false,
 };
 
 export const SETTINGS_KEY = 'settings';

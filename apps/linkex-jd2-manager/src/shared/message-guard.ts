@@ -15,6 +15,8 @@ export const CONTENT_SCRIPT_TYPES: ReadonlySet<string> = new Set([
   'share.walk',
   // 見張りに足すだけ（外す・扱いを変えるのは専用ページから）
   'watch.add',
+  // 頼んできたタブ自身だけを閉じる（設定がオンのとき。ほかのタブは閉じられない）
+  'tabs.closeAdded',
 ]);
 
 export interface SenderLike {

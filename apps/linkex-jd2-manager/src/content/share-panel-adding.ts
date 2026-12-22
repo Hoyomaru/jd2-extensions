@@ -40,10 +40,14 @@ export function setupAdding(
   /** 「選んで追加」の種類の絞り込み（null ならすべて） */
   let kind: FileKind | null = null;
 
-  /** warning: 大きすぎて一部を読み切れなかったときの知らせ（読めた分は追加している） */
+  /**
+   * warning: 大きすぎて一部を読み切れなかったときの知らせ（読めた分は追加している）。
+   * whole: 共有全体を追加した。全部うまくいったら、設定がオンならこのタブを閉じてもらう
+   */
   const afterAdd = async (
     r: { added: number; addedBytes: number; alreadyQueued: number; sameContent: number },
     warning?: string | null,
+    { whole = false } = {},
   ) => {
     const { added, addedBytes, alreadyQueued: already, sameContent } = r;
     const notes: string[] = [];
@@ -62,6 +66,10 @@ export function setupAdding(
       ok = false;
     }
     // 追加はできても、開始できなかった・読み切れなかったら気づけるよう赤で出す
+    if (whole && ok && added > 0) {
+      const res = await send({ type: 'tabs.closeAdded', token });
+      if (res.ok && res.data) text += '。このタブを閉じます';
+    }
     setStatus(text, ok ? 'ok' : 'ng');
   };
 
@@ -248,7 +256,7 @@ export function setupAdding(
       );
       if (!res.ok) throw new Error(res.error);
       if (res.data.failed.length) throw new Error(`読み込めませんでした: ${res.data.failed[0].error}`);
-      await afterAdd(res.data, res.data.incomplete[0]?.text);
+      await afterAdd(res.data, res.data.incomplete[0]?.text, { whole: true });
     }),
   );
 

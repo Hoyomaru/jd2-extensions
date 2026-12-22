@@ -66,7 +66,14 @@ export type Request =
   /** 「知らせるだけ」で見つけた新着をキューに足す */
   | { type: 'watch.addPending'; token: string }
   /** 「知らせるだけ」で見つけた新着を見送る */
-  | { type: 'watch.dismiss'; token: string };
+  | { type: 'watch.dismiss'; token: string }
+  /** 同じ共有のページのタブを、1つだけ残して閉じる */
+  | { type: 'tabs.tidy' }
+  /** 閉じたタブを開き直す（最近閉じたタブの1件） */
+  | { type: 'tabs.reopen'; url: string; at: number }
+  | { type: 'tabs.clearClosed' }
+  /** 共有ページのパネルから：全部追加し終えたので、設定がオンならこのタブを閉じてもらう */
+  | { type: 'tabs.closeAdded'; token: string };
 
 /**
  * メッセージごとの応答の中身。Service Worker（background/index.ts の handle）はこれに合わせて返し、
@@ -118,6 +125,12 @@ export interface ResponseMap {
   'watch.check': WatchCheckResult[];
   'watch.addPending': AddFilesResult;
   'watch.dismiss': void;
+  /** 閉じた数 */
+  'tabs.tidy': number;
+  'tabs.reopen': void;
+  'tabs.clearClosed': void;
+  /** 少し後に閉じるなら true */
+  'tabs.closeAdded': boolean;
 }
 
 /** accounts.list の応答 */
