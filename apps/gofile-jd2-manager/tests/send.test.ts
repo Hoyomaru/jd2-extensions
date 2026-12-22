@@ -123,7 +123,22 @@ test('「送れたらタブを閉じる」：送れたあと、閉じるまで�
   assert.equal(chrome._state.tabs.length, 1);
 });
 
+test('保存先は、設定にあるものか空だけを受け付ける（ページから届いたほかのフォルダには送らない）', async () => {
+  chrome.storage.sync.data.cnlDirs = ['D:\\dl', '/dl'];
+  for (const dir of ['C:\\Windows', 'D:\\dl\\..\\x', 'D:\\dl\\<jd:packagename>']) {
+    assert.match((await send({ urls: [PAGE], dir })).error, /保存先.*設定にありません/, dir);
+  }
+  assert.equal(jd.flashgot.length, 0);
+  assert.equal(local().unsent, undefined);
+  for (const dir of ['/dl', '', undefined]) assert.deepEqual(await send({ urls: [PAGE], dir }), { ok: true });
+  assert.deepEqual(
+    jd.flashgot.map((b) => b.get('dir')),
+    ['/dl/<jd:packagename>', null, null],
+  );
+});
+
 test('JD2 に接続できない時は未送信に取っておき、自動の送り直しのアラームを掛ける', async () => {
+  chrome.storage.sync.data.cnlDirs = ['/dl'];
   jd.cnlOnline = false;
   assert.deepEqual(await send({ urls: [PAGE], password: 'pw', dir: '/dl' }), { queued: true });
   assert.equal(local().unsent.length, 1);
