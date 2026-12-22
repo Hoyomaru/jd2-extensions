@@ -6,12 +6,14 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [0.13.0] - 2026-12-23
+
 - 権限「通知」（`notifications`）が増えました。JD2 の結果を知らせるために使います
+- 更新したら、開いている Gofile のタブも読み込み直してください
 
 ### 追加
 
 - JD2 で落とし終えたとき・落とし終えたのを確かめられずに待ちから外したとき・未送信を自動で送り直したときに、通知で知らせるようにしました（設定の画面でオフにできます）
-
 - どのページからでも、Gofile のリンクを右クリックして「Gofile のリンクを JD2 へ送る」で送れるようにしました。文字を選んで右クリックすると、その中のリンクをまとめて送ります
 - ポップアップに貼った URL を、タブを開かずに JD2 へ送れるようにしました。「このページから集める」で、今見ているページの Gofile のリンクを欄に入れられます
 
@@ -42,6 +44,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - Gofile のページで入れたパスワードを、Gofile のページ側に平文で渡さないようにしました（渡すのは有無だけです）。パスワード付きのフォルダを JD2 へ送る使い方は、これまでと同じです
 - 履歴の消去など、ポップアップと設定の画面だけで使う操作は、ほかの場所から頼まれても受け付けないようにしました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.12.2...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.13.0...main
+[0.13.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.13.0
 [0.12.2]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.12.2
 [0.12.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.12.1
