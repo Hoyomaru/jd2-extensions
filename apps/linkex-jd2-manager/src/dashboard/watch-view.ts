@@ -9,6 +9,7 @@ import { normalizeSettings, SETTINGS_KEY } from '../shared/settings';
 import {
   clockText,
   DEFAULT_WATCH_MODE,
+  isFailing,
   nextCheckText,
   normalizeWatches,
   WATCH_MODES,
@@ -166,6 +167,7 @@ export function setupWatchView(onError: (e: unknown) => void, log: (label: strin
       w.knownIds.length,
       w.checkedAt,
       w.error,
+      w.failures,
       w.lastFound,
       w.pending.map((f) => f.id),
       nextCheckText(w, intervalHours * 3_600_000, now),
@@ -246,7 +248,7 @@ export function setupWatchView(onError: (e: unknown) => void, log: (label: strin
         el(
           'div',
           'watch-error',
-          `読み直せませんでした: ${describeError(w.error)}。${nextCheckText(w, intervalHours * 3_600_000, now)}`,
+          `読み直せませんでした${isFailing(w) ? `（${w.failures}回続けて。共有が消えたのなら「見張りをやめる」を押してください）` : ''}: ${describeError(w.error)}。${nextCheckText(w, intervalHours * 3_600_000, now)}`,
         ),
       );
     }
@@ -311,6 +313,13 @@ export function setupWatchView(onError: (e: unknown) => void, log: (label: strin
     badge.hidden = pending === 0;
     badge.textContent = String(pending);
     badge.setAttribute('aria-label', `新着 ${pending}件`);
+
+    // 続けて読めていない共有の数（赤い印）
+    const failing = all.filter(isFailing).length;
+    const failingBadge = $('tab-badge-watch-error');
+    failingBadge.hidden = failing === 0;
+    failingBadge.textContent = String(failing);
+    failingBadge.setAttribute('aria-label', `読めない共有 ${failing}件`);
 
     // 作り直す行の中で選んでいた欄・ボタンを、作り直した後も選んだままにする
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.focusKey;

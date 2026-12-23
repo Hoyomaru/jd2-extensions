@@ -16,6 +16,7 @@ import {
   newWatch,
   normalizeWatches,
   sharesToAdd,
+  WATCH_FAILING_COUNT,
   shouldAutoStart,
   type WalkedSnapshot,
   type WatchAddResult,
@@ -101,10 +102,21 @@ export function createWatchRunner(deps: WatchDeps) {
       const found = await mutateWatches((watches) => {
         const i = watches.findIndex((w) => w.token === token);
         if (i < 0) return null;
-        watches[i] = applyFailure(watches[i], error, at);
+        // 「いま読み直す」の失敗と、Linkex のページそのものが使えない失敗は、共有が読めない回数に数えない
+        watches[i] = applyFailure(watches[i], error, at, background && !isLinkexUnreachable(error));
         return watches[i];
       });
-      if (found) await deps.log('warn', `見張っている「${found.shareName}」を読み直せませんでした: ${describeError(error)}`);
+      if (found) {
+        await deps.log('warn', `見張っている「${found.shareName}」を読み直せませんでした: ${describeError(error)}`);
+        // 続けて読めなくなったときに1回だけ知らせる（回数が増えるのは見回りのときだけ）
+        if (background && !isLinkexUnreachable(error) && found.failures === WATCH_FAILING_COUNT) {
+          await deps.notify(
+            `watch:${token}`,
+            '見張っている共有を読めません',
+            `「${found.shareName}」を${WATCH_FAILING_COUNT}回続けて読めませんでした（${describeError(error)}）。共有が消えていないか確かめてください`,
+          );
+        }
+      }
       return { token, fresh: 0, added: 0, error };
     }
 

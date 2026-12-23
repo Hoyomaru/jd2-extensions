@@ -298,6 +298,36 @@ test('見回り: ほかの理由で読めなければ、次の共有は読む', 
   );
 });
 
+test('見回り: 3回続けて読めなければ1回だけ知らせる', async () => {
+  const { runner, calls, watches } = setup({
+    watches: [watching('add', ['1'], { failures: 1, error: 'gone', attemptAt: NOW - HOUR })],
+    walk: async () => ({ ok: false, error: 'gone' }),
+  });
+  // 「いま読み直す」の失敗は、画面で見えているので数えない
+  await runner.checkWatchesNow('T');
+  assert.equal(watches()[0].failures, 1);
+  const check = async () => {
+    watches()[0].attemptAt = NOW - 9 * HOUR;
+    await runner.checkDueWatches();
+  };
+  await check();
+  assert.equal(calls.notified.length, 0);
+  await check();
+  assert.equal(calls.notified.length, 1);
+  assert.match(calls.notified[0].message, /3回続けて読めませんでした/);
+  await check();
+  assert.deepEqual([watches()[0].failures, calls.notified.length], [4, 1]);
+});
+
+test('見回り: Linkex のページそのものが使えない失敗は、続けて起きても数えない', async () => {
+  const { runner, calls, watches } = setup({
+    watches: [watching('add', ['1'], { failures: 2, error: 'gone', attemptAt: NOW - HOUR })],
+    walk: async () => ({ ok: false, error: 'frame_unavailable' }),
+  });
+  await runner.checkDueWatches();
+  assert.deepEqual([watches()[0].failures, calls.notified.length], [2, 0]);
+});
+
 test('読んでいる間に外された共有は、結果を書かない', async () => {
   let removed!: Promise<boolean>;
   const ctx = setup({
