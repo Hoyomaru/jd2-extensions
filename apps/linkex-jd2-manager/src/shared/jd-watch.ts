@@ -5,7 +5,7 @@
 import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
 import { jdLinkState, type JdLinkLike } from './jd2-status.ts';
 import { formatBytes } from './files.ts';
-import type { EventEntry, QueueItem } from './queue';
+import { type EventEntry, HELD_NOTE, isHeld, type QueueItem } from './queue.ts';
 
 /** JD2で動いているのにこの時間進まなければ、止めて動かし直す。動かし直してもまた進まなければ、やり直す */
 export const STUCK_MS = 10 * 60_000;
@@ -72,8 +72,6 @@ export function missingVerdict(
 export function expectedSize(item: Pick<QueueItem, 'fileSize' | 'size'>): number | null {
   return item.fileSize ?? item.size ?? null;
 }
-
-const HELD_NOTE = 'JD2で無効・スキップにされています（JD2で有効に戻すと続きます）';
 
 /** 1件の判定結果。jd-monitor.ts がまとめて書き込む */
 export interface Decision {
@@ -192,7 +190,7 @@ export function decideDownload(input: DecideInput): Decision {
   // 進み具合だけなら、変わっていて、前に保存してから時間がたったときだけ書く
   const changed = progress.totalLength !== item.totalLength || progress.completedLength !== (item.completedLength ?? 0);
   // 無効・スキップから戻ったら、そのメモは消す
-  const unheld = item.note?.startsWith('JD2で無効・スキップ') ?? false;
+  const unheld = isHeld(item);
   if ((changed && (input.progressDue || progress.totalLength !== item.totalLength)) || unheld) {
     return { ...out, patch: { ...progress, ...(unheld ? { note: undefined } : {}) }, progressSaved: true };
   }

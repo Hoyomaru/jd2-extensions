@@ -6,7 +6,7 @@
  * これらで分け合う実行中の状態は engine-runtime.ts にある。
  */
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
-import { type EngineState, FINISHED_STATES, type QueueItem } from '../shared/queue';
+import { type EngineState, FINISHED_STATES, isHeld, type QueueItem } from '../shared/queue';
 import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, requeueBeforeSwitch } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import { api } from './api';
@@ -14,7 +14,7 @@ import { advanceSwitch, currentAccountLabel, maybeResume, onTrafficExhausted, wa
 import { handleFailure, TRAFFIC_ITEM_NOTE } from './engine-failures';
 import { IDLE_WAIT_MS, resetRuntime, runtime, sleep, TRAFFIC_RECHECK_MS } from './engine-runtime';
 import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
-import { noticeFinishedShares, statusMessage, TRAFFIC_WAIT_MESSAGE } from './engine-status';
+import { noticeFinishedShares, noticeHeld, statusMessage, TRAFFIC_WAIT_MESSAGE } from './engine-status';
 import { cleanupLeftovers, storageBudget } from './engine-storage';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
@@ -167,6 +167,7 @@ async function runLoop(): Promise<void> {
       continue;
     }
     if (settings.notifyEachShare) await noticeFinishedShares(items);
+    await noticeHeld(items);
 
     // 自分のストレージに残ったコピー（時間切れの後に遅れてできたもの・削除の途中で止まったものなど）を片付ける。
     // Linkex側で処理中の件があると、保存したばかりのコピーを消してしまうので、手が空いているときだけ
@@ -236,7 +237,7 @@ async function runLoop(): Promise<void> {
     }
 
     // 周回の途中で止められていたら（ログイン切れ・一時停止など）、止まった理由を上書きしない
-    const state = statusMessage(items, downloading, waiting.length, settings.maxDownloads, workers);
+    const state = statusMessage(items, downloading - items.filter(isHeld).length, waiting.length, settings.maxDownloads, workers);
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
     const accountLabel = currentAccountLabel();
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;

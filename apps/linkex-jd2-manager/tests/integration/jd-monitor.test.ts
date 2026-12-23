@@ -56,6 +56,35 @@ test('受け取り終える前に JD2 の一覧から消えたら、完了にせ
   });
 });
 
+test('JD2 でスキップされた件があっても残りを進め、残りがそれだけになったら知らせる', async () => {
+  await withWorld({ files: [file('a', SIZE), file('b', SIZE)], settings: { maxDownloads: 1 } }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    const titles = () => w.notifications.map((n) => n.title);
+    await w.send({ type: 'queue.start' });
+    await w.until('a を渡す', () => w.item('a').state === 'downloading');
+    const a = w.jd.downloads[0];
+    Object.assign(a, { skipped: true, running: false, speed: 0 });
+    await w.until('b を渡す', () => w.item('b').state === 'downloading');
+    assert.equal(w.item('a').state, 'downloading');
+    assert.equal(titles().filter((t) => t === 'JD2で止められている件があります').length, 1);
+
+    w.jd.finish(w.jd.downloads[1]);
+    await w.until('残りは a だけ', () => titles().includes('残りは、JD2で止められている件だけです'));
+    await w.until('待機中になる', () => w.engine().status === 'waiting');
+    assert.match(w.engine().message, /無効・スキップ 1件/);
+    const notices = titles().length;
+    await w.advance(MINUTE);
+    assert.equal(titles().length, notices);
+
+    // JD2 で有効に戻せば、続きを見届けて終わる
+    Object.assign(a, { skipped: false, running: true, speed: 1_000 });
+    await w.until('メモが消える', () => w.item('a').note === undefined);
+    w.jd.finish(a);
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    assert.equal(w.item('a').state, 'done');
+  });
+});
+
 test('10分進まなければ止めて動かし直し、さらに10分進まなければ取り直す', async () => {
   await downloading(async (w) => {
     Object.assign(w.jd.downloads[0], { bytesLoaded: 1_000, speed: 0, running: true });
