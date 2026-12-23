@@ -16,7 +16,7 @@ import {
   stateAfterDelete,
   type PickContext,
 } from '../src/shared/scheduler.ts';
-import type { QueueItem } from '../src/shared/queue.ts';
+import { HELD_NOTE, type QueueItem } from '../src/shared/queue.ts';
 
 const GB = 1024 ** 3;
 
@@ -200,6 +200,13 @@ test('JD2に渡し済みの数には、渡した後の削除中の件と渡し�
   ];
   assert.equal(handedToJd(items, 0), 2);
   assert.equal(handedToJd(items, 1), 3);
+});
+
+test('JD2 で無効・スキップにされた件は、JD2に渡しておく数に数えない', () => {
+  const held = () => item({ state: 'downloading', note: HELD_NOTE });
+  const items = [held(), held(), item({ state: 'downloading' }), item(), item()];
+  assert.equal(handedToJd(items, 0), 1);
+  assert.deepEqual(pickStarts(items, ctx({ maxDownloads: 2 })), [items[3].id]);
 });
 
 test('片付けの対象は、フォルダとキューの件のコピーを除いたファイル', () => {

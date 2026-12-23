@@ -1,4 +1,4 @@
-import type { ItemState, QueueItem } from './queue';
+import { isHeld, type ItemState, type QueueItem } from './queue.ts';
 
 /**
  * 自分のストレージにコピーを置いている段階（保存〜削除）。この段階の件は、コピーが残らないよう
@@ -43,7 +43,8 @@ export function pickStarts(items: QueueItem[], ctx: PickContext): string[] {
   if (!ctx.allowNew) return starts;
 
   let slots = ctx.parallel - ctx.running.size - starts.length;
-  let downloads = items.filter((i) => i.state === 'downloading').length + prep.length;
+  // JD2 で止められている件は、いつ動くか分からないので枠に数えない
+  let downloads = items.filter((i) => i.state === 'downloading' && !isHeld(i)).length + prep.length;
   let busy = prep.length;
   let unknownBusy = prep.some((i) => i.size === null);
   let used = prep.reduce((sum, i) => sum + (i.size ?? 0), 0);
@@ -99,10 +100,6 @@ export function setSharePriority(items: QueueItem[], token: string, on: boolean,
 }
 
 /**
- * JD2に渡し済み（または渡している最中）の数。これが「JD2に渡しておく数」に届いていたら、
- * 先読みで保存した件はJD2に渡さずに待つ
- */
-/**
  * 渡し中のまま止まった件が、JD2 の一覧に jdId のリンクとして入っていたときの書き換え。
  * コピーのある件（保存してから取る件）は、渡した後と同じく削除中にしてコピーを消してから見届ける
  */
@@ -118,8 +115,12 @@ export function adoptHanded(item: QueueItem, jdId: string): Partial<QueueItem> {
   };
 }
 
+/**
+ * JD2に渡し済み（または渡している最中）の数。これが「JD2に渡しておく数」に届いていたら、
+ * 先読みで保存した件はJD2に渡さずに待つ。JD2 で止められている件は数えない
+ */
 export function handedToJd(items: QueueItem[], sendingNow: number): number {
-  return items.filter((i) => i.state === 'downloading' || (i.state === 'deleting' && i.jdId)).length + sendingNow;
+  return items.filter((i) => (i.state === 'downloading' && !isHeld(i)) || (i.state === 'deleting' && i.jdId)).length + sendingNow;
 }
 
 export interface DriveFile {

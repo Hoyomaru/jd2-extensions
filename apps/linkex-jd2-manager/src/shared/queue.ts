@@ -132,6 +132,16 @@ export const HASHES_KEY = 'downloadedHashes';
 
 export const FINISHED_STATES: ItemState[] = ['done', 'skipped'];
 
+/** JD2 で無効・スキップにされて、待っている件のメモ */
+export const HELD_NOTE = 'JD2で無効・スキップにされています（JD2で有効に戻すと続きます）';
+
+/**
+ * JD2 に渡したが、JD2 で無効・スキップにされて止まっている件か（メモの頭で見分ける）。
+ * 自分からは進まないので、「JD2に渡しておく数」には数えない（数えると、残りの件がずっと始まらない）
+ */
+export const isHeld = (item: Pick<QueueItem, 'state' | 'note'>): boolean =>
+  item.state === 'downloading' && (item.note?.startsWith('JD2で無効・スキップ') ?? false);
+
 /** 画面で使う大まかな区分 */
 export type QueueGroup = 'active' | 'waiting' | 'done' | 'skipped' | 'error';
 

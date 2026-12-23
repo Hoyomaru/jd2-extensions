@@ -36,6 +36,8 @@ export interface Runtime {
   cleanedAt: number;
   /** ダウンロード中の件の進み具合の合計と、それが最後に増えた時刻（進まなければ知らせるため） */
   stall: { bytes: number; since: number; noticed: boolean } | null;
+  /** JD2 で無効・スキップにされた件を、どこまで知らせたか（some: ある / only: 残りがそれだけ） */
+  heldNotice: 'some' | 'only' | null;
   /** いまJD2に渡している最中の件の数（先読みした件を渡しすぎないように数える） */
   sendingNow: number;
   /** 前の周回で、まだ終わっていない件があった共有（共有1つ分が終わったら知らせるため） */
@@ -59,6 +61,7 @@ export const runtime: Runtime = {
   trafficLeft: null,
   cleanedAt: 0,
   stall: null,
+  heldNotice: null,
   sendingNow: 0,
   openShares: new Set(),
   switching: null,
@@ -105,6 +108,7 @@ export function resetRuntime(): void {
   runtime.trafficLeft = null;
   runtime.cleanedAt = 0;
   runtime.stall = null;
+  runtime.heldNotice = null;
   runtime.switching = null;
   runtime.resumeHint = null;
 }
