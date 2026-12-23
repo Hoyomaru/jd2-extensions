@@ -35,6 +35,9 @@ export const DEFAULT_WATCH_MODE: WatchMode = 'start';
 /** 読み直しに失敗したら、間隔を待たずにこの時間の後で読み直す */
 export const WATCH_RETRY_MS = 30 * 60_000;
 
+/** 見回りでこの回数続けて読めなければ、共有が消えたなどとみなして1回だけ知らせ、ふだんの間隔での読み直しに戻す */
+export const WATCH_FAILING_COUNT = 3;
+
 export interface WatchedShare {
   token: string;
   shareName: string;
@@ -53,6 +56,8 @@ export interface WatchedShare {
   attemptAt?: number;
   /** 最後に読めなかった理由（読めたら消す） */
   error?: string;
+  /** 見回りで続けて読めなかった回数（読めたら消す。Linkex のページそのものが使えないときの失敗は数えない） */
+  failures?: number;
   /** 「知らせるだけ」で見つけ、まだ追加も見送りもしていない新着 */
   pending: WalkedFile[];
   /** 最後に新着を見つけたとき */
@@ -110,23 +115,30 @@ export function applySuccess(
     pending,
   };
   delete next.error;
+  delete next.failures;
   if (fresh.length > 0) {
     next.lastFound = { at: now, count: fresh.length, bytes: fresh.reduce((sum, f) => sum + (f.size ?? 0), 0) };
   }
   return { watch: next, fresh };
 }
 
-/** 読めなかったときの書き換え（基準と最後に読めた時刻は変えない） */
-export function applyFailure(watch: WatchedShare, error: string, now: number): WatchedShare {
-  return { ...watch, attemptAt: now, error };
+/** 読めなかったときの書き換え（基準と最後に読めた時刻は変えない）。count なら、続けて読めなかった回数に数える */
+export function applyFailure(watch: WatchedShare, error: string, now: number, count = false): WatchedShare {
+  return { ...watch, attemptAt: now, error, ...(count ? { failures: (watch.failures ?? 0) + 1 } : {}) };
 }
+
+/** 続けて読めていない共有か（知らせと、画面の印に使う） */
+export const isFailing = (watch: WatchedShare): boolean => (watch.failures ?? 0) >= WATCH_FAILING_COUNT;
 
 /**
  * 次に読む時刻。ふだんは最後に読めた時刻＋間隔。
- * 失敗した後は、読もうとした時刻から WATCH_RETRY_MS 後（間隔が過ぎていても毎分は読み直さない）
+ * 失敗した後は、読もうとした時刻から WATCH_RETRY_MS 後（間隔が過ぎていても毎分は読み直さない）。
+ * 続けて読めていない共有は、消えていることが多いので、ふだんの間隔に戻す
  */
 export function nextCheckAt(watch: WatchedShare, intervalMs: number): number {
-  if (watch.error !== undefined && watch.attemptAt !== undefined) return watch.attemptAt + WATCH_RETRY_MS;
+  if (watch.error !== undefined && watch.attemptAt !== undefined) {
+    return watch.attemptAt + (isFailing(watch) ? Math.max(intervalMs, WATCH_RETRY_MS) : WATCH_RETRY_MS);
+  }
   return (watch.checkedAt ?? watch.addedAt) + intervalMs;
 }
 
@@ -214,6 +226,8 @@ export function normalizeWatches(stored: unknown): WatchedShare[] {
     if (checkedAt !== undefined) watch.checkedAt = checkedAt;
     if (attemptAt !== undefined) watch.attemptAt = attemptAt;
     if (typeof w.error === 'string') watch.error = w.error;
+    const failures = num(w.failures);
+    if (failures !== undefined) watch.failures = failures;
     const lf = w.lastFound;
     if (lf && num(lf.at) !== undefined && num(lf.count) !== undefined && num(lf.bytes) !== undefined) {
       watch.lastFound = { at: lf.at, count: lf.count, bytes: lf.bytes };

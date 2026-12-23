@@ -6,6 +6,7 @@ import {
   nextCheckText,
   applySuccess,
   dueWatches,
+  isFailing,
   newWatch,
   nextCheckAt,
   normalizeWatches,
@@ -118,6 +119,20 @@ test('失敗した共有は、間隔を待たずに30分後に確かめ直す', 
   assert.equal(dueWatches([w], 3 * HOUR, 3 * HOUR + WATCH_RETRY_MS - 1).length, 0);
   assert.equal(dueWatches([w], 3 * HOUR, 3 * HOUR + WATCH_RETRY_MS).length, 1);
   assert.equal(nextCheckAt(w, 3 * HOUR), 3 * HOUR + WATCH_RETRY_MS);
+});
+
+test('続けて読めない共有は、ふだんの間隔に戻す。読めたら回数を消す', () => {
+  let w = newWatch('T', { shareName: '共有', files: [] }, 'add', 0);
+  for (let n = 1; n <= 3; n++) {
+    assert.equal(isFailing(w), false);
+    w = applyFailure(w, 'x', 1_000, true);
+  }
+  assert.equal(isFailing(w), true);
+  assert.equal(nextCheckAt(w, 3 * 3_600_000), 1_000 + 3 * 3_600_000);
+  // 保存した形から読み直しても、回数は残る
+  assert.equal(isFailing(normalizeWatches([w])[0]), true);
+  const { watch } = applySuccess(w, { shareName: '共有', files: [] }, 2_000);
+  assert.equal(watch.failures, undefined);
 });
 
 test('次に確かめる時刻は、最後に確かめた時刻＋間隔', () => {
