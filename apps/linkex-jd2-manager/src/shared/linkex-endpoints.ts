@@ -80,7 +80,6 @@ export const linkexEndpoints = {
   moveToTrash: (fileId: string, expectUid?: string) =>
     only(expectUid, post<any>('/api/drive/v1/file/delete', { collection: { select_all: false, file_ids: [fileId] } })),
   trashList: (page = 1) => get<any>('/api/drive/v1/file/trash/list', { page, page_size: 100 }),
-  restore: (fileId: string) => post<any>('/api/drive/v1/file/trash/restore', { file_ids: [fileId] }),
   /** ゴミ箱から完全削除（取り消せない） */
   deleteForever: (fileId: string, expectUid?: string) =>
     only(expectUid, post<any>('/api/drive/v1/file/trash/delete', { file_ids: [fileId] })),

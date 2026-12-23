@@ -43,7 +43,7 @@ function modeSelect(value: WatchMode, label: string): HTMLSelectElement {
 
 const shareUrl = (token: string) => `https://www.linkex.io/f/${encodeURIComponent(token)}`;
 
-export function setupWatchView(onError: (e: unknown) => void, log: (label: string, value?: unknown) => void) {
+export function setupWatchView(onError: (e: unknown) => void) {
   let watches: WatchedShare[] | null = null;
   let intervalHours = normalizeSettings(undefined).watchIntervalHours;
   /** 今読み直している共有（ボタンを「読み直し中」にする） */
@@ -94,7 +94,6 @@ export function setupWatchView(onError: (e: unknown) => void, log: (label: strin
       if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件（${r.failed[0].error}）`);
       const problem = r.invalid.length > 0 || r.failed.length > 0;
       showAddResult(parts.join('・'), problem ? 'ng' : 'ok');
-      log('見張りに足す', r);
       // 足せなかったものだけ欄に残して、もう一度押せるようにする
       input.value = problem ? [...r.invalid, ...r.failed.map((f) => f.token)].join('\n') : '';
     } catch (e) {

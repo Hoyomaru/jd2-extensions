@@ -15,9 +15,7 @@ export type Request =
   | { type: 'linkex.call'; method: 'get' | 'post'; path: string; params?: unknown; data?: unknown; noNewTab?: boolean }
   | { type: 'linkex.openTab' }
   | { type: 'jd.info' }
-  | { type: 'jd.add'; url: string; dir?: string; out?: string }
   | { type: 'jd.active' }
-  | { type: 'cdn.probe'; url: string }
   | { type: 'queue.add'; text: string }
   /** path: 共有のいちばん上からのフォルダ名の並び。あればそのフォルダから下だけを読む */
   | { type: 'share.walk'; token: string; path?: string[] }
@@ -80,15 +78,12 @@ export type Request =
  * 画面は send の戻り値としてこの型で受け取る（呼ぶ側で書き写さない）
  */
 export interface ResponseMap {
-  /** Linkex の応答そのまま（形は呼ぶ側の linkexApi が決める） */
+  /** Linkex の応答そのまま（形は呼ぶ側の linkexPeek が決める） */
   'linkex.call': unknown;
   /** Linkex の固定タブのID */
   'linkex.openTab': number;
   'jd.info': JdInfo;
-  /** JD2 の一覧でのリンクのID */
-  'jd.add': string;
   'jd.active': JdLive;
-  'cdn.probe': { status: number; contentRange: string | null };
   'queue.add': EnqueueResult;
   /** collapseRoot: 共有名の段を飛ばして保存するか（queue.addFiles にそのまま渡す） */
   'share.walk': { shareName: string; files: WalkedFile[]; collapseRoot: boolean; truncated?: WalkTruncated };

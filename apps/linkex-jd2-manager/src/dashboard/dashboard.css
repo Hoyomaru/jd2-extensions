@@ -154,18 +154,6 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 48px; }
 .fields label.check { flex-direction: row; color: var(--text); }
 .save-bar { display: flex; gap: 12px; align-items: center; }
 
-/* ---------- 確認用 ---------- */
-.log {
-  max-height: 360px;
-  overflow: auto;
-  margin: 12px 0 0;
-  white-space: pre-wrap;
-  background: var(--bg);
-  border-radius: 6px;
-  padding: 8px;
-}
-.note { margin: 0; }
-
 /* ダウンロード済みの記録を探した結果 */
 .hash-hits { list-style: none; margin: 8px 0 0; padding: 0; max-height: 320px; overflow-y: auto; }
 .hash-hits li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--border); }

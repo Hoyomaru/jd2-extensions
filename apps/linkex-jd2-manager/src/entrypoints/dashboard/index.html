@@ -43,7 +43,6 @@
           <a href="#tabs" data-tab="tabs">タブ整理</a>
           <a href="#log" data-tab="log">処理ログ</a>
           <a href="#settings" data-tab="settings">設定</a>
-          <a href="#tools" data-tab="tools">確認用</a>
         </nav>
       </div>
     </header>
@@ -263,61 +262,6 @@
           <p id="hashes-search-note" class="hint" hidden></p>
           <ul id="hashes-hits" class="hash-hits"></ul>
           <p class="hint">拡張機能の保存領域の使用量：<span id="storage-usage">—</span></p>
-        </section>
-      </div>
-
-      <!-- ========== 確認用 ========== -->
-      <div data-page="tools" class="page" hidden>
-        <p class="note">Linkex・JD2の動きを1つずつ試すための画面です。ふだんは使いません。</p>
-        <p class="note" id="tools-account" hidden></p>
-
-        <section class="panel">
-          <h2>1. 共有リンクの中身</h2>
-          <div class="row">
-            <input type="text" id="share-input" placeholder="https://www.linkex.io/f/xxxx または https://l2e.click/d/xxxx" style="flex: 1" />
-            <button id="share-load" class="primary">表示</button>
-          </div>
-          <div id="share-path" class="muted" style="margin-top: 8px"></div>
-          <table id="share-table" hidden>
-            <thead><tr><th>名前</th><th>サイズ</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </section>
-
-        <section class="panel">
-          <h2>2. 自分のファイル</h2>
-          <div class="row"><button id="mine-load">一覧を更新</button></div>
-          <table id="mine-table" hidden>
-            <thead><tr><th>名前</th><th>サイズ</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </section>
-
-        <section class="panel">
-          <h2>3. ゴミ箱</h2>
-          <p class="note">「完全削除」は取り消せません。2回押すと削除します。</p>
-          <div class="row"><button id="trash-load">一覧を更新</button></div>
-          <table id="trash-table" hidden>
-            <thead><tr><th>名前</th><th>サイズ</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </section>
-
-        <section class="panel">
-          <h2>ダウンロードURLの確認</h2>
-          <p class="muted">「URL取得」で発行したURLを記録します。時間が経ってから、または完全削除の後に「まだ使えるか確認」を押してください。</p>
-          <table id="urls-table" hidden>
-            <thead><tr><th>ファイル</th><th>発行</th><th>結果</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </section>
-
-        <section class="panel">
-          <div class="spread">
-            <h2 style="margin: 0">ログ</h2>
-            <button id="log-clear">ログを消す</button>
-          </div>
-          <pre id="log" class="mono log"></pre>
         </section>
       </div>
     </main>
