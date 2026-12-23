@@ -51,7 +51,7 @@ export function warningText(w: AccountWarning): string {
   }
 }
 
-export function setupAccountsView(log: (label: string, value?: unknown) => void) {
+export function setupAccountsView() {
   const table = $<HTMLTableElement>('accounts-table');
   const empty = $('accounts-empty');
   const toggle = $<HTMLInputElement>('switch-accounts');
@@ -134,7 +134,6 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
   toggle.addEventListener('change', async () => {
     const res = await send({ type: 'settings.set', patch: { switchAccounts: toggle.checked } });
     if (!res.ok) {
-      log(`設定の保存に失敗: ${res.error}`);
       toggle.checked = !toggle.checked;
       showImport(`保存できませんでした: ${res.error}`);
     }
@@ -151,7 +150,6 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
           button.addEventListener('click', async () => {
             const res = await send({ type: 'accounts.forget', uid: w.uid });
             if (!res.ok) {
-              log(`消せませんでした: ${res.error}`);
               showImport(`知らせを消せませんでした: ${res.error}`);
             }
             await refresh();
@@ -195,7 +193,6 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
         box.addEventListener('change', async () => {
           const res = await send({ type: 'accounts.setEnabled', uid: a.uid, on: box.checked });
           if (!res.ok) {
-            log(`設定の保存に失敗: ${res.error}`);
             box.checked = !box.checked;
             showImport(`${a.name} の設定を保存できませんでした: ${res.error}`);
           }

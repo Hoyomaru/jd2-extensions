@@ -51,13 +51,3 @@ export function fromExtensionContext(sender: SenderLike, self: SelfLike): boolea
   if (sender.id !== self.id || sender.tab) return false;
   return sender.url === undefined || sender.url.startsWith(self.pageOrigin);
 }
-
-/** ダウンロード URL がまだ使えるかを確かめてよい URL（Linkex の CDN だけ。JD2 のローカル API などには送らない） */
-export function isCdnUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && (u.hostname === 'fastspeedcdn.com' || u.hostname.endsWith('.fastspeedcdn.com'));
-  } catch {
-    return false;
-  }
-}

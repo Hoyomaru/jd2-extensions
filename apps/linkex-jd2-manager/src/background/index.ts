@@ -7,7 +7,7 @@ import { kick, pause, resumeAfterJdDown, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
-import { addDownload, getInfo, queryLinks, totalSpeed } from './jd2';
+import { getInfo, queryLinks, totalSpeed } from './jd2';
 import {
   clearEvents,
   clearHashes,
@@ -31,7 +31,7 @@ import { checkJdUrl } from '../shared/jd-url';
 import { addPending, addWatches, checkDueWatches, checkWatchesNow, dismissPending, removeWatch, setWatchMode } from './watch';
 import { clearClosedTabs, closeAddedTab, reopenClosedTab, tidyShareTabs, watchShareTabs } from './share-tabs';
 import { errorText } from '../shared/error-text';
-import { isCdnUrl, messageAllowed } from '../shared/message-guard';
+import { messageAllowed } from '../shared/message-guard';
 
 /**
  * Service Worker の入り口（entrypoints/background.ts から呼ぶ）。イベントの登録は、起きてすぐ・待たずにここで全部行う。
@@ -167,7 +167,6 @@ const handlers: Handlers = {
     return tabId;
   },
   'jd.info': () => getInfo(),
-  'jd.add': (req) => addDownload(req.url, { dir: req.dir, out: req.out }),
   'jd.active': async () => {
     const ids = (await readQueue()).filter((i) => i.state === 'downloading' && i.jdId).map((i) => i.jdId!);
     // 画面の状態確認は、JD2 が落ちていることを早く見せたいので呼び直しを少なくする
@@ -184,7 +183,6 @@ const handlers: Handlers = {
         })),
     };
   },
-  'cdn.probe': (req) => probeCdn(req.url),
 
   'queue.add': (req, pageTabId) => enqueueShares(req.text, pageTabId),
   'share.walk': async (req, pageTabId) => {
@@ -308,13 +306,4 @@ function removeItems(items: QueueItem[], ids: Set<string>): number {
   const keep = items.filter((i) => !gone.has(i.id));
   items.splice(0, items.length, ...keep);
   return gone.size;
-}
-
-/** ダウンロードURLがまだ使えるかを、先頭1バイトだけ取得して確かめる */
-async function probeCdn(url: string): Promise<{ status: number; contentRange: string | null }> {
-  // Linkex の CDN だけに送る（JD2 のローカル API など、ほかの宛先には送らない）
-  if (!isCdnUrl(url)) throw new Error('LinkexのダウンロードURL（fastspeedcdn.com）ではないため、確かめません');
-  const res = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
-  await res.body?.cancel().catch(() => undefined);
-  return { status: res.status, contentRange: res.headers.get('content-range') };
 }

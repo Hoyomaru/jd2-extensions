@@ -34,7 +34,7 @@ const ORDER: Record<QueueGroup, number> = { active: 0, error: 1, waiting: 2, don
 /** 1つの共有の中で、最初に表示する件数（多すぎると重くなるため） */
 const PAGE_SIZE = 100;
 
-export function setupQueueView(log: (label: string, value?: unknown) => void) {
+export function setupQueueView() {
   let items: QueueItem[] = [];
   let engine: EngineState | undefined;
   let events: EventEntry[] = [];
@@ -67,7 +67,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
   $('notice-close').addEventListener('click', () => (notice.hidden = true));
 
   /**
-   * ボタンを押している間は無効にして、例外は画面とログに出す。
+   * ボタンを押している間は無効にして、例外は画面に出す。
    * confirm を渡すと2回押して確定にする（取り消せない操作・まとめて消す操作）
    */
   const run = (button: HTMLButtonElement, fn: () => Promise<void>, opts: { confirm?: string } = {}) =>
@@ -77,7 +77,6 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       try {
         await fn();
       } catch (e) {
-        log(`エラー: ${errorText(e)}`);
         showNotice(`うまくいきませんでした: ${errorText(e)}`);
       } finally {
         button.disabled = false;
@@ -125,7 +124,6 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       }
       const problem = r.invalid.length > 0 || r.failed.length > 0 || r.incomplete.length > 0;
       showAddResult(parts.join('・'), problem ? 'ng' : 'ok');
-      log(`キューに追加（${(r.elapsedMs / 1000).toFixed(1)}秒）`, r);
       if (!problem) {
         input.value = '';
       } else {
