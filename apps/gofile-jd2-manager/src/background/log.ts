@@ -18,6 +18,9 @@ export const getDone = async (): Promise<DoneRecord> =>
 // JD2 で落とし終えるのを待っているコンテンツ（書くのは done.ts）
 export const getPending = async (): Promise<PendingRecord> =>
   ((await browser.storage.local.get('jdPending')) as { jdPending?: PendingRecord }).jdPending ?? {};
+// JD2 につながらず、見届けずに済みにしたコンテンツの数（書くのは done.ts。つながったら消える）
+export const getUnwatched = async (): Promise<number> =>
+  ((await browser.storage.local.get('unwatched')) as { unwatched?: number }).unwatched ?? 0;
 
 export const addLog = (entry: LogEntry) =>
   withLog(async () => {
@@ -42,4 +45,6 @@ export const removeFromLog = (entry: Pick<LogEntry, 'at' | 'url'>) =>
 // 履歴か済みの記録を全部消す（ポップアップ・設定の画面のボタン）。済みを消す時は、JD2 待ちも消す
 // （ポップアップが storage を直接書くと、書き込み中の処理が消す前の内容を書き戻してしまうので、ここを通す）
 export const clearRecords = (kind: 'log' | 'done') =>
-  withLog(() => (kind === 'log' ? browser.storage.local.set({ log: [] }) : browser.storage.local.remove(['done', 'jdPending'])));
+  withLog(() =>
+    kind === 'log' ? browser.storage.local.set({ log: [] }) : browser.storage.local.remove(['done', 'jdPending', 'unwatched']),
+  );

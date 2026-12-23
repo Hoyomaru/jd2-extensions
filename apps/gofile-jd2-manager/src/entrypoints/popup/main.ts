@@ -16,6 +16,7 @@ import {
 import { confirmTwice } from '@/utils/confirm-twice';
 import { parseSendList, type SendListReply, sendListText } from '@/utils/cnl';
 import { collectLinks } from '@/utils/collect-links';
+import { PENDING_LABELS, type PendingRecord } from '@/utils/jd2';
 
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
@@ -72,7 +73,51 @@ async function refreshStatus(): Promise<void> {
     passwordTabs.length > 1 ? `パスワード待ちの ${passwordTabs.length} タブへ順に移る` : 'パスワード待ちのタブへ移る';
   showProgress(st.scan);
   showQueue(st.queue);
-  $('jdPending').textContent = st.jdPending ? `JD2 で落とし終えるのを待っている ${st.jdPending} 件` : '';
+}
+
+// ---- JD2 待ち ----
+// 待っているコンテンツの一覧（失敗を上、あとは送った順）と、見届けずに済みにした数。書くのは background の done.ts
+async function renderPending(): Promise<void> {
+  const [{ jdPending = {}, unwatched = 0 }, { jdApiUrl }] = await Promise.all([
+    browser.storage.local.get(['jdPending', 'unwatched']) as Promise<{ jdPending?: PendingRecord; unwatched?: number }>,
+    browser.storage.sync.get({ jdApiUrl: DEFAULTS.jdApiUrl }) as Promise<{ jdApiUrl: string }>,
+  ]);
+  // 接続先が空なら、見届けない設定にしてあるので出さない
+  $('unwatched').hidden = !unwatched || !jdApiUrl;
+  $('unwatchedText').textContent = `JD2 につながらず、${unwatched} 件を見届けずに「済み」にしました`;
+
+  const entries = Object.entries(jdPending);
+  const failed = entries.filter(([, e]) => e.state === 'failed').length;
+  $('jdBox').hidden = !entries.length;
+  $('jdPending').textContent = entries.length
+    ? `JD2 で落とし終えるのを待っている ${entries.length} 件${failed ? `（失敗あり ${failed} 件）` : ''}`
+    : '';
+  entries.sort(([, a], [, b]) => Number(b.state === 'failed') - Number(a.state === 'failed') || a.sentAt - b.sentAt);
+  $('jdList').replaceChildren(
+    ...entries.map(([id, e]) => {
+      const li = document.createElement('li');
+      li.className = 'item';
+      const tag = document.createElement('span');
+      tag.className = `tag ${e.state === 'failed' ? 'danger' : e.state === 'held' ? 'warn' : ''}`.trim();
+      tag.textContent = PENDING_LABELS[e.state ?? 'looking'];
+      const info = document.createElement('div');
+      info.className = 'info';
+      const name = document.createElement('div');
+      name.className = 'name';
+      const link = document.createElement('a');
+      link.href = `https://gofile.io/d/${encodeURIComponent(id)}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = e.name ?? id;
+      name.append(link);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${e.name ? `${id} · ` : ''}${relTime(e.sentAt)}に送信`;
+      info.append(name, meta);
+      li.append(tag, info);
+      return li;
+    }),
+  );
 }
 
 // ---- 待ち行列 ----
@@ -268,6 +313,7 @@ async function init(): Promise<void> {
   renderLog();
   showResult(data.lastScan);
   refreshStatus();
+  renderPending();
 
   // 自動クローズや整理で履歴が変わった時、再試行の状況が変わった時に表示を更新
   browser.storage.onChanged.addListener(async (changes, area) => {
@@ -293,7 +339,8 @@ async function init(): Promise<void> {
       refreshStatus();
     }
     if (changes.lastScan) showResult(changes.lastScan.newValue as ScanResult | undefined);
-    if (changes.openQueue || changes.jdPending) refreshStatus();
+    if (changes.openQueue) refreshStatus();
+    if (changes.jdPending || changes.unwatched) renderPending();
   });
 
   browser.runtime.onMessage.addListener((msg: { type?: string; scan?: Progress | null }) => {
@@ -310,11 +357,11 @@ async function init(): Promise<void> {
   }, 30_000);
 }
 
-// ---- たたんだ欄（自動処理・URL を送る・まとめて開く）----
-// ポップアップの高さ（最大 600px）に収めるため、開くのは一度に 1 つだけにする（片方を開くともう片方を閉じる）。
+// ---- たたんだ欄（自動処理・URL を送る・まとめて開く・JD2 待ち）----
+// ポップアップの高さ（最大 600px）に収めるため、開くのは一度に 1 つだけにする（1 つを開くとほかを閉じる）。
 // 開いている間は履歴を隠す（style.css）。開き具合は覚えておき、ポップアップを開き直しても同じ形で出す。
 // 覚えておけなくても（プライベートウィンドウなど）動きは変わらないので、失敗は無視する
-const PANELS = ['auto', 'openBox'];
+const PANELS = ['auto', 'openBox', 'jdBox'];
 for (const id of PANELS) {
   const box = $<HTMLDetailsElement>(id);
   const key = `open:${id}`;
@@ -495,5 +542,6 @@ const openOptions = () => {
 };
 button('openOptions').addEventListener('click', openOptions);
 button('moreSettings').addEventListener('click', openOptions);
+button('unwatchedOptions').addEventListener('click', openOptions);
 
 init();

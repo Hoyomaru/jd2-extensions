@@ -557,6 +557,48 @@ test('ポップアップ: どの欄を開いても高さが 600px に収まる',
   expect(await height()).toBeLessThanOrEqual(600);
   await popup.click('#openBox > summary');
   expect(await height()).toBeLessThanOrEqual(600);
+  // JD2 待ちの一覧と、見届けずに済みにした知らせも出ている時
+  await storageSet(sw, 'local', {
+    unwatched: 12,
+    jdPending: Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`Wait${i}`, { sentAt: Date.now() - i * 60_000, links: {}, state: 'active' }]),
+    ),
+  });
+  await expect(popup.locator('#unwatched')).toBeVisible();
+  expect(await height()).toBeLessThanOrEqual(600);
+  await popup.click('#jdPending');
+  await expect(popup.locator('#jdList li.item')).toHaveCount(20);
+  expect(await height()).toBeLessThanOrEqual(600);
+});
+
+test('ポップアップ: JD2 待ちの一覧に様子を出し、失敗を上に並べる。見届けずに済みにした数も出す', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  const now = Date.now();
+  await storageSet(sw, 'local', {
+    unwatched: 2,
+    jdPending: {
+      Act111: { sentAt: now - 3_600_000, links: {}, state: 'active', name: '落としているフォルダ' },
+      Fail11: { sentAt: now - 60_000, links: {}, state: 'failed', failNoticed: true, name: '失敗したフォルダ' },
+      Look11: { sentAt: now, links: {} },
+    },
+  });
+  const popup = await openPopup(context, extensionId);
+  await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 3 件（失敗あり 1 件）');
+  await expect(popup.locator('#unwatchedText')).toHaveText('JD2 につながらず、2 件を見届けずに「済み」にしました');
+  await popup.click('#jdPending');
+  await expect(popup.locator('#jdList .tag')).toHaveText(['失敗あり', '落とし中', '確認中']);
+  await expect(popup.locator('#jdList a')).toHaveText(['失敗したフォルダ', '落としているフォルダ', 'Look11']);
+  await expect(popup.locator('#jdList a').first()).toHaveAttribute('href', 'https://gofile.io/d/Fail11');
+  await expect(popup.locator('.history')).toBeHidden();
+  if (process.env.SHOT) await popup.screenshot({ path: process.env.SHOT });
+  // 見届けない設定にしてあれば、出さない
+  await storageSet(sw, 'sync', { jdApiUrl: '' });
+  await popup.reload();
+  await expect(popup.locator('#jdBox')).toBeVisible();
+  await expect(popup.locator('#unwatched')).toBeHidden();
 });
 
 test('ポップアップ: 「○分前」を書き換えても、↻ にあてたフォーカスが外れない', async ({ context, sw, extensionId }) => {

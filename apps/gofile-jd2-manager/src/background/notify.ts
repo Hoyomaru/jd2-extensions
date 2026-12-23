@@ -1,10 +1,10 @@
-// Windows などの通知。ページを開いていない間に起きたこと（JD2 で落とし終えた・見届けをあきらめた・未送信を送り直した）を知らせる。
+// Windows などの通知。ページを開いていない間に起きたこと（JD2 で落とし終えた・失敗した・見届けをあきらめた・見届けられない・未送信を送り直した）を知らせる。
 // 設定「JD2 の結果を通知する」がオフなら出さない。
 import { browser } from 'wxt/browser';
 import { getSettings } from './core';
 
 // 種類ごとに 1 つだけ出す（同じ種類の新しい知らせは、前の知らせと入れ替わる）
-export type NotifyKind = 'done' | 'dropped' | 'resend';
+export type NotifyKind = 'done' | 'failed' | 'dropped' | 'unwatched' | 'resend';
 
 export async function notify(kind: NotifyKind, title: string, message: string): Promise<void> {
   if (!(await getSettings()).notifyJd) return;

@@ -31,7 +31,14 @@
       <div class="progress-text" id="progressText" aria-live="polite"></div>
     </div>
     <div id="result" class="result" aria-live="polite"></div>
-    <div id="jdPending" class="result" title="JD2 へ送ったコンテンツは、JD2 で落とし終えてから「済み」にします"></div>
+    <details id="jdBox" class="jd-box" hidden>
+      <summary id="jdPending" title="JD2 へ送ったコンテンツは、JD2 で落とし終えてから「済み」にします"></summary>
+      <ul id="jdList"></ul>
+    </details>
+    <div id="unwatched" class="unwatched" hidden>
+      <span id="unwatchedText"></span>
+      <button type="button" id="unwatchedOptions" class="btn ghost" title="JD2 の詳細設定で「Deprecated Api」をオンにしてから、設定の「つながるか確かめる」を押してください。見届けなくてよければ、接続先を空にしてください">設定を開く</button>
+    </div>
     <button type="button" id="retryGaveUp" class="btn wide retry-again" hidden></button>
     <button type="button" id="gotoPassword" class="btn wide retry-again" hidden></button>
     <!-- biome-ignore lint/a11y/useSemanticElements: fieldset にすると枠と余白が付いて見た目が変わるので、div と role="group" のままにする -->

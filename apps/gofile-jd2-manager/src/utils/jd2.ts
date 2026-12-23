@@ -98,6 +98,10 @@ export interface PendingEntry {
   missing?: number;
   // ダウンロード一覧で見たリンク（キーは JD2 のリンクの ID）
   links: Record<string, SeenLink>;
+  // 最後に見た様子（ポップアップの一覧に出す。まだ見ていなければ無し）
+  state?: PendingState;
+  // JD2 で失敗したことを、もう知らせた（1 回の送信で 1 回だけ知らせる）
+  failNoticed?: boolean;
 }
 export type PendingRecord = Record<string, PendingEntry>;
 
@@ -122,6 +126,26 @@ const seenOf = (l: JdLink, now: number, sentAt: number): SeenLink => ({
   done: jdLinkState(l) === 'done',
   ...(l.addedDate && l.addedDate < sentAt ? { old: true } : {}),
 });
+
+// 待っているコンテンツの、JD2 での様子
+export type PendingState = 'looking' | 'grabbed' | 'active' | 'held' | 'failed';
+export const PENDING_LABELS: Record<PendingState, string> = {
+  looking: '確認中',
+  grabbed: 'リンクグラバー',
+  active: '落とし中',
+  held: '停止中',
+  failed: '失敗あり',
+};
+
+// JD2 の一覧から、待っているコンテンツの様子を 1 つにまとめる。失敗が 1 つでもあれば failed。
+// 送る前から JD2 にあったリンク（前に失敗した分など）は、今回送った分ではないので見ない
+export function pendingState(sentAt: number, downloads: JdLink[], grabbed: number): PendingState {
+  const states = downloads.filter((l) => !(l.addedDate && l.addedDate < sentAt)).map(jdLinkState);
+  if (states.some((s) => s === 'failed' || s === 'truncated')) return 'failed';
+  if (grabbed) return 'grabbed';
+  if (!states.length) return 'looking';
+  return states.includes('held') && !states.includes('active') ? 'held' : 'active';
+}
 
 // 待ちから外した理由：7 日たった / 落とし終える前に一覧から消えた / 一覧に出てこなかった
 export type DropReason = 'expired' | 'gone' | 'notSeen';

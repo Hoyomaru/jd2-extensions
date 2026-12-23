@@ -13,7 +13,7 @@ export interface Settings extends CnlSettings {
   // JD2 のローカル API（Deprecated Api）の接続先。落とし終えたのを見届けるのに使う。
   // 空 = 見届けない（送れた時にすぐ済みにする）。JD2 につながらない時も、送れた時にすぐ済みにする
   jdApiUrl: string;
-  // JD2 の結果（落とし終えた・見届けをあきらめた・未送信を送り直した）を通知で知らせる
+  // JD2 の結果（落とし終えた・失敗した・見届けをあきらめた・未送信を送り直した）を通知で知らせる
   notifyJd: boolean;
   // 「最近閉じたタブ」を残す日数。0 = 期限なし（件数上限のみ）
   retentionDays: number;
@@ -83,8 +83,6 @@ export interface Status {
   passwordTabs: number[];
   scan: Progress | null;
   queue: QueueStatus;
-  // JD2 で落とし終えるのを待っているコンテンツの数
-  jdPending: number;
 }
 
 // ---- 待ち行列（URL をまとめて開く・右クリック・履歴の「すべて開く」）----
