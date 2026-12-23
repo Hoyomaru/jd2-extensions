@@ -12,6 +12,7 @@ import {
   jdContentId,
   jdLinkState,
   linksByContent,
+  pendingState,
   type JdLink,
   type PendingEntry,
 } from '@/utils/jd2';
@@ -244,6 +245,16 @@ test('finishedBeforeMissing: 完了していた・量が足りる・速さで届
   assert.equal(finishedBeforeMissing({ ...seen, speed: 1 }, T0 + 10_000), false);
   assert.equal(finishedBeforeMissing({ ...seen, speed: 100, running: false }, T0 + MIN), false);
   assert.equal(finishedBeforeMissing({ ...seen, total: 0, bytes: 100 }, T0), false);
+});
+
+test('pendingState: 失敗を優先し、送る前からあったリンクは見ない', () => {
+  assert.equal(pendingState(T0, [], 0), 'looking');
+  assert.equal(pendingState(T0, [], 2), 'grabbed');
+  assert.equal(pendingState(T0, [fin(1), active(2)], 0), 'active');
+  assert.equal(pendingState(T0, [fin(1), active(2, 10, { enabled: false })], 0), 'held');
+  assert.equal(pendingState(T0, [active(1), active(2, 10, { statusIconKey: 'false' })], 1), 'failed');
+  assert.equal(pendingState(T0, [{ ...fin(1), bytesLoaded: 5 }], 0), 'failed');
+  assert.equal(pendingState(T0, [old(active(1, 10, { statusIconKey: 'false' }))], 0), 'looking');
 });
 
 // ---- 接続先 ----

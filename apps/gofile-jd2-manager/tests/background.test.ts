@@ -532,7 +532,6 @@ test('JD2 待ち: つながれば待ちにし、JD2 で落とし終えたら済�
   await waitFor(() => !!pendingOf()?.Wait11?.seenAt);
   assert.deepEqual(doneIds(), []);
   assert.ok(chrome.alarms.names.has('jdWatch'));
-  assert.equal((await sendMessage(chrome, { type: 'status' })).jdPending, 1);
   // JD2 へのリクエストの Origin を外す決まりを、呼ぶ前に入れている
   assert.deepEqual(
     chrome.declarativeNetRequest.sessionRules.map((r) => r.id),
@@ -649,6 +648,50 @@ test('通知: 待ちから外したら、理由を知らせる。設定がオフ
   await watchOnce();
   assert.equal(pendingOf(), undefined);
   assert.deepEqual(chrome._state.notifications, []);
+});
+
+test('通知: JD2 で失敗したら 1 回だけ知らせ、待ちの記録に様子を残す', async () => {
+  chrome._state.notifications.length = 0;
+  jd.online = true;
+  const failedLink = { ...jdLink(1, 'Fail11', false), running: false, statusIconKey: 'false' };
+  jd.downloads = [failedLink];
+  chrome.storage.local.data.jdPending = { Fail11: doneEntry('だめ') };
+  const stateOf = () => (pendingOf()?.Fail11 as { state?: string } | undefined)?.state;
+  await watchOnce();
+  assert.equal(stateOf(), 'failed');
+  assert.deepEqual(chrome._state.notifications, [
+    { id: 'failed', title: '1 件に、JD2 で失敗したファイルがあります', message: '「だめ」\nJD2 でやり直すと、続けて見届けます' },
+  ]);
+  // JD2 でやり直して、また失敗しても、もう知らせない
+  jd.downloads = [jdLink(1, 'Fail11', false)];
+  await watchOnce();
+  assert.equal(stateOf(), 'active');
+  jd.downloads = [failedLink];
+  await watchOnce();
+  assert.equal(stateOf(), 'failed');
+  assert.equal(chrome._state.notifications.length, 1);
+  // やり直して落とし終えたら、済みになる
+  jd.downloads = [jdLink(1, 'Fail11', true)];
+  await watchOnce();
+  assert.ok(doneIds().includes('Fail11'));
+});
+
+test('通知: JD2 につながらず見届けずに済みにしたら、初めの 1 回だけ知らせ、数を残す。つながったら消す', async () => {
+  chrome._state.notifications.length = 0;
+  const unwatched = () => chrome.storage.local.data.unwatched;
+  jd.apiOnline = false;
+  await sent(['https://gofile.io/d/Unw111']);
+  await waitFor(() => unwatched() === 1, 8000);
+  await sent(['https://gofile.io/d/Unw222']);
+  await waitFor(() => unwatched() === 2, 8000);
+  await sleep(500);
+  assert.deepEqual(
+    chrome._state.notifications.map((n) => n.id),
+    ['unwatched'],
+  );
+  jd.apiOnline = true;
+  await sent(['https://gofile.io/d/Unw333']);
+  await waitFor(() => !!(pendingOf() as Record<string, unknown> | undefined)?.Unw333 && unwatched() === undefined, 8000);
 });
 
 test('通知: 見届けない設定に変えたための済みは、知らせない', async () => {

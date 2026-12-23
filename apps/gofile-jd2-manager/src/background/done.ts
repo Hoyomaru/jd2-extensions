@@ -4,9 +4,9 @@
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl, nameFromTitle } from '@/utils/gofile';
 import { capDone, isDone, mergeDone, parseDoneExport } from '@/utils/settings';
-import { checkJdUrl, decidePending, type DropReason, linksByContent, type PendingRecord } from '@/utils/jd2';
+import { checkJdUrl, decidePending, type DropReason, linksByContent, type PendingRecord, pendingState } from '@/utils/jd2';
 import { getSettings, tabUrl, withLog, type Tab, type TabId } from './core';
-import { getDone, getPending } from './log';
+import { getDone, getPending, getUnwatched } from './log';
 import { closeTab } from './close';
 import { pingJd, queryAll } from './jd2';
 import { nameList, notify } from './notify';
@@ -23,6 +23,7 @@ async function jdBase(): Promise<string | null> {
 
 // JD2 へ送れた時（send.ts から）。
 // JD2 につながれば JD2 待ちにして見張りを始め、つながらなければ（見届けない設定でも）今すぐ済みにする。
+// つながらずに済みにした数は unwatched に残し（ポップアップに出す）、初めての時だけ通知する。次につながったら消す。
 // #file= 付き（フォルダの一部のファイルだけ送った）は覚えない。フォルダ全体を済みにすると、
 // 残りのファイルを取りに戻れなくなるため。
 // sentAt: 送り始めた時刻（JD2 の応答を待つ間に JD2 に入ったリンクも、今回送った分として数えるため）
@@ -46,19 +47,30 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
       () => true,
       () => false,
     ));
-  await withLog(async () => {
+  const firstUnwatched = await withLog(async () => {
     const now = Date.now();
+    const unwatched = await getUnwatched();
     if (!watch) {
       const done = await getDone();
       for (const id of ids) done[id] = now;
-      await browser.storage.local.set({ done: capDone(done) });
-      return;
+      // 見届けない設定（接続先が空）なら、頼まれたとおりなので知らせない
+      await browser.storage.local.set({ done: capDone(done), ...(base ? { unwatched: unwatched + ids.length } : {}) });
+      return !!base && !unwatched;
     }
+    if (unwatched) await browser.storage.local.remove('unwatched');
     const pending = await getPending();
     // もう待っているものは、最初に送った時から数える
     for (const id of ids) pending[id] ??= { ...(id === senderId && senderName ? { name: senderName } : {}), sentAt, links: {} };
     await browser.storage.local.set({ jdPending: pending });
+    return false;
   });
+  if (firstUnwatched) {
+    await notify(
+      'unwatched',
+      '落とし終えるのを見届けられません',
+      'JD2 のローカル API につながらないので、送れた時点で「済み」にしました。JD2 の詳細設定で「Deprecated Api」をオンにすると、落とし終えてから済みにします（見届けなくてよければ、設定の画面で接続先を空にしてください）',
+    );
+  }
   if (watch) {
     await browser.alarms.create(JD_WATCH_ALARM, { periodInMinutes: 1 });
     void watchPending();
@@ -86,6 +98,7 @@ export async function watchPending(): Promise<void> {
     if (base && !lists) return; // JD2 につながらない回は何もしない（次の回にまた見る）
     const finished: string[] = [];
     const dropped: { name: string; why: DropReason }[] = [];
+    const failed: string[] = [];
     const left = await withLog(async () => {
       const pending = await getPending();
       const done = await getDone();
@@ -103,8 +116,11 @@ export async function watchPending(): Promise<void> {
           done[id] = now;
           changedDone = true;
           finished.push(name);
-        } else if (r.verdict === 'wait') next[id] = r.next;
-        else dropped.push({ name, why: r.why ?? 'expired' });
+        } else if (r.verdict === 'wait') {
+          const state = pendingState(entry.sentAt, downloads.get(id) ?? [], grabbed.get(id)?.length ?? 0);
+          if (state === 'failed' && !entry.failNoticed) failed.push(name);
+          next[id] = { ...r.next, state, ...(entry.failNoticed || state === 'failed' ? { failNoticed: true } : {}) };
+        } else dropped.push({ name, why: r.why ?? 'expired' });
       }
       if (changedDone) await browser.storage.local.set({ done: capDone(done) });
       if (Object.keys(next).length) await browser.storage.local.set({ jdPending: next });
@@ -113,7 +129,7 @@ export async function watchPending(): Promise<void> {
     });
     if (!left) await browser.alarms.clear(JD_WATCH_ALARM);
     // 見届けない設定に変えたための済みは、落とし終えたのを見ていないので知らせない
-    if (lists) await notifyWatched(finished, dropped, left);
+    if (lists) await notifyWatched(finished, dropped, failed, left);
   } finally {
     watching = false;
   }
@@ -126,10 +142,22 @@ const DROP_TEXT: Record<DropReason, string> = {
 };
 
 // 見届けた結果を知らせる（1 回の見張りの分をまとめて）
-async function notifyWatched(finished: string[], dropped: { name: string; why: DropReason }[], left: number): Promise<void> {
+async function notifyWatched(
+  finished: string[],
+  dropped: { name: string; why: DropReason }[],
+  failed: string[],
+  left: number,
+): Promise<void> {
   if (finished.length) {
     const rest = left ? `\n残り ${left} 件` : '';
     await notify('done', `JD2 で ${finished.length} 件を落とし終えました`, nameList(finished) + rest);
+  }
+  if (failed.length) {
+    await notify(
+      'failed',
+      `${failed.length} 件に、JD2 で失敗したファイルがあります`,
+      `${nameList(failed)}\nJD2 でやり直すと、続けて見届けます`,
+    );
   }
   if (dropped.length) {
     const whys = [...new Set(dropped.map((d) => DROP_TEXT[d.why]))].join('。');
@@ -147,7 +175,10 @@ export async function checkJd(url: string): Promise<{ version: number } | { erro
   if (!c.ok) return { error: c.error };
   if (!c.url) return { error: '接続先が空です（空のままなら、JD2 で落とし終えるのを待たずに済みにします）' };
   return pingJd(c.url).then(
-    (version) => ({ version }),
+    async (version) => {
+      await withLog(() => browser.storage.local.remove('unwatched'));
+      return { version };
+    },
     () => ({
       error: 'つながりません。JD2 が動いているか、JD2 の詳細設定の「Deprecated Api」がオンか、接続先を確かめてください',
     }),
