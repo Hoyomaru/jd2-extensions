@@ -1,6 +1,6 @@
 # 開発メモ
 
-このリポジトリを直す人のための手引きです。使い方は [README](README.md) から、それぞれの拡張機能のページを見てください。AI のエージェント向けの決まりは [CLAUDE.md](CLAUDE.md) と、`apps/` の下のそれぞれの `CLAUDE.md` にあります。
+このリポジトリを直す人のための手引きです。使い方は [README](README.md) から、それぞれの拡張機能のページを見てください。AI のエージェント向けの決まりは [AGENTS.md](AGENTS.md) と、`apps/` の下のそれぞれの `AGENTS.md` にあります（`CLAUDE.md` は Claude Code がそれを読むための 1 行だけ）。
 
 ## ファイル
 
