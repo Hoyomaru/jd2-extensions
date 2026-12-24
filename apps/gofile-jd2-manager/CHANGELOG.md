@@ -6,7 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [0.14.0] - 2026-12-24
+
 - 必要な権限は v0.13.0 と同じです
+- 更新したら、開いている Gofile のタブも読み込み直してください
 
 ### 追加
 
@@ -52,7 +55,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - Gofile のページで入れたパスワードを、Gofile のページ側に平文で渡さないようにしました（渡すのは有無だけです）。パスワード付きのフォルダを JD2 へ送る使い方は、これまでと同じです
 - 履歴の消去など、ポップアップと設定の画面だけで使う操作は、ほかの場所から頼まれても受け付けないようにしました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.13.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.14.0...main
+[0.14.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.14.0
 [0.13.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.13.0
 [0.12.2]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.12.2
 [0.12.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.12.1
