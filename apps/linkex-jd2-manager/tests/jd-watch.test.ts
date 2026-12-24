@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { decideDownload, missingVerdict, STUCK_MS, stuckStep, type DecideInput } from '../src/shared/jd-watch.ts';
-import type { QueueItem } from '../src/shared/queue.ts';
+import { HELD_NOTE, visibleNote, type QueueItem } from '../src/shared/queue.ts';
 
 const MB = 1024 * 1024;
 
@@ -135,6 +135,24 @@ test('無効・スキップから戻ったら、メモを消す', () => {
     input({ link, progressDue: false, item: item({ note: 'JD2で無効・スキップにされています（…）', completedLength: 5 }) }),
   );
   assert.equal(Boolean(d.patch && 'note' in d.patch && d.patch.note === undefined), true);
+});
+
+test('無効・スキップの後に失敗・完了したら、メモを消す（ほかのメモは残す）', () => {
+  const failed = { finished: false, statusIconKey: 'false', status: 'ファイルが見つかりません' };
+  const done = { finished: true, statusIconKey: 'true', bytesLoaded: 100 * MB, bytesTotal: 100 * MB };
+  for (const link of [failed, done]) {
+    const held = decideDownload(input({ link, item: item({ note: HELD_NOTE }) }));
+    assert.equal(Boolean(held.patch && 'note' in held.patch && held.patch.note === undefined), true);
+    const other = decideDownload(input({ link, item: item({ note: 'ほかのメモ' }) }));
+    assert.equal(Boolean(other.patch && 'note' in other.patch), false);
+  }
+});
+
+test('前の版で残った「無効・スキップ」のメモは、JD2 で止まっている件のほかでは画面に出さない', () => {
+  assert.equal(visibleNote({ state: 'downloading', note: HELD_NOTE }), HELD_NOTE);
+  assert.equal(visibleNote({ state: 'retry', note: HELD_NOTE }), undefined);
+  assert.equal(visibleNote({ state: 'done', note: HELD_NOTE }), undefined);
+  assert.equal(visibleNote({ state: 'retry', note: 'ほかのメモ' }), 'ほかのメモ');
 });
 
 test('進み具合だけの変化は、保存してよい頃合いのときだけ書く', () => {

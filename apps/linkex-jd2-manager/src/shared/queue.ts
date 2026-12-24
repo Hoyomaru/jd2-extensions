@@ -139,8 +139,16 @@ export const HELD_NOTE = 'JD2で無効・スキップにされています（JD2
  * JD2 に渡したが、JD2 で無効・スキップにされて止まっている件か（メモの頭で見分ける）。
  * 自分からは進まないので、「JD2に渡しておく数」には数えない（数えると、残りの件がずっと始まらない）
  */
-export const isHeld = (item: Pick<QueueItem, 'state' | 'note'>): boolean =>
-  item.state === 'downloading' && (item.note?.startsWith('JD2で無効・スキップ') ?? false);
+export const isHeld = (item: Pick<QueueItem, 'state' | 'note'>): boolean => item.state === 'downloading' && hasHeldNote(item);
+
+const hasHeldNote = (item: Pick<QueueItem, 'note'>): boolean => item.note?.startsWith('JD2で無効・スキップ') ?? false;
+
+/**
+ * 画面に出すメモ。v2.14.2 までは、JD2 で止められた後に失敗・完了した件に「無効・スキップ」のメモが残ったので、
+ * JD2 で止まっている件でなければ出さない
+ */
+export const visibleNote = (item: Pick<QueueItem, 'state' | 'note'>): string | undefined =>
+  hasHeldNote(item) && !isHeld(item) ? undefined : item.note;
 
 /** 画面で使う大まかな区分 */
 export type QueueGroup = 'active' | 'waiting' | 'done' | 'skipped' | 'error';
