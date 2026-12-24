@@ -28,6 +28,7 @@ import {
   LinkexAccountChangedError,
   LinkexAccountUnknownError,
   LinkexError,
+  LinkexListingError,
   LinkexTrafficLimitError,
 } from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
@@ -98,7 +99,10 @@ function listRoot(notBefore: number, uid: string | undefined): RootListing {
     uid,
     since: Date.now(),
     files: (async () => {
-      const list = await collectPages((page) => api.myFiles(undefined, page, uid));
+      const list = await collectPages((page) => api.myFiles(undefined, page, uid)).catch((e) => {
+        throw e instanceof LinkexError ? new LinkexListingError(errorText(e)) : e;
+      });
+      runtime.listingDown = null;
       const map = new Map<string, any>();
       for (const item of list) {
         const f = unwrapFile(item);

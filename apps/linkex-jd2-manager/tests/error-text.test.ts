@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { describeError, isStorageFull } from '../src/shared/error-text.ts';
+import { describeError, isStorageFull, linkexFailureText } from '../src/shared/error-text.ts';
 
 test('内部の印は、原因と対処がわかる文にする', () => {
   assert.match(describeError('tab_unresponsive'), /Linkexのタブが応答しません/);
@@ -9,6 +9,13 @@ test('内部の印は、原因と対処がわかる文にする', () => {
 
 test('印のあとの詳しい中身は、かっこで残す', () => {
   assert.match(describeError('no_result {"a":1}'), /返事がありませんでした.*（\{"a":1\}）$/);
+});
+
+test('Linkex の失敗は、文が空でも HTTP の状態とコードが分かるようにする', () => {
+  assert.equal(linkexFailureText({ error: '', status: 400, code: 1234 }), '理由の文なし（HTTP 400・code 1234）');
+  assert.equal(linkexFailureText({ error: undefined, code: 0 }), '理由の文なし（code 0）');
+  assert.equal(linkexFailureText({ error: '' }), '理由の文なし');
+  assert.equal(linkexFailureText({ error: 'not found', status: 404 }), 'not found（HTTP 404）');
 });
 
 test('知らないエラーはそのまま', () => {

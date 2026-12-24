@@ -6,9 +6,16 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.14.3] - 2026-12-25
+
+- 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
+- 権限は v2.14.2 から変わっていません
+
 ### 修正
 
 - JD2で無効・スキップにされた件が、その後に失敗・完了しても「JD2で無効・スキップにされています」と出たままになるのを直しました
+- 自分のファイルの一覧をLinkexがエラーで返すと、待っている件が次々に「エラー」になっていたのを直しました。件の失敗には数えずに待ち、2分以上続いたら全体を一時停止して理由を知らせます
+- Linkexが理由の文を付けずに失敗を返したとき、処理ログのエラーが途中で切れて見えていたのを直しました。HTTPの状態とエラーコードも出します
 
 ## [2.14.2] - 2026-12-24
 
@@ -111,7 +118,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.2...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.3...main
+[2.14.3]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.3
 [2.14.2]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.2
 [2.14.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.1
 [2.14.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.0

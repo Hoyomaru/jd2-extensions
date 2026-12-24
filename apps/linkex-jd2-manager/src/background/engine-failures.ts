@@ -9,6 +9,7 @@ import {
   classifyFailure,
   failOutcome,
   type FailureKind,
+  listingOutcome,
   requeueForSwitchPatch,
   transientOutcome,
 } from '../shared/item-transitions';
@@ -21,6 +22,7 @@ import {
   LinkexAccountChangedError,
   LinkexAccountUnknownError,
   LinkexError,
+  LinkexListingError,
   linkexOkAt,
   LinkexTrafficLimitError,
   LinkexTransientError,
@@ -34,6 +36,8 @@ import { logEvent, updateIfNotReset, updateItem, updateWith } from './store';
 export const TRAFFIC_ITEM_NOTE = '転送量の上限待ち';
 /** 今のアカウントが分からずに待っている件に付けるメモ */
 const ACCOUNT_UNKNOWN_NOTE = 'Linkexのアカウントの確認待ち';
+/** 自分のファイルの一覧が取れずに待っている件に付けるメモ */
+const LISTING_NOTE = 'Linkexの一覧の取得待ち';
 /** 容量が足りないと言われてから、新しい件を始めずに待つ時間 */
 const CAPACITY_WAIT_MS = 30_000;
 /** JD2 につながらなかった件を、もう一度渡してみるまでの間 */
@@ -42,6 +46,8 @@ const JD_RETRY_MS = 5_000;
 const LINKEX_DOWN_LIMIT_MS = 10 * 60_000;
 /** Linkex が一時的に応えなかった件を、もう一度進めてみるまでの間 */
 const LINKEX_RETRY_MS = 10_000;
+/** 自分のファイルの一覧がこの時間取れないままなら、全体を止めて知らせる */
+const LISTING_DOWN_LIMIT_MS = 2 * 60_000;
 /** アカウントの切り替わりに気づいた件が、次に進む前に待つ時間（すぐ同じ失敗を繰り返さないため） */
 const ACCOUNT_CHANGED_WAIT_MS = 2_000;
 /** JD2 に渡した後のコピー削除を、何回まで試すか（ダウンロードの再試行回数とは別に数える） */
@@ -66,6 +72,8 @@ export async function handleFailure(item: QueueItem, e: unknown): Promise<void> 
       return onAccountChanged(item);
     case 'accountUnknown':
       return onAccountUnknown(item, e);
+    case 'listing':
+      return onListingFailed(item, e);
     case 'requeueForSwitch':
       return requeueForSwitch(item, e);
     case 'fail':
@@ -77,6 +85,7 @@ export async function handleFailure(item: QueueItem, e: unknown): Promise<void> 
 function failureKind(e: unknown): FailureKind {
   if (e instanceof LinkexError && e.code === DISK_SPACE_FULL) return 'diskFull';
   if (e instanceof Jd2ConnectionError) return 'jdDown';
+  if (e instanceof LinkexListingError) return 'listing';
   if (e instanceof LinkexTransientError) return 'transient';
   if (e instanceof LinkexTrafficLimitError) return 'trafficLimit';
   if (e instanceof LinkexAccountChangedError) return 'accountChanged';
@@ -139,6 +148,24 @@ async function onTransient(item: QueueItem, e: unknown): Promise<void> {
       await updateItem(item.id, { note: 'Linkexの応答待ち', transientSince: outcome.since });
       await sleep(LINKEX_RETRY_MS);
   }
+}
+
+/**
+ * 自分のファイルの一覧が取れない。件の失敗に数えると、待っている件が次々に「エラー」になるので、
+ * 件はそのままにして待ち、続くようなら全体を止める
+ */
+async function onListingFailed(item: QueueItem, e: unknown): Promise<void> {
+  const { stop, started, down } = listingOutcome(runtime.listingDown, Date.now(), LISTING_DOWN_LIMIT_MS);
+  runtime.listingDown = stop ? null : down;
+  if (stop) {
+    await stopWithNotice(
+      `Linkexの自分のファイルの一覧を${LISTING_DOWN_LIMIT_MS / 60_000}分以上取れません（${errorText(e)}）。拡張機能の一覧でこの拡張機能を再読み込みしてから「開始」を押してください`,
+    );
+    return;
+  }
+  if (started) await logEvent('warn', `Linkexの自分のファイルの一覧を取れません。しばらく待って続けます: ${errorText(e)}`);
+  await updateItem(item.id, { note: LISTING_NOTE });
+  await sleep(LINKEX_RETRY_MS);
 }
 
 /** 転送量の上限で URL が出ない */

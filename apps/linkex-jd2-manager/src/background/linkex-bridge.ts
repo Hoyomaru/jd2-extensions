@@ -27,6 +27,8 @@ export type BridgeResult =
       error: string;
       detail?: unknown;
       status?: number | null;
+      /** 失敗に付いていたエラーコード（ERR_NETWORK や Linkex の番号。無ければ null） */
+      code?: string | number | null;
       /** 429 のときに Linkex が返した Retry-After（そのままの文字。無ければ null） */
       retryAfter?: string | null;
       authEntries?: [string, string][];
@@ -401,6 +403,7 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       error: String(e?.message ?? e),
       detail: toPlain(e?.data ?? e?.response?.data ?? null),
       status: Number(e?.response?.status ?? e?.status) || null,
+      code: typeof e?.code === 'string' || typeof e?.code === 'number' ? e.code : null,
       retryAfter,
       authEntries,
     };

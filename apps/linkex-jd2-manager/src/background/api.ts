@@ -1,6 +1,6 @@
 import { sleep } from '../shared/async';
 import { judgeLogin } from '../shared/auth';
-import { describeError } from '../shared/error-text';
+import { linkexFailureText } from '../shared/error-text';
 import { bindLinkexApi } from '../shared/linkex-endpoints';
 import {
   ACCOUNT_CHANGED,
@@ -48,6 +48,12 @@ export class LinkexAccountChangedError extends Error {}
  */
 export class LinkexAccountUnknownError extends Error {}
 
+/**
+ * 自分のファイルの一覧（ルート）が取れなかった。どの件でも同じ一覧を使うので、件のせいではない。
+ * 件ごとの失敗には数えず、続くようなら全体を止める
+ */
+export class LinkexListingError extends Error {}
+
 /** 最後に Linkex から応答を受け取れた時刻（つながらない時間を数えるため） */
 let okAt = Date.now();
 export const linkexOkAt = () => okAt;
@@ -87,11 +93,12 @@ async function call<T>(method: 'get' | 'post', path: string, payload?: unknown, 
     }
     const detail = res.detail as any;
     const code = Number(detail?.code ?? NaN);
-    throw new LinkexError(`${path}: ${describeError(res.error)}`, Number.isFinite(code) ? code : null, detail);
+    const text = linkexFailureText({ error: res.error, status: res.status, code: detail?.code ?? res.code });
+    throw new LinkexError(`${path}: ${text}`, Number.isFinite(code) ? code : null, detail);
   }
   const env = res.data as { code?: number; message?: string; data?: T } | null;
   if (env && typeof env === 'object' && 'code' in env && env.code !== 0) {
-    throw new LinkexError(`${path}: ${env.message} (code ${env.code})`, env.code ?? null, env);
+    throw new LinkexError(`${path}: ${linkexFailureText({ error: env.message, code: env.code })}`, env.code ?? null, env);
   }
   return (env?.data ?? (env as unknown)) as T;
 }

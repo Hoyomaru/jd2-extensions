@@ -28,6 +28,8 @@ export interface Runtime {
   jdDownSince: number;
   /** Linkex が応えなくなった時刻（応えていれば 0） */
   linkexDownSince: number;
+  /** 自分のファイルの一覧が取れなくなった時刻と、最後に取れなかった時刻（取れていれば null） */
+  listingDown: { since: number; lastAt: number } | null;
   /** 保存中のコピーに使ってよい容量（バイト） */
   budget: { bytes: number; at: number } | null;
   /** 転送量の残りの見込み（バイト）。調べた時刻から少しの間だけ使う */
@@ -57,6 +59,7 @@ export const runtime: Runtime = {
   downloadsRefreshedAt: 0,
   jdDownSince: 0,
   linkexDownSince: 0,
+  listingDown: null,
   budget: null,
   trafficLeft: null,
   cleanedAt: 0,
@@ -104,6 +107,7 @@ export function resetRuntime(): void {
   runtime.trafficWaitUntil = 0;
   runtime.jdDownSince = 0;
   runtime.linkexDownSince = 0;
+  runtime.listingDown = null;
   runtime.budget = null;
   runtime.trafficLeft = null;
   runtime.cleanedAt = 0;

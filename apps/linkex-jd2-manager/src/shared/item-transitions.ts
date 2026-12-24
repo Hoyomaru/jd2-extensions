@@ -169,10 +169,11 @@ export function removePlan(items: QueueItem[], ids: Set<string>): RemovePlan {
  * - stop: 件ごとの失敗ではなく全体を止めて知らせるもの（Linkex のログイン切れ・JD2 に断られた）
  * - accountChanged: 頼んだときのアカウントから切り替わっていたので、送らなかった
  * - accountUnknown: 今のアカウントが分からないので、保存・コピー探し・削除をしなかった
+ * - listing: 自分のファイルの一覧が取れない（どの件でも同じ一覧を使うので、件のせいではない）
  * - other: それ以外（件ごとの失敗）
  */
 export type FailureKind =
-  'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'accountChanged' | 'accountUnknown' | 'other';
+  'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'accountChanged' | 'accountUnknown' | 'listing' | 'other';
 
 export type FailureAction =
   | { kind: Exclude<FailureKind, 'other'> }
@@ -183,10 +184,27 @@ export type FailureAction =
 
 /** 失敗をどう扱うかを決める。種類の分かる失敗はそれぞれの扱い、分からない失敗は件ごとの失敗 */
 export function classifyFailure(kind: FailureKind, item: Pick<QueueItem, 'state'>, switchingForTraffic: boolean): FailureAction {
-  if (kind !== 'other') return { kind };
   // 転送量で切り替える前に、保存したコピーが見つからなかった（前のアカウントにコピーが残ることがある）
-  if (switchingForTraffic && item.state === 'copying') return { kind: 'requeueForSwitch' };
-  return { kind: 'fail' };
+  if ((kind === 'other' || kind === 'listing') && switchingForTraffic && item.state === 'copying')
+    return { kind: 'requeueForSwitch' };
+  return kind === 'other' ? { kind: 'fail' } : { kind };
+}
+
+/** 一覧の失敗がこの時間途切れていたら、前の失敗とは別のものとして数え直す */
+const LISTING_GAP_MS = 60_000;
+
+/**
+ * 自分のファイルの一覧が取れなかったときの扱い。limitMs 続いたら全体を止める（stop）。
+ * down は次に覚えておく不調の始まり。間に一覧が取れたら、呼び出し側が忘れる
+ */
+export function listingOutcome(
+  prev: { since: number; lastAt: number } | null,
+  now: number,
+  limitMs: number,
+): { stop: boolean; started: boolean; down: { since: number; lastAt: number } } {
+  const started = !prev || now - prev.lastAt > LISTING_GAP_MS;
+  const since = started ? now : prev.since;
+  return { stop: now - since >= limitMs, started, down: { since, lastAt: now } };
 }
 
 /** 切り替えの準備中にコピーが見つからなかった件を、待機中に戻す書き換え（試した回数は変えない） */

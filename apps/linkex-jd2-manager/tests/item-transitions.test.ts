@@ -212,6 +212,23 @@ test('転送量で切り替える準備中に、保存した件のコピーが�
   });
 });
 
+test('一覧が取れない失敗は件の失敗に数えない。切り替えの準備中の保存中の件だけは取り直す', async () => {
+  const { classifyFailure } = await import('../src/shared/item-transitions.ts');
+  assert.equal(classifyFailure('listing', item({ state: 'pending' }), false).kind, 'listing');
+  assert.equal(classifyFailure('listing', item({ state: 'copying' }), false).kind, 'listing');
+  assert.equal(classifyFailure('listing', item({ state: 'copying' }), true).kind, 'requeueForSwitch');
+});
+
+test('一覧が取れない: 続いたら止め、しばらく途切れていたら数え直す', async () => {
+  const { listingOutcome } = await import('../src/shared/item-transitions.ts');
+  const first = listingOutcome(null, 1_000, 120_000);
+  assert.deepEqual(first, { stop: false, started: true, down: { since: 1_000, lastAt: 1_000 } });
+  assert.equal(listingOutcome({ since: 1_000, lastAt: 111_000 }, 120_999, 120_000).stop, false);
+  assert.equal(listingOutcome({ since: 1_000, lastAt: 111_000 }, 121_000, 120_000).stop, true);
+  const later = listingOutcome({ since: 1_000, lastAt: 1_000 }, 500_000, 120_000);
+  assert.deepEqual([later.stop, later.started], [false, true]);
+});
+
 test('一時的な失敗: 初めてなら全体の不調の始まりを覚えて待つ', async () => {
   const { transientOutcome } = await import('../src/shared/item-transitions.ts');
   const o = transientOutcome({ now: 1_000, linkexOkAt: 0, downSince: 0, downLimitMs: 600_000 });
