@@ -427,6 +427,46 @@ test('保存した後にアカウントが分からなくなったら、コピ�
   });
 });
 
+// ---------- 自分のファイルの一覧が取れない ----------
+
+/** 一覧だけを、理由の文なしのエラーにする */
+const brokenList = { status: 400, headers: {}, body: { code: 1234, message: '' } };
+
+test('一覧が取れない間は件の失敗に数えずに待ち、取れたら続ける', async () => {
+  await withWorld({ files: [file('a'), file('b')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    w.linkex.override = (call) => (call.name === 'myFiles' ? brokenList : null);
+    await w.send({ type: 'queue.start' });
+    await w.advance(MINUTE);
+    assert.deepEqual(
+      w.queue().map((i) => [i.state, i.attempts]),
+      [
+        ['pending', 0],
+        ['pending', 0],
+      ],
+    );
+    assert.ok(w.log().some((m) => m.includes('理由の文なし（HTTP 400・code 1234）')));
+
+    w.linkex.override = null;
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+  });
+});
+
+test('一覧が2分以上取れなければ、件を失敗にせず全体を止めて知らせる', async () => {
+  await withWorld({ files: [file('a'), file('b')], settings: VIA_STORAGE }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    w.linkex.override = (call) => (call.name === 'myFiles' ? brokenList : null);
+    await w.send({ type: 'queue.start' });
+    await w.until('止まる', () => w.engine().status === 'stopped', 4 * MINUTE);
+    assert.match(w.engine().message, /一覧を2分以上取れません.*HTTP 400/);
+    await w.until('止まった知らせが出る', () => w.notifications.some((n) => n.id === 'stopped'));
+    assert.deepEqual(
+      w.queue().map((i) => i.attempts),
+      [0, 0],
+    );
+  });
+});
+
 // ---------- 速度制限（429） ----------
 
 test('429 は Retry-After の秒数だけ待って呼び直し、件の失敗に数えない', async () => {
