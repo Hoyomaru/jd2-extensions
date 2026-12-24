@@ -27,5 +27,10 @@
     "vitest": "5.1.2",
     "wxt": "0.21.5"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
+  }
 }
