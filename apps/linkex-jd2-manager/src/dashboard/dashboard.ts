@@ -8,7 +8,7 @@ import { setupTabsView } from './tabs-view';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { setMeter } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
-import { HASHES_KEY } from '../shared/queue';
+import { watchHashes } from '../shared/hash-store';
 import { exportHashes, fileStamp, parseHashExport, searchHashes, type HashRecords } from '../shared/records-io';
 import { downloadText } from '../ui/download';
 import { cleanupRemovesFinished } from '../shared/jd2-status';
@@ -234,8 +234,8 @@ const HASH_HITS_LIMIT = 100;
 /** 今の検索で出している記録の中身（「表示中を消す」で消す） */
 let shownHashes: string[] = [];
 
-const showHashCount = (hashes: HashRecords | undefined) => {
-  hashRecords = hashes ?? {};
+const showHashCount = (hashes: HashRecords) => {
+  hashRecords = hashes;
   $('hashes-count').textContent = `${Object.keys(hashRecords).length.toLocaleString()}件`;
   renderHashHits();
 };
@@ -300,12 +300,11 @@ async function showStorageUsage() {
   }
 }
 
-void chrome.storage.local.get(HASHES_KEY).then((v) => showHashCount(v[HASHES_KEY] as HashRecords | undefined));
+watchHashes(showHashCount);
 void showStorageUsage();
 let usageTimer: ReturnType<typeof setTimeout> | undefined;
-chrome.storage.onChanged.addListener((changes, area) => {
+chrome.storage.onChanged.addListener((_changes, area) => {
   if (area !== 'local') return;
-  if (changes[HASHES_KEY]) showHashCount(changes[HASHES_KEY].newValue as HashRecords | undefined);
   // 処理中は何度も変わるので、まとめて数え直す
   clearTimeout(usageTimer);
   usageTimer = setTimeout(() => void showStorageUsage(), 2_000);

@@ -129,3 +129,16 @@ test('変更の関数には写しを渡す（書けるまで、持っている�
   await p;
   assert.deepEqual(cache(), [1, 2]);
 });
+
+test('写し方を渡した変更には、その写し方を使う（ほかの変更は既定のまま）', async () => {
+  const store = fakeStore([1]);
+  const { commit, cache } = make(store);
+  let shallow = 0;
+  const slice = (s: number[]) => {
+    shallow++;
+    return s.slice();
+  };
+  await Promise.all([commit((s) => s.push(2), slice), commit((s) => s.push(3))]);
+  assert.equal(shallow, 1);
+  assert.deepEqual(cache(), [1, 2, 3]);
+});

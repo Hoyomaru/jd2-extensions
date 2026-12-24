@@ -13,7 +13,7 @@ const STORAGE_CAP_BYTES = 5 * 1024 ** 3;
  * 自分のストレージのルートとゴミ箱に残ったファイルを完全削除する（設定でオンにしたときだけ）。
  * キューの件のコピーとして決まっているものは消さない。消した数を返す
  */
-export async function cleanupLeftovers(items: QueueItem[]): Promise<number> {
+export async function cleanupLeftovers(items: readonly QueueItem[]): Promise<number> {
   const claimed = new Set(items.filter((i) => i.destFileId).map((i) => String(i.destFileId)));
   let count = 0;
   let bytes = 0;

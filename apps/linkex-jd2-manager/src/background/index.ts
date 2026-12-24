@@ -16,7 +16,7 @@ import {
   logLater,
   mutateQueue,
   readEngine,
-  readQueue,
+  peekQueue,
   removeHashes,
 } from './store';
 import { watchBadge } from './badge';
@@ -168,7 +168,7 @@ const handlers: Handlers = {
   },
   'jd.info': () => getInfo(),
   'jd.active': async () => {
-    const ids = (await readQueue()).filter((i) => i.state === 'downloading' && i.jdId).map((i) => i.jdId!);
+    const ids = (await peekQueue()).filter((i) => i.state === 'downloading' && i.jdId).map((i) => i.jdId!);
     // 画面の状態確認は、JD2 が落ちていることを早く見せたいので呼び直しを少なくする
     const [links, speed] = await Promise.all([queryLinks(ids, { quick: true }), totalSpeed({ quick: true })]);
     return {

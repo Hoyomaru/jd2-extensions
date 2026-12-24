@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { vi } from 'vitest';
 import { ENGINE_KEY, EVENTS_KEY, HASHES_KEY, QUEUE_KEY } from '../../src/shared/queue.ts';
+import { HASHES_NEW_KEY } from '../../src/shared/hash-store.ts';
 import { QUEUE_CHUNKS_KEY, queueWrites } from '../../src/shared/queue-chunks.ts';
 import type { EngineState, EventEntry, QueueItem } from '../../src/shared/queue.ts';
 import { SETTINGS_KEY } from '../../src/shared/settings.ts';
@@ -168,7 +169,7 @@ export async function withWorld(
     },
     engine: () => local.data[ENGINE_KEY] as EngineState,
     log: () => ((local.data[EVENTS_KEY] as EventEntry[] | undefined) ?? []).map((e) => e.message).reverse(),
-    hashes: () => Object.keys((local.data[HASHES_KEY] as object | undefined) ?? {}),
+    hashes: () => [HASHES_KEY, HASHES_NEW_KEY].flatMap((k) => Object.keys((local.data[k] as object | undefined) ?? {})),
     async send(message) {
       const sender = { id: fake.chrome.runtime.id, url: fake.chrome.runtime.getURL('dashboard.html') };
       let answer: any;

@@ -2,7 +2,8 @@ import { laterCopies, matchesQuery } from '../shared/files';
 import { formatBytes } from '../shared/format';
 import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { send } from '../shared/messages';
-import { GROUP_OF, HASHES_KEY, STATE_LABELS, type QueueItem } from '../shared/queue';
+import { allHashes, hashChange, readStoredHashes } from '../shared/hash-store';
+import { GROUP_OF, STATE_LABELS, type QueueItem } from '../shared/queue';
 import { truncatedText, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { el } from '../ui/dom';
 import type { FolderView } from './share-folder';
@@ -15,7 +16,7 @@ export function setupAdding(
 ): {
   setQueue: (all: QueueItem[]) => void;
   /** ダウンロード済みの記録（中身のハッシュ → 名前・時刻）が変わった */
-  setHashes: (hashes: Record<string, unknown>) => void;
+  onHashChange: (changes: Record<string, chrome.storage.StorageChange>) => void;
   /** 共有を読んでいる途中の件数（読み込みごと。いま読んでいるものだけ表示する） */
   onWalkProgress: (all: Record<string, WalkProgress> | undefined) => void;
 } {
@@ -269,13 +270,13 @@ export function setupAdding(
   const openPick = async (path?: string[]) => {
     const [res, stored] = await Promise.all([
       withLoading(() => send({ type: 'share.walk', token, ...(path ? { path } : {}) }), path ? 'フォルダ' : '共有', path),
-      chrome.storage.local.get(HASHES_KEY),
+      readStoredHashes(),
     ]);
     if (!res.ok) throw new Error(res.error);
     {
       walked = res.data;
       copies = laterCopies(walked.files);
-      downloaded = new Set(Object.keys((stored[HASHES_KEY] as Record<string, unknown> | undefined) ?? {}));
+      downloaded = new Set(Object.keys(allHashes(stored)));
       // 「この共有」の欄は共有全体の大きさなので、フォルダから読んだときは書き換えない
       if (path) folder.showSize(walked.files, path);
       else showShareSize(walked.files);
@@ -400,10 +401,25 @@ export function setupAdding(
       );
       if (walked && !list.hidden) markQueued();
     },
-    setHashes: (hashes) => {
+    onHashChange: (changes) => {
+      // 「選んで追加」の一覧を開くまでは使わない（開くときに読む）
       if (downloaded === null) return;
-      downloaded = new Set(Object.keys(hashes));
-      if (walked && !list.hidden) markQueued();
+      const change = hashChange(changes);
+      if (change === null) return;
+      const mark = () => {
+        if (walked && !list.hidden) markQueued();
+      };
+      if (change === 'reload') {
+        void readStoredHashes()
+          .then((stored) => {
+            downloaded = new Set(Object.keys(allHashes(stored)));
+            mark();
+          })
+          .catch((e) => console.warn('ダウンロード済みの記録を読めませんでした', e));
+        return;
+      }
+      for (const hash of change) downloaded.add(hash);
+      mark();
     },
     onWalkProgress: (all) => {
       if (!loading) return;

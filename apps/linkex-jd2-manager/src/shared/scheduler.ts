@@ -33,7 +33,7 @@ export interface PickContext {
  * - キューの順番は飛ばさない（同じ名前の件だけは後回しにする）。大きい件がいつまでも始まらなくなるのを防ぐ
  *   （順番は「先に落とす」の順位が高い件が先。同じ順位どうしはキューに入った順）
  */
-export function pickStarts(items: QueueItem[], ctx: PickContext): string[] {
+export function pickStarts(items: readonly QueueItem[], ctx: PickContext): string[] {
   const starts: string[] = [];
   // 担当が付いたばかりで、まだ待ちの状態のままの件も、保存中と同じに数える
   const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state) || ctx.running.has(i.id));
@@ -71,7 +71,7 @@ export function pickStarts(items: QueueItem[], ctx: PickContext): string[] {
 }
 
 /** 始める順に並べる。「先に落とす」の順位が高い件を先にし、同じ順位どうしはキューの順のまま */
-export function byPriority(items: QueueItem[]): QueueItem[] {
+export function byPriority(items: readonly QueueItem[]): readonly QueueItem[] {
   if (!items.some((i) => i.priority)) return items;
   return items
     .map((item, index) => ({ item, index }))
@@ -119,7 +119,7 @@ export function adoptHanded(item: QueueItem, jdId: string): Partial<QueueItem> {
  * JD2に渡し済み（または渡している最中）の数。これが「JD2に渡しておく数」に届いていたら、
  * 先読みで保存した件はJD2に渡さずに待つ。JD2 で止められている件は数えない
  */
-export function handedToJd(items: QueueItem[], sendingNow: number): number {
+export function handedToJd(items: readonly QueueItem[], sendingNow: number): number {
   return items.filter((i) => (i.state === 'downloading' && !isHeld(i)) || (i.state === 'deleting' && i.jdId)).length + sendingNow;
 }
 
@@ -260,7 +260,7 @@ export function mayFinish(engine: { paused: boolean; updatedAt: number }, decide
 }
 
 /** 待ちの件（追加した・再試行にした件）があるか */
-export function hasWaiting(items: QueueItem[]): boolean {
+export function hasWaiting(items: readonly QueueItem[]): boolean {
   return items.some((i) => WAITING_STATES.includes(i.state));
 }
 

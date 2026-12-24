@@ -14,6 +14,7 @@ import { resetSince } from '../shared/item-transitions';
 import { sameStage } from '../shared/scheduler';
 import { migrateQueue, queueWrites, readStoredQueue } from '../shared/queue-chunks';
 import { mergeHashes, type HashRecords } from '../shared/records-io';
+import { addHashes, allHashes, HASHES_NEW_KEY, readStoredHashes, replaceHashes, type StoredHashes } from '../shared/hash-store';
 
 // 処理ログ。新しいものを先頭に、最大 MAX_EVENTS 件まで残す
 const eventSerial = createSerial();
@@ -92,14 +93,19 @@ async function saveQueue(items: QueueItem[]): Promise<void> {
   }
 }
 
-/** 持っているキューをそのまま見る（写さないので、書き換えてはいけない） */
+/**
+ * 持っているキューをそのまま見る（写さないので、書き換えてはいけない。書き換えは mutateQueue・updateItem などで）。
+ * 何万件もあると写すだけで重いので、見るだけならこちらを使う。書き換えのたびに新しい配列に入れ替わるので、
+ * 受け取った中身が後から変わることはない
+ */
 export function peekQueue(): Promise<readonly QueueItem[]> {
   return loadQueue();
 }
 
-/** キューの写しを返す（書き換えても保存されない。書き換えは mutateQueue で） */
-export async function readQueue(): Promise<QueueItem[]> {
-  return structuredClone(await loadQueue());
+/** 1件だけ写して返す（なければ undefined）。書き換えても保存されない */
+export async function readItem(id: string): Promise<QueueItem | undefined> {
+  const item = (await loadQueue()).find((i) => i.id === id);
+  return item && structuredClone(item);
 }
 
 /** キューが書き換わるのを待つ（指示役が、待っている間に足された件・外された件にすぐ気づくため） */
@@ -135,28 +141,39 @@ export function mutateQueue<T>(fn: (items: QueueItem[]) => T): Promise<T> {
   return commitQueue(fn);
 }
 
+/**
+ * 何件かだけを書き換える。patchOf が返した中身を当てた、新しい件に置きかえる（null なら、その件はそのまま）。
+ * 変えない件は写さずに使い回すので、キューが何万件あっても軽い。書いた後の件を返す
+ */
+function patchQueue(patchOf: (item: QueueItem) => Partial<QueueItem> | null): Promise<QueueItem[]> {
+  return commitQueue(
+    (items) => {
+      const now = Date.now();
+      const written: QueueItem[] = [];
+      for (const [index, item] of items.entries()) {
+        const patch = patchOf(item);
+        if (!patch) continue;
+        const next = { ...item, ...patch, updatedAt: now };
+        items[index] = next;
+        written.push({ ...next });
+      }
+      return written;
+    },
+    (items) => items.slice(),
+  );
+}
+
 export function updateItem(id: string, patch: Partial<QueueItem>): Promise<QueueItem | null> {
-  return mutateQueue((items) => {
-    const item = items.find((i) => i.id === id);
-    if (!item) return null;
-    Object.assign(item, patch, { updatedAt: Date.now() });
-    return { ...item };
-  });
+  return updateWith(id, () => patch);
 }
 
 /**
  * 書く直前の件を見て、書く中身を決めてから書く（読んでから書くまでの間に、ほかの処理に書き換えられないように）。
  * fn が null を返したら書かない。書いた後の件（書かなければ null）を返す
  */
-export function updateWith(id: string, fn: (current: QueueItem) => Partial<QueueItem> | null): Promise<QueueItem | null> {
-  return mutateQueue((items) => {
-    const item = items.find((i) => i.id === id);
-    if (!item) return null;
-    const patch = fn(item);
-    if (!patch) return null;
-    Object.assign(item, patch, { updatedAt: Date.now() });
-    return { ...item };
-  });
+export async function updateWith(id: string, fn: (current: QueueItem) => Partial<QueueItem> | null): Promise<QueueItem | null> {
+  const [written] = await patchQueue((item) => (item.id === id ? fn(structuredClone(item)) : null));
+  return written ?? null;
 }
 
 /**
@@ -177,18 +194,15 @@ export function updateIfNotReset(snapshot: QueueItem, patch: Partial<QueueItem>)
 }
 
 /** 複数の件をまとめて1回で書き換える（キュー全体の書き込みは重いため） */
-export function updateItems(
+export async function updateItems(
   patches: Map<string, Partial<QueueItem>>,
   /** 書き換える直前の状態で確かめる条件（読んでから書くまでに別の操作で変わっていたら書かない） */
   when: (item: QueueItem) => boolean = () => true,
 ): Promise<void> {
-  if (patches.size === 0) return Promise.resolve();
-  return mutateQueue((items) => {
-    const now = Date.now();
-    for (const item of items) {
-      const patch = patches.get(item.id);
-      if (patch && when(item)) Object.assign(item, patch, { updatedAt: now });
-    }
+  if (patches.size === 0) return;
+  await patchQueue((item) => {
+    const patch = patches.get(item.id);
+    return patch && when(item) ? patch : null;
   });
 }
 
@@ -231,26 +245,32 @@ export function writeEngine(
 /**
  * ダウンロード済みの記録（中身のハッシュ → 名前・時刻）。重複の省略に使う。
  * 消さない限り増え続けるので、キューと同じく Service Worker の中に持っておき、1件ごとに全体を読み直さない。
- * 書き換えるのはこのファイルだけ（画面は件数を出すのに storage を読むだけ）
+ * 保存の形は shared/hash-store.ts（足した分だけを書く）。書き換えるのはこのファイルだけ
  */
-type Hashes = HashRecords;
-let hashCache: Hashes | null = null;
+let hashCache: StoredHashes | null = null;
 
-async function loadHashes(): Promise<Hashes> {
+async function loadHashes(): Promise<StoredHashes> {
   if (hashCache) return hashCache;
-  const stored = await chrome.storage.local.get(HASHES_KEY);
-  hashCache ??= (stored[HASHES_KEY] as Hashes | undefined) ?? {};
+  const stored = await readStoredHashes();
+  hashCache ??= stored;
   return hashCache;
+}
+
+/** 保存できてから、持っている中身を入れ替える */
+async function saveHashes({ next, set }: { next: StoredHashes; set: Record<string, HashRecords> }): Promise<void> {
+  await chrome.storage.local.set(set);
+  hashCache = next;
 }
 
 /** ダウンロード済みの中身のハッシュ（キューに入れるときに、同じ中身を除くために使う） */
 export async function downloadedHashes(): Promise<Set<string>> {
-  return new Set(Object.keys(await loadHashes()));
+  return new Set(Object.keys(allHashes(await loadHashes())));
 }
 
 /** その中身をダウンロード済みか */
 export async function isDownloaded(hash: string): Promise<boolean> {
-  return Boolean((await loadHashes())[hash]);
+  const { base, added } = await loadHashes();
+  return Boolean(added[hash] ?? base[hash]);
 }
 
 // ダウンロード済みの記録の書き換えも1本にまとめる（同時に書くと片方の記録が消えるため）
@@ -259,25 +279,24 @@ const withHashLock = createSerial();
 /** ダウンロード済みの記録（重複の省略に使う）を全部消す */
 export function clearHashes(): Promise<void> {
   return withHashLock(async () => {
-    await chrome.storage.local.remove(HASHES_KEY);
-    hashCache = {};
+    await chrome.storage.local.remove([HASHES_KEY, HASHES_NEW_KEY]);
+    hashCache = { base: {}, added: {} };
   });
 }
 
 /** ダウンロード済みの記録から、指定した中身だけを消す。消した数を返す */
 export function removeHashes(hashes: string[]): Promise<number> {
   return withHashLock(async () => {
-    const next = { ...(await loadHashes()) };
+    const all = allHashes(await loadHashes());
     let removed = 0;
     for (const hash of hashes) {
-      if (next[hash]) {
-        delete next[hash];
+      if (all[hash]) {
+        delete all[hash];
         removed++;
       }
     }
     if (removed === 0) return 0;
-    await chrome.storage.local.set({ [HASHES_KEY]: next });
-    hashCache = next;
+    await saveHashes(replaceHashes(all));
     return removed;
   });
 }
@@ -285,10 +304,9 @@ export function removeHashes(hashes: string[]): Promise<number> {
 /** 書き出したファイルから読んだ記録を足す（同じ中身は新しいほうを残す）。新しく増えた数を返す */
 export function importHashes(add: HashRecords): Promise<number> {
   return withHashLock(async () => {
-    const next = { ...(await loadHashes()) };
-    const added = mergeHashes(next, add);
-    await chrome.storage.local.set({ [HASHES_KEY]: next });
-    hashCache = next;
+    const all = allHashes(await loadHashes());
+    const added = mergeHashes(all, add);
+    await saveHashes(replaceHashes(all));
     return added;
   });
 }
@@ -297,11 +315,8 @@ export function importHashes(add: HashRecords): Promise<number> {
 export function rememberHashes(entries: { hash: string; name: string }[]): Promise<void> {
   if (entries.length === 0) return Promise.resolve();
   return withHashLock(async () => {
-    // 写しに足して、保存できてから入れ替える
-    const next = { ...(await loadHashes()) };
     const at = Date.now();
-    for (const { hash, name } of entries) next[hash] = { name, at };
-    await chrome.storage.local.set({ [HASHES_KEY]: next });
-    hashCache = next;
+    const add = Object.fromEntries(entries.map(({ hash, name }) => [hash, { name, at }]));
+    await saveHashes(addHashes(await loadHashes(), add));
   });
 }
