@@ -59,6 +59,19 @@ export function describeError(error: string): string {
   return rest ? `${text}（${rest}）` : text;
 }
 
+/**
+ * Linkex の API の失敗を、ログや画面に出す文にする。Linkex は文を付けずに失敗を返すことがあるので、
+ * 原因を調べられるよう、HTTP の状態とエラーコードを添える
+ */
+export function linkexFailureText(f: { error?: string | null; status?: number | null; code?: string | number | null }): string {
+  const text = describeError((f.error ?? '').trim()) || '理由の文なし';
+  const extra = [
+    f.status ? `HTTP ${f.status}` : '',
+    f.code !== null && f.code !== undefined && f.code !== '' ? `code ${f.code}` : '',
+  ].filter(Boolean);
+  return extra.length ? `${text}（${extra.join('・')}）` : text;
+}
+
 /** 投げられたもの（Error でなくてもよい）を、ログや画面に出す文字にする */
 export function errorText(e: unknown): string {
   return String((e as Error)?.message ?? e);
