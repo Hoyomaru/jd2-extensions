@@ -49,6 +49,7 @@ const lists = {
     'https://l2e.click/*',
     'https://www.l2e.click/*',
     'https://*.fastspeedcdn.com/*',
+    'https://*.getvideo.tools/*',
     'http://127.0.0.1/*',
     'http://localhost/*',
   ],
