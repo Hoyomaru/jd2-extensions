@@ -203,10 +203,23 @@ test('裏の埋め込みページが使えないときは、共有ページと�
   context,
   linkex,
   jd2,
+  sw,
   dashboard,
 }) => {
-  // 埋め込みをあきらめるまでの30秒を、共有を読むときと処理を始めるときの2回待つ
+  // 埋め込みをあきらめるまでの30秒を、共有を読むときと処理を始めるときの2回待つ。埋め込みに「使えるか」を1回聞くたびに
+  // Service Worker の時計（Date.now）を10秒進めて短くする（ほかの待ち時間の見張りは速めない。途中で Service Worker が
+  // 起動し直すと元の速さに戻るので、上限は長いまま）
   test.setTimeout(180_000);
+  await sw.evaluate(() => {
+    const now = Date.now;
+    const send = chrome.runtime.sendMessage;
+    let ahead = 0;
+    Date.now = () => now() + ahead;
+    chrome.runtime.sendMessage = (...args) => {
+      if (args[0]?.target === 'linkex-frame' && args[0].body?.kind === 'ping') ahead += 10_000;
+      return send.apply(chrome.runtime, args);
+    };
+  });
   linkex.refuseFrame = true;
   linkex.addAccount('u1', 'アカウントA');
   linkex.addShare('share1', '共有のなまえ', files);
