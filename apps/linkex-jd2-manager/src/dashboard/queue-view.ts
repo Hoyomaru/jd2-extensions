@@ -11,6 +11,7 @@ import {
   type EventEntry,
   type QueueGroup,
   type QueueItem,
+  visibleNote,
 } from '../shared/queue';
 import type { TrafficInfo } from '../shared/estimate';
 import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate, setBar } from '../ui/summary';
@@ -584,7 +585,8 @@ export function setupQueueView() {
     const size = el('div', 'size', formatBytes(item.size));
 
     const state = el('div', `state st-${group}`);
-    state.append(el('div', '', STATE_LABELS[item.state] + (item.note ? `（${item.note}）` : '')));
+    const note = visibleNote(item);
+    state.append(el('div', '', STATE_LABELS[item.state] + (note ? `（${note}）` : '')));
     if (item.state === 'downloading') {
       // JD2から取れるまでは、保存してある値で出しておく
       const bar = meter(

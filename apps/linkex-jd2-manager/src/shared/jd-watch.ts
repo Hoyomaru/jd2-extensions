@@ -163,8 +163,14 @@ export function decideDownload(input: DecideInput): Decision {
       log: ['warn', `JD2で無効・スキップにされたため、待っています: ${item.name}`],
     };
   }
+  // JD2 で止まっている状態ではなくなったので、そのメモは消す（残すと、失敗・完了した後も「無効・スキップ」と出る）
+  const unheld: Partial<QueueItem> = isHeld(item) ? { note: undefined } : {};
   if (state === 'done') {
-    return { remember: true, patch: { ...progress, state: 'done', jdId: undefined }, log: ['info', `完了: ${item.name}`] };
+    return {
+      remember: true,
+      patch: { ...progress, ...unheld, state: 'done', jdId: undefined },
+      log: ['info', `完了: ${item.name}`],
+    };
   }
   if (state === 'failed' || state === 'truncated' || stuck === 'give-up') {
     const attempts = item.attempts + 1;
@@ -179,6 +185,7 @@ export function decideDownload(input: DecideInput): Decision {
       discard: true,
       patch: {
         ...progress,
+        ...unheld,
         attempts,
         jdId: undefined,
         state: final ? 'error' : 'retry',
@@ -189,10 +196,8 @@ export function decideDownload(input: DecideInput): Decision {
   }
   // 進み具合だけなら、変わっていて、前に保存してから時間がたったときだけ書く
   const changed = progress.totalLength !== item.totalLength || progress.completedLength !== (item.completedLength ?? 0);
-  // 無効・スキップから戻ったら、そのメモは消す
-  const unheld = isHeld(item);
-  if ((changed && (input.progressDue || progress.totalLength !== item.totalLength)) || unheld) {
-    return { ...out, patch: { ...progress, ...(unheld ? { note: undefined } : {}) }, progressSaved: true };
+  if ((changed && (input.progressDue || progress.totalLength !== item.totalLength)) || isHeld(item)) {
+    return { ...out, patch: { ...progress, ...unheld }, progressSaved: true };
   }
   return out;
 }
