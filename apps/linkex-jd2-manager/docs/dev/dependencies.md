@@ -22,6 +22,7 @@ API のパスや保存場所の名前は、点検が「依存点の表」のソ�
 | API のパスと、送る項目・容量と転送量の項目の名前 | `linkex-endpoints.ts`・`account-ops.ts` | その呼び出しだけが失敗する |
 | localStorage の `linkex_user_cache_v1` の形（`currentUid`・`users`・`credentials` など）と、ログイン情報の期限 | `linkex-bridge.ts`・`account-ops.ts`・`src/shared/accounts.ts` | アカウントの一覧・切り替え・切り替わったことの見分けが働かない |
 | 切り替えをほかのタブに知らせる BroadcastChannel の名前と中身 | `linkex-bridge.ts` の `linkexSwitchAccount` | 開いている Linkex のタブが前のアカウントのままになる |
+| ダウンロードURLの配信元のドメイン（`fastspeedcdn.com`・`getvideo.tools`）。点検では分からない | `wxt.config.ts` の `host_permissions`（`engine-steps.ts` の `withExtension` で使う） | 名前に拡張子が無いファイルに拡張子が付かず、拡張機能の「エラー」に CORS のエラーが出る（ダウンロードは進む） |
 | 共有ページのパンくずのクラス | `share-folder.ts` の `readCrumbs` | フォルダ用のボタンが出ない |
 
 この点検で分からないもの：API の応答の形（ファイルの一覧・ダウンロードURL など）、回数の上限、JD2 とのやり取り。これらは実際に1件追加して確かめます。

@@ -30,7 +30,9 @@ export default defineConfig({
       'https://linkex.io/*',
       'https://l2e.click/*',
       'https://www.l2e.click/*',
+      // ダウンロードURLの配信元（名前に拡張子が無いとき、先頭だけ読んで中身の種類を調べる）
       'https://*.fastspeedcdn.com/*',
+      'https://*.getvideo.tools/*',
       'http://127.0.0.1/*',
       'http://localhost/*',
     ],

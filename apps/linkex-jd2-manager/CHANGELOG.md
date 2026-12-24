@@ -6,6 +6,15 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.14.2] - 2026-12-24
+
+- 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
+- 権限に `https://*.getvideo.tools/*`（Linkex のファイルの新しい配信元）を足しました
+
+### 修正
+
+- Linkex のファイルが新しい配信元（`getvideo.tools`）から配られると、名前に拡張子が無いファイルに拡張子を付けられず、拡張機能の「エラー」に CORS のエラーが出ていたのを直しました
+
 ## [2.14.1] - 2026-12-24
 
 - 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
@@ -98,7 +107,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.1...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.2...main
+[2.14.2]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.2
 [2.14.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.1
 [2.14.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.0
 [2.13.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.13.0
