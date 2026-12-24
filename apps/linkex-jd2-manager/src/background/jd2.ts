@@ -199,7 +199,13 @@ export interface JdLink {
 
 /** 取り終えた一覧を、ほかの呼び出しに使い回してよい時間 */
 const LINKS_SHARE_MS = 1_000;
-let sharedLinks: { quick: boolean; doneAt: number | null; links: Promise<JdLink[]> } | null = null;
+/**
+ * 画面に出すだけの呼び出し（quick）では、一覧を取るのにかかった時間のこの倍までは使い回す（最長 LINKS_SHARE_MAX_MS）。
+ * JD2 に終わったリンクが何千件も残っていると、一覧を作るだけで JD2 も重くなるため
+ */
+const LINKS_SHARE_RATIO = 10;
+const LINKS_SHARE_MAX_MS = 5_000;
+let sharedLinks: { quick: boolean; doneAt: number | null; tookMs: number; links: Promise<JdLink[]> } | null = null;
 
 /**
  * JD2 のダウンロード一覧を全件取る。JD2 は絞り込めず毎回全件を返すので、指示役（3秒ごと）と
@@ -209,16 +215,23 @@ let sharedLinks: { quick: boolean; doneAt: number | null; links: Promise<JdLink[
  */
 function allLinks(quick: boolean): Promise<JdLink[]> {
   const s = sharedLinks;
-  const fresh = s && (s.doneAt === null || Date.now() - s.doneAt < LINKS_SHARE_MS);
+  const shareMs =
+    quick && s ? Math.min(LINKS_SHARE_MAX_MS, Math.max(LINKS_SHARE_MS, s.tookMs * LINKS_SHARE_RATIO)) : LINKS_SHARE_MS;
+  const fresh = s && (s.doneAt === null || Date.now() - s.doneAt < shareMs);
   if (s && fresh && (quick || !s.quick)) return s.links;
+  const startedAt = Date.now();
   const entry = {
     quick,
     doneAt: null as number | null,
+    tookMs: 0,
     links: jdWith<JdLink[]>(quick ? QUICK : {}, 'downloadsV2/queryLinks', LINK_FIELDS),
   };
   sharedLinks = entry;
   entry.links.then(
-    () => (entry.doneAt = Date.now()),
+    () => {
+      entry.doneAt = Date.now();
+      entry.tookMs = entry.doneAt - startedAt;
+    },
     // 失敗した一覧はほかの呼び出しに使わせない
     () => {
       if (sharedLinks === entry) sharedLinks = null;

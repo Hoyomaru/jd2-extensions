@@ -6,6 +6,7 @@
  * - 各変更には、それまでの変更を当てた写しを渡す。例外を投げた変更は、その変更だけ失敗にし、書きかけは捨てる
  * - 頼んだ呼び出しは、その変更が保存できてから結果を返す（保存できなければ、そのまとまりはすべて失敗にし、
  *   持っている中身も元のまま）
+ * - cloneForFn を渡すと、その変更にだけ、既定の写し方の代わりに使う（変える所だけを写して軽くするため）
  */
 export function createGroupCommit<S>(opts: {
   /** 今の中身（保存済みのもの） */
@@ -15,9 +16,14 @@ export function createGroupCommit<S>(opts: {
   /** 保存できた中身を、今の中身として持つ */
   commit: (state: S) => void;
   clone?: (state: S) => S;
-}): <T>(fn: (state: S) => T) => Promise<T> {
+}): <T>(fn: (state: S) => T, cloneForFn?: (state: S) => S) => Promise<T> {
   const clone = opts.clone ?? ((s: S) => structuredClone(s));
-  type Job = { fn: (state: S) => unknown; resolve: (value: unknown) => void; reject: (e: unknown) => void };
+  type Job = {
+    fn: (state: S) => unknown;
+    clone: (state: S) => S;
+    resolve: (value: unknown) => void;
+    reject: (e: unknown) => void;
+  };
   let pending: Job[] = [];
   let running = false;
 
@@ -36,7 +42,7 @@ export function createGroupCommit<S>(opts: {
         }
         const applied: { job: Job; result: unknown }[] = [];
         for (const job of batch) {
-          const next = clone(state);
+          const next = job.clone(state);
           try {
             const result = job.fn(next);
             state = next;
@@ -59,9 +65,9 @@ export function createGroupCommit<S>(opts: {
     }
   }
 
-  return <T>(fn: (state: S) => T): Promise<T> =>
+  return <T>(fn: (state: S) => T, cloneForFn = clone): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-      pending.push({ fn, resolve: resolve as (value: unknown) => void, reject });
+      pending.push({ fn, clone: cloneForFn, resolve: resolve as (value: unknown) => void, reject });
       if (!running) void drain();
     });
 }

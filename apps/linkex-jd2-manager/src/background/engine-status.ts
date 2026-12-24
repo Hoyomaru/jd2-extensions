@@ -10,7 +10,7 @@ export const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機�
 
 /** 画面上部に出す今の状況。待っているだけ（新しく進められる件がない）なら waiting */
 export function statusMessage(
-  items: QueueItem[],
+  items: readonly QueueItem[],
   /** JD2 に渡して、止められていない件の数 */
   downloading: number,
   waiting: number,
@@ -54,7 +54,7 @@ function trafficWaitMessage(): string {
  * JD2 で無効・スキップにされた件があることを知らせる。最初に見つけたときと、残りがそれだけになったときの1回ずつ
  * （残りがそれだけだと「すべて終わりました」が出ないまま待ち続けるため）
  */
-export async function noticeHeld(items: QueueItem[]): Promise<void> {
+export async function noticeHeld(items: readonly QueueItem[]): Promise<void> {
   const held = items.filter(isHeld).length;
   if (held === 0) {
     runtime.heldNotice = null;
@@ -77,7 +77,7 @@ const SHARE_DONE_RECENT_MS = 5 * 60_000;
  * 前の周回では終わっていない件があった共有のうち、今は全部終わった（完了・省略・失敗）ものを知らせる。
  * キュー全体が終わったときは finish がまとめて知らせるので、ここは他の共有がまだ残っているときだけ
  */
-export async function noticeFinishedShares(items: QueueItem[]): Promise<void> {
+export async function noticeFinishedShares(items: readonly QueueItem[]): Promise<void> {
   const open = new Set<string>();
   for (const i of items) if (!FINISHED_STATES.includes(i.state) && i.state !== 'error') open.add(i.shareToken);
   const closed = [...runtime.openShares].filter((t) => !open.has(t));

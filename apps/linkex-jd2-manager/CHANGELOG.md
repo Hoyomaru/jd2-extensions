@@ -6,6 +6,17 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.14.1] - 2026-12-24
+
+- 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
+- 権限は v2.14.0 から変わっていません
+- 新しい版で使った後に v2.14.0 以前へ戻すと、最近ダウンロードした分（最大499件）の記録は見えません（新しい版にすれば、また出ます）
+
+### 修正
+
+- キューやダウンロード済みの記録が何万件もあると、ダウンロード中にブラウザのCPUを使い続けていたのを直しました。1件終わるたびに記録の全体を保存し直すのと、1件を調べるたびにキュー全体を写すのをやめました
+- JD2 に終わったリンクが何千件も残っているとき、専用ページや共有ページを開いている間の JD2 への問い合わせを減らしました
+
 ## [2.14.0] - 2026-12-24
 
 - 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
@@ -87,7 +98,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.1...main
+[2.14.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.1
 [2.14.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.0
 [2.13.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.13.0
 [2.12.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.12.1

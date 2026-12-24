@@ -39,7 +39,8 @@ import {
   isDownloaded,
   logEvent,
   mutateQueue,
-  readQueue,
+  peekQueue,
+  readItem,
   updateIfNotReset,
   updateIfSameStage,
   updateItem,
@@ -252,7 +253,7 @@ function readDownloadable(data: any, item: QueueItem): { url: string; hash: stri
  */
 async function withJdSlot<T>(fn: () => Promise<T>): Promise<T | null> {
   const { maxDownloads } = await loadSettings();
-  if (handedToJd(await readQueue(), runtime.sendingNow) >= Math.max(1, maxDownloads)) return null;
+  if (handedToJd(await peekQueue(), runtime.sendingNow) >= Math.max(1, maxDownloads)) return null;
   runtime.sendingNow++;
   try {
     return await fn();
@@ -266,7 +267,7 @@ async function withJdSlot<T>(fn: () => Promise<T>): Promise<T | null> {
  * 取り消せない操作（保存・JD2へ渡す）の直前に確かめる
  */
 async function stillQueued(id: string): Promise<boolean> {
-  return (await readQueue()).some((i) => i.id === id);
+  return (await peekQueue()).some((i) => i.id === id);
 }
 
 /**
@@ -419,7 +420,7 @@ export async function stepCopy(item: QueueItem): Promise<void> {
     return;
   }
 
-  const fresh = (await readQueue()).find((i) => i.id === item.id);
+  const fresh = await readItem(item.id);
   if (fresh) await stepFindCopy(fresh);
 }
 
@@ -488,7 +489,7 @@ export async function stepFindCopy(item: QueueItem): Promise<void> {
 
 /** ほかの件のコピーとして決まっている、自分のストレージのファイルID */
 async function claimedByOthers(id: string): Promise<Set<string>> {
-  const items = await readQueue();
+  const items = await peekQueue();
   return new Set(items.filter((i) => i.id !== id && i.destFileId).map((i) => String(i.destFileId)));
 }
 
@@ -540,7 +541,7 @@ export async function stepDelete(item: QueueItem): Promise<void> {
   if (
     !sameStage(
       item,
-      (await readQueue()).find((i) => i.id === item.id),
+      (await peekQueue()).find((i) => i.id === item.id),
     )
   )
     return;

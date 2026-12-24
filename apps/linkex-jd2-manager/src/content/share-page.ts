@@ -3,7 +3,7 @@
  * ページのデザインに影響しないよう、Shadow DOM の中に描く。
  * 入り口は entrypoints/content.ts（1ファイルにまとめるのは WXT が行う）。
  */
-import { ENGINE_KEY, HASHES_KEY, type EngineState } from '../shared/queue';
+import { ENGINE_KEY, type EngineState } from '../shared/queue';
 import { watchQueue } from '../shared/queue-chunks';
 import { parseShareToken } from '../shared/share-url';
 import { send } from '../shared/messages';
@@ -165,7 +165,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     if (area !== 'local') return;
     if (changes[ENGINE_KEY]) statusView.setEngine(changes[ENGINE_KEY].newValue as EngineState | undefined);
     if (changes[WATCHES_KEY]) watching.setWatches(changes[WATCHES_KEY].newValue);
-    if (changes[HASHES_KEY]) adding.setHashes((changes[HASHES_KEY].newValue as Record<string, unknown> | undefined) ?? {});
+    adding.onHashChange(changes);
     if (changes[WALK_PROGRESS_KEY]) {
       adding.onWalkProgress(changes[WALK_PROGRESS_KEY].newValue as Record<string, WalkProgress> | undefined);
     }

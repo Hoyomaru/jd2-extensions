@@ -27,8 +27,9 @@ import {
   logEvent,
   nextEngineChange,
   nextQueueChange,
+  peekQueue,
   readEngine,
-  readQueue,
+  readItem,
   updateIfSameStage,
   updateItem,
   writeEngine,
@@ -154,7 +155,7 @@ async function runLoop(): Promise<void> {
     }
     // この時刻より後に全体の状態が書かれていたら（「開始」が押されたなど）、終わりにしない
     const decidedAt = Date.now();
-    const items = await readQueue();
+    const items = await peekQueue();
     const downloading = items.filter((i) => i.state === 'downloading').length;
     const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state));
     const waiting = items.filter((i) => i.state === 'pending' || i.state === 'retry');
@@ -264,7 +265,7 @@ async function runLoop(): Promise<void> {
  * 全部終わったことを書いて知らせる。終わりにしなかったら false（ループを続ける）。
  * 終わりと決めた後に「開始」・一時停止された、または待ちの件が足された（追加・再試行）ときは終わりにしない
  */
-async function finish(items: QueueItem[], decidedAt: number): Promise<boolean> {
+async function finish(items: readonly QueueItem[], decidedAt: number): Promise<boolean> {
   let wrote = false;
   await writeEngine({ paused: true, status: 'finished', message: 'すべて終わりました' }, (cur) => {
     wrote = mayFinish(cur, decidedAt);
@@ -273,7 +274,7 @@ async function finish(items: QueueItem[], decidedAt: number): Promise<boolean> {
   if (!wrote) return false;
   // 終わりを書くまでに足された件は、ここで拾って動かし続ける
   // （書いた後に足された件は、足した側が止まっているのを見て「開始」する）
-  if (hasWaiting(await readQueue())) {
+  if (hasWaiting(await peekQueue())) {
     await writeEngine(
       { paused: false, status: 'running', message: '追加された件を続けます' },
       (cur) => cur.paused && cur.status === 'finished',
@@ -318,7 +319,7 @@ async function releaseLinkexPages(): Promise<void> {
 async function runWorker(id: string): Promise<void> {
   for (let first = true; ; first = false) {
     if ((await readEngine()).paused) return;
-    const item = (await readQueue()).find((i) => i.id === id);
+    const item = await readItem(id);
     if (!item) return;
     const waitingState = item.state === 'pending' || item.state === 'retry';
     if (!IN_STORAGE_STATES.includes(item.state) && !(first && waitingState)) return;

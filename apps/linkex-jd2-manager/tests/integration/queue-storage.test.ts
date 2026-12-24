@@ -44,3 +44,49 @@ test('1件の書き換えでは、ほかのかたまりを書かない', async (
     assert.deepEqual(['queue:0', 'queue:1', 'queue:2'].map(w.writes), [0, 0, 1]);
   });
 });
+
+test('1件終わっても、ダウンロード済みの記録の本体は書き直さない。起き直しても重複を省ける', async () => {
+  await withWorld({ files: [...files(2), { ...file('copy'), hash: file('f0').hash }] }, async (w) => {
+    w.linkex.addAccount('u1', 'a');
+    await w.send({ type: 'hashes.import', hashes: { old: { name: 'old.mp4', at: 1 } } });
+    const before = w.writes('downloadedHashes');
+    await w.send({ type: 'queue.remove', id: pendingItem(file('copy')).id });
+    await w.send({ type: 'queue.start' });
+    await w.until('全部ダウンロード中', () => w.queue().every((i) => i.state === 'downloading'));
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    assert.deepEqual(w.hashes().sort(), [file('f0').hash, file('f1').hash, 'old'].sort());
+    assert.equal(w.writes('downloadedHashes'), before);
+    await w.restart();
+    // 足した分だけにある記録も消せて、残りは残る
+    assert.equal(await w.send({ type: 'hashes.remove', hashes: [file('f0').hash] }), 1);
+    assert.deepEqual(w.hashes().sort(), [file('f1').hash, 'old'].sort());
+    await w.send({ type: 'hashes.clear' });
+    assert.deepEqual(w.hashes(), []);
+  });
+});
+
+test('JD2 の一覧を取るのに時間がかかるときは、画面の確認では取り直さずに使い回す', async () => {
+  await withWorld({ files: files(1) }, async (w) => {
+    w.linkex.addAccount('u1', 'a');
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => w.queue()[0].state === 'downloading');
+    await w.send({ type: 'queue.pause' });
+    await w.advance(10_000);
+    const lists = () => w.jd.count('downloadsV2/queryLinks');
+    const before = lists();
+    const release = w.hold('downloadsV2/queryLinks');
+    const first = w.send({ type: 'jd.active' });
+    await w.advance(400);
+    release();
+    assert.equal((await first).active.length, 1);
+    assert.equal(lists(), before + 1);
+    // 0.4秒かかったので、4秒ほどは使い回す
+    await w.advance(2_500);
+    await w.send({ type: 'jd.active' });
+    assert.equal(lists(), before + 1);
+    await w.advance(2_500);
+    await w.send({ type: 'jd.active' });
+    assert.equal(lists(), before + 2);
+  });
+});
