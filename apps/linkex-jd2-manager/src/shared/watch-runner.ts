@@ -95,7 +95,11 @@ export function createWatchRunner(deps: WatchDeps) {
   }
 
   async function doCheck(token: string, background: boolean): Promise<WatchCheckResult> {
-    const res = await walk(token, background);
+    let res = await walk(token, background);
+    // 前は中身があったのに0件なら、読めなかったとみなす（空を基準にすると、次に読めたとき全部が新着になる）
+    if (res.ok && res.files.length === 0 && (await loadWatches()).some((w) => w.token === token && w.knownIds.length > 0)) {
+      res = { ok: false, error: 'watch_empty' };
+    }
     const at = now();
     if (!res.ok) {
       const error = res.error;

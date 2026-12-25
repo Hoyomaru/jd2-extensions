@@ -6,6 +6,7 @@
  * これらで分け合う実行中の状態は engine-runtime.ts にある。
  */
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
+import { Jd2ConnectionError } from '../shared/jd2-request';
 import { type EngineState, FINISHED_STATES, isHeld, type QueueItem } from '../shared/queue';
 import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, requeueBeforeSwitch } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
@@ -82,14 +83,23 @@ export function kick(): void {
     });
 }
 
-export async function start(): Promise<void> {
+/**
+ * 処理を始める。もう動いていれば、続きを拾わせるだけにする（始め直すと、転送量の上限待ちなどの状態を捨て、
+ * 裏の埋め込みページも作り直してしまう。JD2 が一時的に応えないだけで、処理全体を止めてしまうこともある）。
+ * auto は、見張りの新着による自動の開始。JD2 が起動していなければ、つながったときに始める
+ */
+export async function start({ auto = false } = {}): Promise<void> {
+  const engine = await readEngine();
+  if (!engine.paused && engine.status !== 'crashed') return kick();
   // JD2 が起動していないまま始めると、件が進んでから（保存してから取る件は Linkex にコピーを作ってから）
   // 数分後にやっと止まるので、始める前に確かめる
   try {
     await pingJd();
   } catch (e) {
     const reason = errorText(e);
-    await writeEngine({ paused: true, status: 'stopped', message: `開始できません: ${reason}` });
+    const waitJd = auto && e instanceof Jd2ConnectionError && (await loadSettings()).autoResumeJd;
+    const message = `開始できません: ${reason}${waitJd ? '。JD2につながったら、自動で開始します' : ''}`;
+    await writeEngine({ paused: true, status: 'stopped', message, ...(waitJd ? { waitingFor: 'jd' as const } : {}) });
     await logEvent('error', `開始できません: ${reason}`);
     throw new Error(reason);
   }
@@ -141,11 +151,14 @@ async function runLoop(): Promise<void> {
       storageFullError = null;
       throw e;
     }
+    const changed = nextEngineChange();
     const engine = await readEngine();
     if (engine.paused) {
-      // 動いている担当が区切りのよいところで止まるのを待つ
-      await Promise.allSettled(workers.values());
-      return;
+      if (workers.size === 0) return;
+      // 動いている担当が区切りのよいところで止まるのを待つ。待っている間に「開始」されたら、すぐ周回に戻る
+      // （担当は止まらずに続きを進めるので、終わるのを待つと、JD2 の完了を取り込めず空きを待ち続けることがある）
+      await Promise.race([Promise.allSettled(workers.values()), changed]);
+      continue;
     }
 
     const settings = await loadSettings();

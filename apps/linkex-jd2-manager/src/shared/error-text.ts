@@ -12,6 +12,9 @@ const TEXTS: Record<string, string> = {
     'Linkexのページの部品が見つかりません。Linkexのタブを読み込み直してください（続くときはLinkex側の仕様が変わった可能性があります）',
   client_not_found:
     'Linkexのページの通信部品が見つかりません。Linkexのタブを読み込み直してください（続くときはLinkex側の仕様が変わった可能性があります）',
+  bad_list:
+    'Linkexの一覧が思っていない形で返りました。しばらくしてから、もう一度試してください（続くときはLinkex側の仕様が変わった可能性があります）',
+  watch_empty: '前はファイルがあったのに、0件で返りました（共有が空になったか、Linkexが一時的に中身を返せていません）',
   no_response: '拡張機能の裏側が応答しません。edge://extensions でこの拡張機能を再読み込みしてください',
   frame_unavailable:
     '裏の埋め込みページが今は使えず、開いているLinkexのドライブのタブもありません。Linkexにログインしているか確かめてください',

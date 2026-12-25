@@ -19,7 +19,7 @@ const runner = createWatchRunner({
   walk: (token, { background }) => walkShareInTab(token, { fresh: true, noNewTab: background }),
   addToQueue: addWalkedToQueue,
   readEngine,
-  start,
+  start: () => start({ auto: true }),
   notify,
   log: logEvent,
   intervalHours: async () => (await loadSettings()).watchIntervalHours,
