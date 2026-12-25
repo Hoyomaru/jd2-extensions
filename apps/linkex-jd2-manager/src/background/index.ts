@@ -4,7 +4,7 @@ import { setSharePriority } from '../shared/scheduler';
 import { removePlan, retryPatch, sharedCopies } from '../shared/item-transitions';
 import { loadSettings, saveSettings } from './settings-store';
 import { closeUnusedPages, kick, pause, resumeAfterJdDown, start } from './engine';
-import { refreshDownloads } from './jd-monitor';
+import { refreshDownloads, resumeHeld } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
 import { getInfo, queryLinks, totalSpeed } from './jd2';
@@ -216,6 +216,7 @@ const handlers: Handlers = {
       }
       return n;
     }),
+  'queue.resumeHeld': () => resumeHeld(),
   'queue.prioritize': (req) => mutateQueue((items) => setSharePriority(items, req.token, req.on)),
   'queue.remove': (req) => mutateQueue((items) => removeItems(items, new Set([req.id]))),
   'queue.removeMany': (req) => mutateQueue((items) => removeItems(items, new Set(req.ids))),

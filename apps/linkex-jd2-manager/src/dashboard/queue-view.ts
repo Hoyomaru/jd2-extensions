@@ -5,6 +5,7 @@ import {
   EVENTS_KEY,
   GROUP_LABELS,
   GROUP_OF,
+  isHeld,
   STATE_LABELS,
   summarizeQueue,
   type EngineState,
@@ -28,8 +29,11 @@ import { normalizeWatches, WATCHES_KEY } from '../shared/share-watch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-type Filter = 'all' | QueueGroup;
-const FILTERS: Filter[] = ['all', 'active', 'waiting', 'error', 'done', 'skipped'];
+/** held は、JD2 で無効・スキップにされて止まっている件（「処理中」の一部なので、別に絞り込めるようにする） */
+type Filter = 'all' | 'held' | QueueGroup;
+const FILTERS: Filter[] = ['all', 'active', 'held', 'waiting', 'error', 'done', 'skipped'];
+const inFilter = (item: QueueItem, filter: Filter) =>
+  filter === 'all' || (filter === 'held' ? isHeld(item) : GROUP_OF[item.state] === filter);
 /** 一覧の中での並び順。動いているもの・失敗を上に出す */
 const ORDER: Record<QueueGroup, number> = { active: 0, error: 1, waiting: 2, done: 3, skipped: 4 };
 /** 1つの共有の中で、最初に表示する件数（多すぎると重くなるため） */
@@ -153,7 +157,22 @@ export function setupQueueView() {
     scheduleRender(0);
   });
   run($('retry-failed'), () => must(send({ type: 'queue.retryFailed' })));
+  run($('resume-held'), async () => {
+    const res = await send({ type: 'queue.resumeHeld' });
+    if (!res.ok) throw new Error(res.error);
+    showNotice(
+      res.data
+        ? `JD2で止まっていた ${res.data}件を再開しました（JD2の設定などでまた止まるときは、JD2の画面で理由を確かめてください）`
+        : 'JD2で止まっている件はもうありません（数秒で表示も変わります）',
+    );
+  });
   run($('queue-clear'), () => must(send({ type: 'queue.clearFinished' })), { confirm: 'もう一度押すと外します' });
+
+  // タブの「キュー」に付く失敗の数を押したら、失敗だけに絞る
+  $('tab-badge-error').addEventListener('click', (ev) => {
+    ev.preventDefault();
+    location.hash = 'queue-error';
+  });
 
   // ---------- 処理ログ ----------
   run($('events-clear'), () => must(send({ type: 'events.clear' })), { confirm: 'もう一度押すと消します' });
@@ -300,21 +319,34 @@ export function setupQueueView() {
     badge.hidden = s.counts.error === 0;
     badge.textContent = String(s.counts.error);
     badge.setAttribute('aria-label', `失敗 ${s.counts.error}件`);
+    badge.title = '失敗の一覧を出す';
     const retry = $<HTMLButtonElement>('retry-failed');
     retry.hidden = s.counts.error === 0;
     retry.textContent = `失敗 ${s.counts.error}件をすべて再試行`;
     return s;
   }
 
+  /** JD2 で止まっている件の数。変わったら「再開」のボタンも合わせる */
+  function renderHeld(): number {
+    const held = items.filter(isHeld).length;
+    const button = $<HTMLButtonElement>('resume-held');
+    button.hidden = held === 0;
+    if (!button.disabled) button.textContent = `止まっている ${held}件を再開`;
+    return held;
+  }
+
   function renderFilters(counts: Record<QueueGroup, number>, total: number) {
+    const held = renderHeld();
     const box = $('filters');
     // 処理中は何度も描き直すので、札を選んでいた（キーボードで動いていた）ら、描き直した後も同じ札に戻す
     const active = document.activeElement as HTMLElement | null;
     const focused = active && box.contains(active) ? active.dataset.focusKey : undefined;
     box.replaceChildren(
-      ...FILTERS.map((f) => {
-        const n = f === 'all' ? total : counts[f];
-        const chip = el('button', `chip${filter === f ? ' active' : ''}`, f === 'all' ? 'すべて' : GROUP_LABELS[f]);
+      // 止まっている件は、あるとき（か、選んでいるとき）だけ札を出す
+      ...FILTERS.filter((f) => f !== 'held' || held > 0 || filter === 'held').map((f) => {
+        const n = f === 'all' ? total : f === 'held' ? held : counts[f];
+        const label = f === 'all' ? 'すべて' : f === 'held' ? 'JD2で停止中' : GROUP_LABELS[f];
+        const chip = el('button', `chip${filter === f ? ' active' : ''}`, label);
         // 選ばれているかを、色だけでなく読み上げでも伝える
         chip.setAttribute('aria-pressed', String(filter === f));
         chip.dataset.focusKey = `filter:${f}`;
@@ -352,7 +384,7 @@ export function setupQueueView() {
     const visible: { token: string; all: QueueItem[]; shown: QueueItem[] }[] = [];
     for (const [token, all] of ordered) {
       const shown = all
-        .filter((i) => (filter === 'all' || GROUP_OF[i.state] === filter) && matches(i))
+        .filter((i) => inFilter(i, filter) && matches(i))
         .sort((a, b) => ORDER[GROUP_OF[a.state]] - ORDER[GROUP_OF[b.state]]);
       if (shown.length > 0) visible.push({ token, all, shown });
     }
@@ -670,6 +702,16 @@ export function setupQueueView() {
   return {
     /** 画面上部のお知らせに出す（どのタブを見ていても見える） */
     showNotice,
+    /** 絞り込みを切り替える（知らない名前なら何もしない）。絞り込んだ件のある共有は、閉じていても開く */
+    showFilter(name: string) {
+      const next = FILTERS.find((f) => f === name);
+      if (!next) return;
+      filter = next;
+      search = '';
+      $<HTMLInputElement>('queue-search').value = '';
+      for (const i of items) if (inFilter(i, next)) openState.set(i.shareToken, true);
+      scheduleRender(0);
+    },
     /** 転送量が取れたら見積もりに使う */
     setTraffic(t: TrafficInfo | null) {
       traffic = t;

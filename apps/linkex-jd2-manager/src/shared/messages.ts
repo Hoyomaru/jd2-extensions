@@ -43,6 +43,8 @@ export type Request =
   /** 共有に「先に落とす」を付ける（on: false で外す） */
   | { type: 'queue.prioritize'; token: string; on: boolean }
   | { type: 'queue.clearFinished' }
+  /** JD2 で無効・スキップにされて止まっている件を、まとめて有効に戻す */
+  | { type: 'queue.resumeHeld' }
   | { type: 'settings.get' }
   /** Linkex Web版に覚えさせてあるアカウントの一覧と、拡張機能の記録 */
   | { type: 'accounts.list' }
@@ -106,6 +108,8 @@ export interface ResponseMap {
   /** 書き換えた件数 */
   'queue.prioritize': number;
   'queue.clearFinished': void;
+  /** 有効に戻した件数 */
+  'queue.resumeHeld': number;
   'settings.get': Settings;
   'settings.set': Settings;
   'accounts.list': AccountsView;

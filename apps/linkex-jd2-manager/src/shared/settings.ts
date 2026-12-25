@@ -61,6 +61,8 @@ export interface Settings {
    * 何万件も残すとログが何十GBにもなり、JD2 も重くなる
    */
   tidyJdList: boolean;
+  /** 全部終わった共有（失敗が無く、見張ってもいないもの）を、キューの一覧から自動で外す */
+  autoClearShares: boolean;
   /** 見張っている共有を読み直す間隔（時間） */
   watchIntervalHours: number;
   /** 同じ共有のページを2つ以上開いたら、最初に開いたタブだけを残して閉じる */
@@ -87,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accountsDisabled: [],
   autoResumeJd: true,
   tidyJdList: true,
+  autoClearShares: false,
   watchIntervalHours: 3,
   closeDuplicateTabs: true,
   closeTabAfterAdd: false,

@@ -46,9 +46,15 @@ setupTabsView(showError);
 
 // ---------- タブ ----------
 const TABS = ['queue', 'watch', 'tabs', 'log', 'settings'];
+/** #queue-error・#queue-held のように、キューの絞り込みまで指すことがある（通知や「失敗」の札から開いたとき） */
 function showTab() {
-  const name = location.hash.slice(1);
+  const [name, filter] = location.hash.slice(1).split('-');
   const tab = TABS.includes(name) ? name : 'queue';
+  if (tab === 'queue' && filter) {
+    queueView.showFilter(filter);
+    // 同じ所をもう一度押しても効くように、絞り込みの分は消しておく
+    history.replaceState(null, '', '#queue');
+  }
   for (const p of document.querySelectorAll<HTMLElement>('[data-page]')) p.hidden = p.dataset.page !== tab;
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((a) => {
     const active = a.dataset.tab === tab;
@@ -172,6 +178,7 @@ async function loadSettingsIntoForm() {
   (form.elements.namedItem('autoStartOnAdd') as HTMLInputElement).checked = s.autoStartOnAdd;
   (form.elements.namedItem('autoResumeJd') as HTMLInputElement).checked = s.autoResumeJd;
   (form.elements.namedItem('tidyJdList') as HTMLInputElement).checked = s.tidyJdList;
+  (form.elements.namedItem('autoClearShares') as HTMLInputElement).checked = s.autoClearShares;
   (form.elements.namedItem('closeDuplicateTabs') as HTMLInputElement).checked = s.closeDuplicateTabs;
   (form.elements.namedItem('closeTabAfterAdd') as HTMLInputElement).checked = s.closeTabAfterAdd;
   formDirty = false;
@@ -197,6 +204,7 @@ form.addEventListener('submit', async (ev) => {
     autoStartOnAdd: v('autoStartOnAdd').checked,
     autoResumeJd: v('autoResumeJd').checked,
     tidyJdList: v('tidyJdList').checked,
+    autoClearShares: v('autoClearShares').checked,
     closeDuplicateTabs: v('closeDuplicateTabs').checked,
     closeTabAfterAdd: v('closeTabAfterAdd').checked,
   };

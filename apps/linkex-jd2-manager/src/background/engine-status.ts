@@ -94,6 +94,10 @@ export async function noticeFinishedShares(items: readonly QueueItem[]): Promise
     if (skipped) detail.push(`省略 ${skipped}件`);
     if (errors) detail.push(`失敗 ${errors}件`);
     await logEvent(errors ? 'warn' : 'info', `共有「${name}」が終わりました: ${detail.join('・')}`);
-    await notify(`share:${token}`, `「${name}」が終わりました${errors ? `（失敗 ${errors}件）` : ''}`, detail.join('・'));
+    await notify(
+      `${errors ? 'share-error' : 'share'}:${token}`,
+      `「${name}」が終わりました${errors ? `（失敗 ${errors}件）` : ''}`,
+      detail.join('・'),
+    );
   }
 }

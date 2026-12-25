@@ -12,6 +12,7 @@ import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, reque
 import { loadSettings } from './settings-store';
 import { api } from './api';
 import { advanceSwitch, currentAccountLabel, maybeResume, onTrafficExhausted, watchAccounts } from './account-switch';
+import { clearFinishedShares } from './clear-shares';
 import { handleFailure, TRAFFIC_ITEM_NOTE } from './engine-failures';
 import { IDLE_WAIT_MS, resetRuntime, runtime, sleep, TRAFFIC_RECHECK_MS } from './engine-runtime';
 import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
@@ -165,7 +166,8 @@ async function runLoop(): Promise<void> {
     }
 
     const settings = await loadSettings();
-    if (Date.now() - runtime.downloadsRefreshedAt >= DOWNLOADS_REFRESH_MS) {
+    const refreshed = Date.now() - runtime.downloadsRefreshedAt >= DOWNLOADS_REFRESH_MS;
+    if (refreshed) {
       runtime.downloadsRefreshedAt = Date.now();
       await refreshDownloads();
     }
@@ -185,6 +187,8 @@ async function runLoop(): Promise<void> {
     }
     if (settings.notifyEachShare) await noticeFinishedShares(items);
     await noticeHeld(items);
+    // 共有ごとの知らせを出した後で外す（先に外すと、終わったことに気づけない）
+    if (refreshed) await clearFinishedShares(items);
 
     // 自分のストレージに残ったコピー（時間切れの後に遅れてできたもの・削除の途中で止まったものなど）を片付ける。
     // Linkex側で処理中の件があると、保存したばかりのコピーを消してしまうので、手が空いているときだけ
@@ -302,14 +306,16 @@ async function finish(items: readonly QueueItem[], decidedAt: number): Promise<b
     'info',
     `キューの処理がすべて終わりました${frozen ? `（凍結されたLinkexのタブを読み込み直した回数 ${frozen}回）` : ''}`,
   );
-  const done = items.filter((i) => i.state === 'done').length;
+  const done = items.filter((i) => i.state === 'done').length + runtime.clearedDone;
   const errors = items.filter((i) => i.state === 'error').length;
+  // 失敗があるときは、押すと失敗の一覧を開く（notify.ts）
   await notify(
-    'finished',
+    errors ? 'finished-error' : 'finished',
     errors ? `終わりました（失敗 ${errors}件）` : 'すべて終わりました',
     `完了 ${done}件${errors ? `・失敗 ${errors}件。専用ページで再試行できます` : ''}`,
   );
   inBackground('完了した件をJD2の一覧から外す', tidyRest());
+  inBackground('終わった共有を一覧から外す', clearFinishedShares(items));
   inBackground('裏のページ・固定タブを閉じる', releaseLinkexPages('すべて終わったので'));
   return true;
 }

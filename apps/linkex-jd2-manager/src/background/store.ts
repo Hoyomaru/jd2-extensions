@@ -207,6 +207,24 @@ export function updateSeeingAll<P extends Partial<QueueItem>>(id: string, fn: (i
   );
 }
 
+/** pick が選んだ共有の件を、まとめてキューから外す。外した件を返す（ほかの件は写さない） */
+export function removeShares(pick: (items: readonly QueueItem[]) => ReadonlySet<string>): Promise<QueueItem[]> {
+  return commitQueue(
+    (items) => {
+      const tokens = pick(items);
+      const removed: QueueItem[] = [];
+      let kept = 0;
+      for (const item of items) {
+        if (tokens.has(item.shareToken)) removed.push(item);
+        else items[kept++] = item;
+      }
+      items.length = kept;
+      return removed;
+    },
+    (items) => items.slice(),
+  );
+}
+
 export function updateItem(id: string, patch: Partial<QueueItem>): Promise<QueueItem | null> {
   return updateWith(id, () => patch);
 }

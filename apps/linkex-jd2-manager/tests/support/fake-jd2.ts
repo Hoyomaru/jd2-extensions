@@ -128,6 +128,10 @@ export function createFakeJd2() {
       case 'downloadsV2/setEnabled':
         for (const link of pick(jd.downloads, params[1])) link.enabled = Boolean(params[0]);
         return null;
+      case 'downloadsV2/unskip':
+        for (const link of pick(jd.downloads, [...params[0], ...params[1]]))
+          Object.assign(link, { skipped: false, running: true, speed: 1_000 });
+        return true;
       case 'downloadsV2/forceDownload':
         return null;
       case 'downloadcontroller/start':

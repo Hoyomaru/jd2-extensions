@@ -250,3 +250,30 @@ test('ポップアップから開始でき、終わった知らせが出る', as
   await expect(popup.locator('body')).toContainText('すべて終わりました');
   expect(errors).toEqual([]);
 });
+
+test('JD2 で止まった件・失敗した件だけに絞り込み、止まった件をまとめて再開できる', async ({ linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  await addShare(dashboard);
+  await expect.poll(() => jd2.jd.downloads.length).toBe(2);
+  const stopped = jd2.jd.downloads.find((l) => l.name === 'a.mp4');
+  Object.assign(stopped, { skipped: true, running: false, speed: 0 });
+  const chip = dashboard.locator('#filters .chip', { hasText: 'JD2で停止中' });
+  await expect(chip).toHaveText(/1/, { timeout: 15_000 });
+  await chip.click();
+  await expect(dashboard.locator('#queue-groups li.item')).toHaveCount(1);
+  await expect(dashboard.locator('#queue-groups li.item')).toContainText('a.mp4');
+
+  await dashboard.getByRole('button', { name: '止まっている 1件を再開' }).click();
+  await expect(dashboard.locator('#notice-text')).toContainText('1件を再開しました');
+  expect(stopped.skipped).toBe(false);
+  await expect(dashboard.locator('#resume-held')).toBeHidden({ timeout: 15_000 });
+
+  // 通知を押したときと同じ場所を開くと、失敗だけに絞り込む
+  await dashboard.evaluate(() => {
+    location.hash = 'queue-error';
+  });
+  await expect(dashboard.locator('#filters .chip.active')).toContainText('失敗');
+  await expect(dashboard.locator('#queue-empty')).toHaveText('条件に合うファイルはありません。');
+  expect(new URL(dashboard.url()).hash).toBe('#queue');
+});

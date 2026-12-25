@@ -44,6 +44,8 @@ export interface Runtime {
   sendingNow: number;
   /** 前の周回で、まだ終わっていない件があった共有（共有1つ分が終わったら知らせるため） */
   openShares: Set<string>;
+  /** 「開始」してから、終わった共有ごと一覧から外した完了の件数（全部終わったときの知らせに足す） */
+  clearedDone: number;
   /**
    * 転送量が尽きて、Linkex のアカウントを切り替える準備中
    * （新しい件を始めず、保存済みのコピーは消して取り直し、Linkex 側で処理中の件が片付くのを待つ）
@@ -67,6 +69,7 @@ export const runtime: Runtime = {
   heldNotice: null,
   sendingNow: 0,
   openShares: new Set(),
+  clearedDone: 0,
   switching: null,
   resumeHint: null,
 };
@@ -113,6 +116,7 @@ export function resetRuntime(): void {
   runtime.cleanedAt = 0;
   runtime.stall = null;
   runtime.heldNotice = null;
+  runtime.clearedDone = 0;
   runtime.switching = null;
   runtime.resumeHint = null;
 }

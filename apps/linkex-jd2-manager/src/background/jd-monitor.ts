@@ -4,12 +4,12 @@
 import { jdLinkState, mayTidy, missingConfirmMs, TIDY_BATCH } from '../shared/jd2-status';
 import { keepOnlyKeys } from '../shared/prune';
 import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch } from '../shared/jd-watch';
-import type { QueueItem } from '../shared/queue';
+import { isHeld, type QueueItem } from '../shared/queue';
 import { loadSettings } from './settings-store';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
 import { errorText } from '../shared/error-text';
-import { discardLinks, forgetFinishedLinks, nudgeLinks, queryLinks } from './jd2';
+import { discardLinks, forgetFinishedLinks, nudgeLinks, queryLinks, resumeLinks } from './jd2';
 import { notify } from './notify';
 import { logEvent, logEvents, peekQueue, readEngine, rememberHashes, updateItems } from './store';
 
@@ -191,6 +191,17 @@ async function doRefreshDownloads(): Promise<void> {
     await logEvent('warn', `JD2の一覧から外せませんでした: ${errorText(e)}`);
   }
   await tidyFinished(finished);
+}
+
+/** JD2 で無効・スキップにされて止まっている件を、まとめて有効に戻す。戻した数を返す */
+export async function resumeHeld(): Promise<number> {
+  const ids = (await peekQueue()).filter((i) => isHeld(i) && i.jdId).map((i) => i.jdId!);
+  // メモが古いことがあるので、今も止まっているものだけにする
+  const held = (await queryLinks(ids)).filter((l) => jdLinkState(l, null) === 'held');
+  if (held.length === 0) return 0;
+  await resumeLinks(held);
+  await logEvent('info', `JD2で無効・スキップにされていた ${held.length}件を有効に戻しました`);
+  return held.length;
 }
 
 /**
