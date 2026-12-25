@@ -446,3 +446,38 @@ test('送信履歴・未送信・パスワードを書くのは send.ts だけ�
     assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /storage\.(local|sync)\.(set|remove|clear)\b/, file);
   }
 });
+
+test('未送信に取ってある URL を手で送れたら、未送信から除く（フォルダ全体を送れたら、その中のファイルも）', async () => {
+  jd.online = false;
+  await send({ urls: ['https://gofile.io/d/Keep11', 'https://gofile.io/d/Sent11#file=f1'] });
+  await send({ urls: ['https://gofile.io/d/Sent11'] });
+  assert.equal(local().unsent.length, 2);
+  jd.online = true;
+  assert.deepEqual(await send({ urls: ['https://gofile.io/d/Sent11'] }), { ok: true });
+  await waitFor(() => local().unsent?.length === 1);
+  assert.deepEqual(local().unsent[0].urls, ['https://gofile.io/d/Keep11']);
+  assert.deepEqual(await send({ urls: ['https://gofile.io/d/Keep11'] }), { ok: true });
+  await waitFor(() => local().unsent === undefined);
+  assert.equal(chrome.alarms.names.has('cnlResend'), false);
+});
+
+test('24 時間たったパスワードは、1 時間ごとの掃除で storage から消す', async () => {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  local().pagePasswords = { Old111: { p: 'secret', t: now - DAY - 1 }, New111: { p: 'fresh', t: now } };
+  const entry = { id: 'a', at: now - DAY - 1, urls: [PAGE], password: 'secret', dir: '', autoStart: false, page: PAGE };
+  local().unsent = [entry];
+  chrome.alarms.onAlarm.emit({ name: 'pruneLog' });
+  await waitFor(() => !JSON.stringify(local()).includes('secret'));
+  assert.deepEqual(Object.keys(local().pagePasswords), ['New111']);
+  assert.deepEqual(local().unsent[0].urls, [PAGE]);
+
+  local().pagePasswords = { Old111: { p: 'secret', t: now - DAY - 1 } };
+  chrome.runtime.onStartup.emit();
+  await waitFor(() => local().pagePasswords === undefined);
+});
+
+test('一度に送れる数を超えたら、そのことが分かる文で断る', async () => {
+  const urls = Array.from({ length: 1001 }, (_, i) => `https://gofile.io/d/Many${i}`);
+  assert.match((await send({ urls })).error, /1000 件まで.*1001 件/);
+});

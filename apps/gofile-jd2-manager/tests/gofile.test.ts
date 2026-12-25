@@ -40,6 +40,8 @@ test('contentIdFromUrl: 対象外は null', () => {
 
 test('タイトルの判定: 読み込み中・不存在', () => {
   assert.equal(gofile.isLoadingTitle('Files · Gofile'), true);
+  assert.equal(gofile.isLoadingTitle('Files'), true);
+  assert.equal(gofile.isLoadingTitle('Files 2024 · Gofile'), false);
   assert.equal(gofile.isLoadingTitle('My Folder · Gofile'), false);
   assert.equal(gofile.isLoadingTitle(''), false);
   assert.equal(gofile.isLoadingTitle(undefined), false);
@@ -302,4 +304,13 @@ test('済みの記録: ID と時刻の形が違うものは数えて捨て、知
 test('済みの記録: 合わせる時は新しい時刻を残し、上限を超えたら古いものから消す', () => {
   const r = settings.mergeDone({ Aaa111: 5, Bbb222: 5 }, { Bbb222: 9, Ccc333: 1, Aaa111: 1 }, 2);
   assert.deepEqual(r, { done: { Bbb222: 9, Aaa111: 5 }, added: 1, updated: 1 });
+});
+
+test('ハイフン入りの ID（UUID の形）を、途中で切らずに読む', () => {
+  const id = '2fb5c3e1-0a1b-4c2d-8e3f-1234567890ab';
+  assert.equal(gofile.contentIdFromUrl(`https://gofile.io/d/${id}`), id);
+  assert.deepEqual(gofile.parseGofileList(`前 https://gofile.io/d/${id}、次 gofile.io/d/AbC123-続き`).urls, [
+    `https://gofile.io/d/${id}`,
+    'https://gofile.io/d/AbC123',
+  ]);
 });

@@ -203,6 +203,7 @@ function renderLog(): void {
 
   const items = visibleEntries();
   button('clear').disabled = !log.length;
+  button('reopenAll').disabled = !items.length;
 
   const ul = $('log');
   ul.textContent = '';
@@ -248,7 +249,6 @@ function renderLog(): void {
     li.append(tag, info, btn);
     ul.append(li);
   }
-  button('reopenAll').disabled = !visibleEntries().length;
 }
 
 const visibleEntries = () => (filter === 'all' ? log : log.filter((e) => e.reason === filter));

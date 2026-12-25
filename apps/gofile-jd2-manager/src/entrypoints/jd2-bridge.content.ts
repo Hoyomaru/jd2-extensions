@@ -42,7 +42,13 @@ function main(): void {
   async function onRequest(data: unknown): Promise<void> {
     const { id, type, ...payload } = (data ?? {}) as { id?: unknown; type?: unknown; [k: string]: unknown };
     if (typeof id !== 'number' || !PAGE_REQUESTS.includes(type as (typeof PAGE_REQUESTS)[number])) return;
-    const reply = await browser.runtime.sendMessage({ ...payload, type }).catch(() => ({ error: NO_REPLY }));
+    let reply: unknown;
+    try {
+      reply = await browser.runtime.sendMessage({ ...payload, type });
+    } catch {
+      // 拡張機能を更新した後の古いページでは、呼んだ時点で例外になる（runtime がもう無い）
+      reply = { error: NO_REPLY };
+    }
     post({ id, reply });
   }
 
