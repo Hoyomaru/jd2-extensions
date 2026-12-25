@@ -1,6 +1,7 @@
+import { apiList } from '../shared/api-list';
 import { sleep } from '../shared/async';
 import { judgeLogin } from '../shared/auth';
-import { linkexFailureText } from '../shared/error-text';
+import { describeError, errorText, linkexFailureText } from '../shared/error-text';
 import { bindLinkexApi } from '../shared/linkex-endpoints';
 import {
   ACCOUNT_CHANGED,
@@ -111,7 +112,12 @@ export async function collectPages(fetchPage: (page: number) => Promise<any>, ma
   const all: any[] = [];
   for (let page = 1; page <= maxPages; page++) {
     const data = await fetchPage(page);
-    const list = Array.isArray(data?.list) ? data.list : [];
+    let list: any[];
+    try {
+      list = apiList(data);
+    } catch (e) {
+      throw new LinkexError(describeError(errorText(e)));
+    }
     all.push(...list);
     const pg = data?.pagination;
     const hasNext = pg ? Boolean(pg.hasNext ?? (pg.totalPages && page < pg.totalPages)) : list.length >= 100;

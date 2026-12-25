@@ -576,3 +576,84 @@ test('一時停止中に再起動しても、勝手に始めない', async () =>
     assert.equal(w.jd.handed.length, 0);
   });
 });
+
+// ---------- 開始・一時停止のやり直し ----------
+
+test('動いている最中に「開始」しても始め直さず、転送量の上限待ちも、JD2 の一時的な不調も、そのまま続ける', async () => {
+  await withWorld({ files: [file('a')] }, async (w) => {
+    w.linkex.addAccount('u1', 'A', { used: 100, total: 100 });
+    await w.send({ type: 'queue.start' });
+    await w.until('上限待ち', () => w.engine().status === 'waiting');
+    const checks = w.linkex.count('traffic');
+    await w.send({ type: 'queue.start' });
+    await w.advance(5_000);
+    assert.equal(w.linkex.count('traffic'), checks);
+    assert.equal(w.log().filter((m) => m === '処理を開始しました').length, 1);
+
+    // JD2 につながらなくても、動いている処理は止めない
+    w.jd.online = false;
+    await w.send({ type: 'queue.start' });
+    assert.equal(w.engine().paused, false);
+  });
+});
+
+test('空きを待っている担当がいるまま一時停止して、すぐ開始しても、続きを進める', async () => {
+  const settings = { ...VIA_STORAGE, maxDownloads: 1, prefetchItems: 2 };
+  await withWorld({ files: [file('a'), file('b')], settings }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'queue.start' });
+    await w.until('b は空き待ち', () => states(w).includes('downloading') && states(w).includes('copied'));
+    await w.send({ type: 'queue.pause' });
+    await w.send({ type: 'queue.start' });
+    w.jd.finishAll();
+    await w.until('もう1件も渡す', () => w.jd.handed.length === 2);
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    assert.ok(allIn(w, 'done'));
+  });
+});
+
+test('自分のファイルの一覧が思っていない形で返ったら、保存に進まずに待つ', async () => {
+  await withWorld({ files: [file('a')], settings: VIA_STORAGE }, async (w) => {
+    const me = w.linkex.addAccount('u1', 'A');
+    me.files.push(ownFile('a'));
+    let broken = true;
+    w.linkex.override = (call) =>
+      broken && call.name === 'myFiles' ? { status: 200, headers: {}, body: { code: 0, message: 'ok', data: {} } } : null;
+    await w.send({ type: 'queue.start' });
+    await w.advance(20_000);
+    assert.equal(w.linkex.count('copyFromShare'), 0);
+    assert.equal(w.item('a').attempts, 0);
+    assert.ok(w.log().some((m) => m.includes('思っていない形')));
+
+    broken = false;
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+    assert.deepEqual(
+      me.files.map((f) => f.id),
+      ['own-a'],
+    );
+  });
+});
+
+// ---------- 見張りからの自動の開始 ----------
+
+test('JD2 が起動していない間に見張りの新着が来たら、JD2 につながったときに始める', async () => {
+  await withWorld({ files: [file('a')] }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+
+    await w.send({ type: 'watch.add', text: 'https://linkex.io/f/share1', mode: 'start' });
+    w.linkex.shares.get('share1')!.files.push(file('b'));
+    w.jd.online = false;
+    await w.send({ type: 'watch.check' });
+    await w.until('止まる', () => w.engine().status === 'stopped');
+    assert.match(w.engine().message, /自動で開始します/);
+
+    w.jd.online = true;
+    await w.tick();
+    await w.until('新着を渡す', () => w.item('b').state === 'downloading');
+  });
+});

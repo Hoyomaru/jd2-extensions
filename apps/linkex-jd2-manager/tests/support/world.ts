@@ -256,6 +256,14 @@ function answerFrame(linkex: FakeLinkex, body: any): unknown {
         authEntries: [],
       };
     }
+    case 'walk': {
+      const share = linkex.shares.get(body.token);
+      if (!share) return { ok: false, error: 'not found' };
+      const files = share.files.map((f) => ({ id: f.id, name: f.name, size: f.size, hash: f.hash, folders: [] }));
+      return { ok: true, shareName: share.name, files, requests: 1 };
+    }
+    case 'progress':
+      return null;
     case 'accounts':
       if (linkex.hideAccounts) return null;
       return {

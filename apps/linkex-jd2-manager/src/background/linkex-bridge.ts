@@ -1,5 +1,6 @@
 import type { AccountsSnapshot } from '../shared/accounts';
 import { driveClient, walkClient } from '../content/linkex-client';
+import { apiList } from '../shared/api-list';
 import { REFRESH_TOKEN_MEMORY_MS } from '../shared/accounts';
 import { ACCOUNT_CHANGED, parseRetryAfter, rateLimitWait } from '../shared/linkex-transient';
 import { WALK_MAX_DEPTH, WALK_MAX_PAGES, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
@@ -178,7 +179,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
 
     /** 1ページ分を、そのフォルダのファイルとサブフォルダに分ける */
     const split = (job: Job, data: any) => {
-      const list: any[] = Array.isArray(data?.list) ? data.list : [];
+      const list = apiList(data);
       const own: WalkedFile[] = [];
       const subs: Job[] = [];
       for (const item of list) {
@@ -251,7 +252,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       const items: any[] = [];
       for (let page = 1; page <= WALK_MAX_PAGES; page++) {
         const data = await fetchPage({ id, folders: [], depth: 0 }, page);
-        const list: any[] = Array.isArray(data?.list) ? data.list : [];
+        const list = apiList(data);
         items.push(
           ...list.map((item) =>
             item && typeof item === 'object' && item.file && typeof item.file === 'object' ? item.file : item,

@@ -57,3 +57,8 @@ test('読み切れなかったことを知らせる文', () => {
   assert.match(truncatedText({ deepFolders: 2, pagedFolders: 0 }) ?? '', /30段より深いフォルダ 2個の中/);
   assert.match(truncatedText({ deepFolders: 1, pagedFolders: 3 }) ?? '', /500ページを超えるフォルダ 3個の続き/);
 });
+
+test('一覧が思っていない形で返ったら、空の共有とみなさず失敗にする', async () => {
+  fakeShare(() => ({ files: [] }) as never);
+  assert.deepEqual(await linkexBridgeWalkShare('t', 2), { ok: false, error: 'bad_list', detail: null });
+});

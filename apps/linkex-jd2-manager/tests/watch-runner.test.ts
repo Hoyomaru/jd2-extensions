@@ -442,3 +442,27 @@ test('見回り: Linkex のページがエラー画面（ネットが切れた�
     [error, error],
   );
 });
+
+test('前は中身があったのに0件で返ったら、読めなかったとみなして基準を変えない', async () => {
+  let files: WalkedFile[] = [];
+  const { runner, calls, watches } = setup({
+    watches: [watching('start', ['1', '2'])],
+    walk: async () => ok(files),
+    engine: finished,
+  });
+  const [res] = await runner.checkWatchesNow('T');
+  assert.equal(res.error, 'watch_empty');
+  assert.deepEqual(watches()[0].knownIds, ['1', '2']);
+
+  // 次に読めたとき、前からあるファイルは新着にしない
+  files = [file('1'), file('2')];
+  await runner.checkWatchesNow('T');
+  assert.equal(calls.added.length, 0);
+  assert.equal(calls.starts, 0);
+});
+
+test('もともと空の共有は、0件のままでも失敗にしない', async () => {
+  const { runner, watches } = setup({ watches: [watching('start', [])], walk: async () => ok([]) });
+  await runner.checkWatchesNow('T');
+  assert.equal(watches()[0].error, undefined);
+});
