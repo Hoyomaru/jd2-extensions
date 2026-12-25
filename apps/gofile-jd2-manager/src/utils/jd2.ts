@@ -42,7 +42,9 @@ export type JdLinkState = 'done' | 'truncated' | 'failed' | 'held' | 'active';
 
 export function jdLinkState(link: JdLink): JdLinkState {
   if (link.finished) {
-    if (link.statusIconKey && link.statusIconKey !== 'true') return 'failed';
+    // 完了した後も、アイコンは変わる（自動の解凍で extract・extract_ok・extract_error、ほかの所から取れたときは true-orange）。
+    // どれもファイルは受け取り終えているので、失敗のアイコン（false）のときだけ失敗とみなす
+    if (link.statusIconKey === 'false') return 'failed';
     const total = link.bytesTotal ?? -1;
     return total > 0 && (link.bytesLoaded ?? 0) < total ? 'truncated' : 'done';
   }

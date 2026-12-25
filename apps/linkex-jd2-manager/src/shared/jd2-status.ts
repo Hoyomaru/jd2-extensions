@@ -25,7 +25,9 @@ export interface JdLinkLike {
 export function jdLinkState(link: JdLinkLike | undefined, expectedSize: number | null): JdLinkState {
   if (!link) return 'missing';
   if (link.finished) {
-    if (link.statusIconKey && link.statusIconKey !== 'true') return 'failed';
+    // 完了した後も、アイコンは変わる（自動の解凍で extract・extract_ok・extract_error、ほかの所から取れたときは true-orange）。
+    // どれもファイルは受け取り終えているので、失敗のアイコン（false）のときだけ失敗とみなす
+    if (link.statusIconKey === 'false') return 'failed';
     // JD2は取得済みを全体より1バイト多く数えることがあるので、大きいほうで比べる
     const got = Math.max(link.bytesLoaded ?? 0, link.bytesTotal ?? 0);
     return expectedSize !== null && expectedSize > 0 && got < expectedSize ? 'truncated' : 'done';
