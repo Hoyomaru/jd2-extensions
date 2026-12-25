@@ -1,6 +1,6 @@
 {
   "name": "linkex-jd2-manager",
-  "version": "2.14.3",
+  "version": "2.14.4",
   "private": true,
   "type": "module",
   "description": "Linkexの共有ファイルを自分のストレージ経由でJDownloader 2に渡すEdge拡張機能",

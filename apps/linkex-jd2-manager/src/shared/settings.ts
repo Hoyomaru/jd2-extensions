@@ -55,6 +55,12 @@ export interface Settings {
   accountsDisabled: string[];
   /** JD2 につながらなくなって止まったら、JD2 につながったときに自動で再開する */
   autoResumeJd: boolean;
+  /**
+   * 完了を見届けた件を、JD2 のダウンロード一覧から外す（落としたファイルは消さない）。
+   * JD2 は API で件を指すたびに一覧の全パッケージの名前を output.log に書き出すので、
+   * 何万件も残すとログが何十GBにもなり、JD2 も重くなる
+   */
+  tidyJdList: boolean;
   /** 見張っている共有を読み直す間隔（時間） */
   watchIntervalHours: number;
   /** 同じ共有のページを2つ以上開いたら、最初に開いたタブだけを残して閉じる */
@@ -80,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   switchAccounts: true,
   accountsDisabled: [],
   autoResumeJd: true,
+  tidyJdList: true,
   watchIntervalHours: 3,
   closeDuplicateTabs: true,
   closeTabAfterAdd: false,

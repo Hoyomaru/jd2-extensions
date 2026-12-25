@@ -3,6 +3,7 @@ import { test } from 'vitest';
 import {
   cdnObjectSize,
   cleanupRemovesFinished,
+  mayTidy,
   directHttpLink,
   findHandedLink,
   grabbedWithUrl,
@@ -118,4 +119,9 @@ test('リンクグラバーで探すときも、directhttp:// の有り無しを
     grabbedWithUrl(links, 'directhttp://https://cdn.example/b/456').map((l) => l.uuid),
     [2],
   );
+});
+
+test('書庫（分割を含む）は JD2 の一覧に残し、ほかは外してよい', () => {
+  for (const name of ['a.zip', 'a.part1.RAR', 'a.r00', 'a.7z.001', 'a.z01', 'a.tar.gz']) assert.equal(mayTidy(name), false, name);
+  for (const name of ['0001.JPG', 'a.mp4', 'zip', 'a.zip.mp4', 'a.2024']) assert.equal(mayTidy(name), true, name);
 });

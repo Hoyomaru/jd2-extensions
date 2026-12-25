@@ -39,6 +39,8 @@ export function createFakeJd2() {
     calls: [] as string[],
     /** ダウンロード一覧に移した回数（同じファイルを二重に渡していないかを見る） */
     handed: [] as { url: string; name: string }[],
+    /** 一覧から外す頼み（ファイルを消す頼みになっていないかを見る） */
+    cleanups: [] as { ids: number[]; action: string; mode: string }[],
 
     count: (path: string): number => jd.calls.filter((p) => p === path).length,
 
@@ -112,7 +114,16 @@ export function createFakeJd2() {
       case 'downloadsV2/queryLinks':
         return jd.downloads;
       case 'downloadsV2/cleanup':
-        jd.downloads = drop(jd.downloads, params[0]);
+        // DELETE_FINISHED なら、完了していないものは残す
+        jd.downloads = drop(
+          jd.downloads,
+          params[2] === 'DELETE_FINISHED'
+            ? pick(jd.downloads, params[0])
+                .filter((l) => l.finished)
+                .map((l) => l.uuid)
+            : params[0],
+        );
+        jd.cleanups.push({ ids: params[0], action: params[2], mode: params[3] });
         return null;
       case 'downloadsV2/setEnabled':
         for (const link of pick(jd.downloads, params[1])) link.enabled = Boolean(params[0]);

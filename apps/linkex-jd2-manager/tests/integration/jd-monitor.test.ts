@@ -161,6 +161,41 @@ test('設定がオフのとき・自分で一時停止したときは、JD2 に�
   });
 });
 
+/** 60件（うち1件は書庫）を落とし終える */
+async function finishMany(settings: object, fn: (w: World) => Promise<void>): Promise<void> {
+  const files = Array.from({ length: 60 }, (_, i) => file(`f${i}`, SIZE));
+  files[0].name = 'f0.zip';
+  await withWorld({ files, settings: { maxDownloads: 16, parallelItems: 6, ...settings } }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'queue.start' });
+    for (let i = 0; i < 200 && w.engine().status !== 'finished'; i++) {
+      w.jd.finishAll();
+      await w.advance(1_000);
+    }
+    assert.ok(w.queue().every((i) => i.state === 'done'));
+    assert.equal(w.jd.handed.length, 60);
+    await fn(w);
+  });
+}
+
+test('完了した件は、まとめて JD2 の一覧から外す。ファイルは消さず、書庫は残す', async () => {
+  await finishMany({}, async (w) => {
+    assert.equal(w.jd.cleanups.length, 1);
+    assert.deepEqual([w.jd.cleanups[0].action, w.jd.cleanups[0].mode], ['DELETE_FINISHED', 'REMOVE_LINKS_ONLY']);
+    assert.ok(w.jd.cleanups[0].ids.length >= 50);
+    assert.equal(w.jd.downloads.length, 60 - w.jd.cleanups[0].ids.length);
+    assert.ok(w.jd.downloads.some((l) => l.name === 'f0.zip'));
+    assert.equal(w.hashes().length, 60);
+  });
+});
+
+test('設定がオフなら、完了した件を JD2 の一覧に残す', async () => {
+  await finishMany({ tidyJdList: false }, async (w) => {
+    assert.equal(w.jd.cleanups.length, 0);
+    assert.equal(w.jd.downloads.length, 60);
+  });
+});
+
 test('ダウンロード中の進み具合は、30秒に1回までしか保存しない', async () => {
   await downloading(async (w) => {
     await w.advance(5_000);

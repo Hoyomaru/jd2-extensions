@@ -1,7 +1,7 @@
 /**
  * JD2 に渡した件の見届け。JD2 のダウンロード一覧を取り込み、完了・失敗・進まない件を反映する。
  */
-import { jdLinkState, missingConfirmMs } from '../shared/jd2-status';
+import { jdLinkState, mayTidy, missingConfirmMs, TIDY_BATCH } from '../shared/jd2-status';
 import { keepOnlyKeys } from '../shared/prune';
 import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch } from '../shared/jd-watch';
 import type { QueueItem } from '../shared/queue';
@@ -9,7 +9,7 @@ import { loadSettings } from './settings-store';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
 import { errorText } from '../shared/error-text';
-import { discardLinks, nudgeLinks, queryLinks } from './jd2';
+import { discardLinks, forgetFinishedLinks, nudgeLinks, queryLinks } from './jd2';
 import { notify } from './notify';
 import { logEvent, logEvents, peekQueue, readEngine, rememberHashes, updateItems } from './store';
 
@@ -21,6 +21,9 @@ const missingSince = new Map<string, number>();
 /** 最初に JD2 の一覧を取れた時刻・最後に取れなかった時刻（消えた件をすぐ完了とみなしてよいかを決める） */
 let firstListOkAt = 0;
 let lastListFailAt = 0;
+
+/** 完了を見届けて、JD2 の一覧から外すのを待っているリンク。Service Worker が止まると忘れるが、その分が一覧に残るだけ */
+let toTidy: string[] = [];
 
 /** 進み具合だけの変化は、この間隔より短くは保存しない（画面はJD2から直接取っている） */
 const PROGRESS_SAVE_MS = 30_000;
@@ -116,6 +119,8 @@ async function doRefreshDownloads(): Promise<void> {
   const toDiscard: string[] = [];
   // 動いているのに進まないリンク。止めて動かし直す
   const toNudge: string[] = [];
+  /** 今回、完了を見届けたリンク */
+  const finished: string[] = [];
   for (const item of items) {
     const jdId = item.jdId!;
     const link = byId.get(jdId);
@@ -155,6 +160,7 @@ async function doRefreshDownloads(): Promise<void> {
     }
     if (decision.nudge) toNudge.push(jdId);
     if (decision.discard) toDiscard.push(jdId);
+    if (link && decision.patch?.state === 'done' && mayTidy(item.outName)) finished.push(jdId);
     if (decision.remember && item.hash) downloaded.push({ hash: item.hash, name: item.name });
     if (decision.log) logs.push(decision.log);
     if (decision.patch) {
@@ -183,5 +189,26 @@ async function doRefreshDownloads(): Promise<void> {
     await discardLinks(toDiscard);
   } catch (e) {
     await logEvent('warn', `JD2の一覧から外せませんでした: ${errorText(e)}`);
+  }
+  await tidyFinished(finished);
+}
+
+/**
+ * 完了を書き込み終えたリンクを、まとまったら JD2 の一覧から外す。
+ * 書き込む前に外すと、途中で Service Worker が止まったときに、受け取り終える前に消えたように見える
+ */
+async function tidyFinished(finished: string[]): Promise<void> {
+  if (!(await loadSettings()).tidyJdList) {
+    toTidy = [];
+    return;
+  }
+  toTidy.push(...finished);
+  if (toTidy.length < TIDY_BATCH) return;
+  const batch = toTidy;
+  toTidy = [];
+  try {
+    await forgetFinishedLinks(batch);
+  } catch (e) {
+    await logEvent('warn', `完了した件をJD2の一覧から外せませんでした（一覧に残ります）: ${errorText(e)}`);
   }
 }
