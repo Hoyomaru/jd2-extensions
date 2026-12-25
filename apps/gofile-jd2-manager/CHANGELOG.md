@@ -6,6 +6,15 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [0.16.0] - 2026-12-26
+
+- 必要な権限は v0.15.0 と同じです
+- この版に上げる時だけは、これまでどおり再読み込み（↻）を押してください。次の版からは自動で切り替わります
+
+### 追加
+
+- フォルダの中身を新しい版に入れ替えると、再読み込み（↻）を押さなくても、5 分ほどで自動で切り替わるようにしました。待ち行列・一括整理・送信の途中や、ポップアップ・設定の画面を開いている間は、終わるまで待ちます。開いている Gofile のタブは、これまでどおり読み込み直してください
+
 ## [0.15.0] - 2026-12-25
 
 - 必要な権限は v0.14.1 と同じです
@@ -86,7 +95,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - Gofile のページで入れたパスワードを、Gofile のページ側に平文で渡さないようにしました（渡すのは有無だけです）。パスワード付きのフォルダを JD2 へ送る使い方は、これまでと同じです
 - 履歴の消去など、ポップアップと設定の画面だけで使う操作は、ほかの場所から頼まれても受け付けないようにしました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.15.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.16.0...main
+[0.16.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.16.0
 [0.15.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.15.0
 [0.14.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.14.1
 [0.14.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.14.0

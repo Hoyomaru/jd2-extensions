@@ -13,6 +13,7 @@
 //   menu       右クリックメニュー
 //   scan       手動の一括整理
 //   status     ポップアップの状況とアイコンのバッジ
+//   self-update 拡張機能のフォルダが新しい版に入れ替わったら、自分で読み込み直す
 //   send       JD2 へ送る（Click'n'Load）・未送信の送り直し・送信履歴（cnl：Click'n'Load を呼ぶ）
 //   messages   メッセージの受け口
 import { browser } from 'wxt/browser';
@@ -29,6 +30,7 @@ import { QUEUE_ALARM, pumpQueue } from '@/background/queue';
 import { initBadge, updateBadgeSoon } from '@/background/status';
 import { onMessage } from '@/background/messages';
 import { autoResendTick, CNL_RESEND_ALARM, prunePasswords, scheduleResend } from '@/background/send';
+import { checkSelfUpdate, SELF_UPDATE_ALARM, SELF_UPDATE_MINUTES } from '@/background/self-update';
 
 // ビルドの時に WXT がこのファイルを読み込む（main の外のコードはビルド中にも動く）ので、
 // chrome API を呼ぶ処理とリスナーの登録はすべて main() の中で行う。src/background/ のモジュールも、
@@ -47,7 +49,10 @@ function main(): void {
     handleMenuClick(info, tab).catch((e: unknown) => console.warn(e));
   });
 
-  const ensureAlarm = () => browser.alarms.create(PRUNE_ALARM, { periodInMinutes: 60 });
+  const ensureAlarm = () => {
+    void browser.alarms.create(PRUNE_ALARM, { periodInMinutes: 60 });
+    void browser.alarms.create(SELF_UPDATE_ALARM, { periodInMinutes: SELF_UPDATE_MINUTES });
+  };
   // 期限を過ぎた履歴とパスワードを消す
   const prune = () => {
     enqueue(pruneLog);
@@ -73,6 +78,8 @@ function main(): void {
     if (a.name === JD_WATCH_ALARM) watchPending().catch((e: unknown) => console.warn(e));
     // 未送信の自動の送り直し：JD2 が起動していれば送り直す
     if (a.name === CNL_RESEND_ALARM) autoResendTick().catch((e: unknown) => console.warn(e));
+    // 拡張機能のフォルダが新しい版に入れ替わっていれば、読み込み直す
+    if (a.name === SELF_UPDATE_ALARM) checkSelfUpdate().catch((e: unknown) => console.warn(e));
   });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync' && changes.retentionDays) enqueue(pruneLog);

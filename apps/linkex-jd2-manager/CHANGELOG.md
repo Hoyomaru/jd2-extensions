@@ -6,6 +6,15 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.16.0] - 2026-12-26
+
+- 権限は v2.15.1 から変わっていません
+- この版に上げるときだけは、これまでどおり「再読み込み」を押してください。次の版からは自動で切り替わります
+
+### 追加
+
+- フォルダの中身を新しい版に入れ替えると、「再読み込み」を押さなくても、1〜2分で自動で切り替わるようにしました。キューを処理している間と、ポップアップ・専用ページを見ている間は、終わるまで待ちます。裏で開いていた専用ページは、切り替わった後に開き直します。開いている Linkex の共有ページは、これまでどおり読み込み直してください
+
 ## [2.15.1] - 2026-12-25
 
 - 前と同じフォルダの中身を入れ替えれば、設定・キュー・記録はそのまま残ります。フォルダの名前は変えないでください
@@ -178,7 +187,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.15.1...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.16.0...main
+[2.16.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.16.0
 [2.15.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.15.1
 [2.15.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.15.0
 [2.14.5]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.5

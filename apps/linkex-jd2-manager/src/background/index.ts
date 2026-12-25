@@ -24,6 +24,7 @@ import { watchBadge } from './badge';
 import { createMenus, setupMenuClicks } from './menus';
 import { setupNotificationClick } from './notify';
 import { installOriginRule } from './origin-rule';
+import { checkSelfUpdate, reopenPages, whileHandling } from './self-update';
 import { checkTrafficNow, maintainAccounts } from './account-maintenance';
 import { importAccounts, loadRecords, readAccounts, updateRecord } from './linkex-accounts';
 import { accountWarnings } from '../shared/accounts';
@@ -57,7 +58,7 @@ export function startBackground(): void {
       sendResponse({ ok: false, error: '受け付けない頼みです' } satisfies Response);
       return false;
     }
-    handle(message, sender.tab?.id)
+    whileHandling(message.type, handle(message, sender.tab?.id))
       .then((data) => sendResponse({ ok: true, data } satisfies Response))
       .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
     return true; // 非同期で応答する
@@ -82,6 +83,8 @@ export function startBackground(): void {
     inBackground('アカウントの見回り', maintainAccounts());
     // 見張っている共有のうち、間隔が過ぎたものを読み直す
     inBackground('見張っている共有の読み直し', checkDueWatches());
+    // 拡張機能のフォルダが新しい版に入れ替わっていれば、手が空いているときに読み込み直す
+    inBackground('新しい版の確かめ', checkSelfUpdate());
     inBackground(
       '1分ごとの見回り',
       readEngine().then(async (engine) => {
@@ -103,6 +106,7 @@ export function startBackground(): void {
   chrome.runtime.onInstalled.addListener(() => {
     // 右クリックメニューは、古い版の記録の移し替えに失敗しても必ず作る
     createMenus();
+    inBackground('専用ページの開き直し', reopenPages());
     // 移し替えに失敗しても、続きの再開はする
     inBackground(
       'インストール・更新のときの続きの再開',

@@ -83,8 +83,26 @@ function onPageRequest(msg: Message, sender: Sender): Promise<unknown> | null {
   }
 }
 
+// 返事を待たせている頼みの数。0 でない間は、自分を読み込み直さない（self-update.ts）
+let replying = 0;
+export const isReplying = (): boolean => replying > 0;
+
 // 戻り値 true: あとで sendResponse する（Chrome の決まり）
 export function onMessage(msg: Message, sender: Sender, sendResponse: Respond): true | undefined {
+  let counted = false;
+  const later = receive(msg, sender, (response) => {
+    if (counted) replying--;
+    counted = false;
+    sendResponse(response);
+  });
+  if (later) {
+    counted = true;
+    replying++;
+  }
+  return later;
+}
+
+function receive(msg: Message, sender: Sender, sendResponse: Respond): true | undefined {
   if (typeof msg?.type === 'string' && EXTENSION_ONLY.has(msg.type) && !fromExtension(sender)) return;
   const tabId = sender.tab?.id;
   if (msg?.type === 'notFound' && tabId != null) {

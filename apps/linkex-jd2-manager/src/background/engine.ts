@@ -57,6 +57,11 @@ let storageFullError: unknown = null;
 /** 保存〜削除を進めている件（ID → 担当が終わるまでの Promise） */
 const workers = new Map<string, Promise<void>>();
 
+/** キューを処理しているか（一時停止の後、担当が区切りまで進めている間も含む） */
+export async function engineActive(): Promise<boolean> {
+  return loopRunning || !(await readEngine()).paused;
+}
+
 /** キューを処理するループを起動する（すでに動いていれば何もしない） */
 export function kick(): void {
   if (loopRunning) return;
