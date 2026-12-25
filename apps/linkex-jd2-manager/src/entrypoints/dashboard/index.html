@@ -248,6 +248,29 @@
         </section>
 
         <section class="panel" style="margin-top: 16px">
+          <h2>自己診断</h2>
+          <p class="hint">JD2・Linkex・キューの様子をまとめて確かめます（何も書き換えません。最長で1分ほどかかります）。「報告用にコピー」の文には、ファイルや共有の名前・URL・アカウント名・保存先は入りません。</p>
+          <div class="row">
+            <button type="button" id="diagnose">診断する</button>
+            <button type="button" id="diagnose-copy" hidden>報告用にコピー</button>
+            <span id="diagnose-status" class="muted" role="status"></span>
+          </div>
+          <ul id="diagnose-lines" class="diag-lines"></ul>
+        </section>
+
+        <section class="panel" style="margin-top: 16px">
+          <h2>設定と見張りの書き出し・読み込み</h2>
+          <p class="hint">設定と、見張っている共有の一覧（基準を含む）をファイルにします。拡張機能を入れ直すときや、別のPCに移すときに使います。読み込むと、設定はファイルのものに置きかわり、見張りは今の一覧に足します（もう見張っている共有は変わりません）。</p>
+          <p class="hint">アカウントとログイン情報、キュー、ダウンロード済みの記録は入りません。見張っている共有のURLが分かるので、ほかの人には渡さないでください。</p>
+          <div class="row">
+            <button type="button" id="config-export">書き出す</button>
+            <button type="button" id="config-import">読み込む</button>
+            <input type="file" id="config-import-file" accept=".json,application/json" hidden />
+            <span id="config-result" class="muted" role="status"></span>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 16px">
           <h2>ダウンロード済みの記録</h2>
           <p class="hint">同じ中身のファイルを「重複のため省略」にするための記録です。消すと、以前ダウンロードしたファイルも次からはもう一度ダウンロードします。キュー・設定・処理ログは残ります。</p>
           <div class="row">

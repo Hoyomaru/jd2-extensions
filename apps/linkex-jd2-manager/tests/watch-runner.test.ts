@@ -466,3 +466,16 @@ test('もともと空の共有は、0件のままでも失敗にしない', asyn
   await runner.checkWatchesNow('T');
   assert.equal(watches()[0].error, undefined);
 });
+
+test('書き出した見張りを足す：もう見張っている共有は、今のほうを残す', async () => {
+  const { runner, watches } = setup({ watches: [watching('add', ['1'])] });
+  const other = { ...watching('notify', ['1', '2']), token: 'U' };
+  assert.equal(await runner.importWatches([{ ...watching('notify', []), token: 'T' }, other]), 1);
+  assert.deepEqual(
+    watches().map((w) => [w.token, w.mode, w.knownIds.length]),
+    [
+      ['T', 'add', 1],
+      ['U', 'notify', 2],
+    ],
+  );
+});

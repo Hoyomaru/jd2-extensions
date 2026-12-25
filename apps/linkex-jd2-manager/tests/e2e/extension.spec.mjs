@@ -277,3 +277,41 @@ test('JD2 で止まった件・失敗した件だけに絞り込み、止まっ�
   await expect(dashboard.locator('#queue-empty')).toHaveText('条件に合うファイルはありません。');
   expect(new URL(dashboard.url()).hash).toBe('#queue');
 });
+
+test('自己診断の結果を出し、設定と見張りを書き出して、読み込むと元に戻る', async ({ linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  await dashboard.evaluate(() => {
+    location.hash = 'watch';
+  });
+  await dashboard.locator('#watch-input').fill(SHARE_URL);
+  await dashboard.locator('#watch-add').click();
+  await expect(dashboard.locator('#watch-list')).toContainText('共有のなまえ');
+
+  await dashboard.evaluate(() => {
+    location.hash = 'settings';
+  });
+  await dashboard.locator('#diagnose').click();
+  const lines = dashboard.locator('#diagnose-lines');
+  await expect(lines).toContainText('つながる（ビルド 48637', { timeout: 45_000 });
+  await expect(lines).toContainText('応答する');
+  await expect(lines).not.toContainText('共有のなまえ');
+  await expect(lines).not.toContainText('アカウントA');
+  await expect(dashboard.locator('#diagnose-copy')).toBeVisible();
+
+  const max = dashboard.locator('[name="maxDownloads"]');
+  await max.fill('7');
+  await dashboard.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dashboard.locator('#settings-saved')).toHaveText('保存しました');
+  const [download] = await Promise.all([dashboard.waitForEvent('download'), dashboard.locator('#config-export').click()]);
+  const file = await download.path();
+
+  await max.fill('2');
+  await dashboard.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dashboard.locator('#settings-saved')).toHaveText('保存しました');
+  await dashboard.evaluate(() => chrome.storage.local.set({ watches: [] }));
+  await dashboard.locator('#config-import-file').setInputFiles(file);
+  await expect(dashboard.locator('#config-result')).toContainText('見張りを 1件足しました');
+  await expect(max).toHaveValue('7');
+  expect(jd2.rejected()).toBe(0);
+});

@@ -224,6 +224,19 @@ export function createWatchRunner(deps: WatchDeps) {
       return result;
     },
 
+    /**
+     * 書き出したファイルから読んだ見張りを足す（もう見張っている共有は、今のほうを残す）。足した数を返す。
+     * 基準も一緒に入るので、書き出した後に足されたファイルは、次に読み直したときに新着になる
+     */
+    importWatches(add: WatchedShare[]): Promise<number> {
+      return mutateWatches((watches) => {
+        const have = new Set(watches.map((w) => w.token));
+        const fresh = normalizeWatches(add).filter((w) => !have.has(w.token));
+        watches.push(...fresh);
+        return fresh.length;
+      });
+    },
+
     removeWatch(token: string): Promise<boolean> {
       return mutateWatches((watches) => {
         const i = watches.findIndex((w) => w.token === token);

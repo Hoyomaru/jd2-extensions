@@ -26,4 +26,13 @@ const runner = createWatchRunner({
   background: inBackground,
 });
 
-export const { addWatches, removeWatch, setWatchMode, addPending, dismissPending, checkWatchesNow, checkDueWatches } = runner;
+export const {
+  addWatches,
+  importWatches,
+  removeWatch,
+  setWatchMode,
+  addPending,
+  dismissPending,
+  checkWatchesNow,
+  checkDueWatches,
+} = runner;

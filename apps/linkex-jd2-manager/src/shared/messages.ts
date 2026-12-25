@@ -4,7 +4,9 @@ import type { ImportAccountsResult } from '../background/linkex-bridge';
 import { describeError, errorText } from './error-text';
 import type { HashRecords } from './records-io';
 import type { Settings } from './settings';
-import type { WatchAddResult, WatchCheckResult, WatchMode } from './share-watch';
+import type { WatchAddResult, WatchCheckResult, WatchedShare, WatchMode } from './share-watch';
+import type { DiagLine } from './diagnose';
+import type { PortableSettings } from './config-io';
 
 export type { WatchAddResult, WatchCheckResult };
 import type { WalkedFile, WalkTruncated } from './walk';
@@ -59,6 +61,10 @@ export type Request =
   | { type: 'settings.set'; patch: Partial<Settings> }
   /** 共有（URL かトークン。複数なら空白・改行区切り）を見張りに足す。今の中身を基準にする */
   | { type: 'watch.add'; text: string; mode?: WatchMode }
+  /** 書き出したファイルから読んだ設定と見張りを入れる（設定は置きかえ、見張りは足す） */
+  | { type: 'config.import'; settings: Partial<PortableSettings>; watches: WatchedShare[] }
+  /** 自己診断 */
+  | { type: 'diagnose' }
   | { type: 'watch.remove'; token: string }
   | { type: 'watch.setMode'; token: string; mode: WatchMode }
   /** 今すぐ読み直す（token が無ければ全部） */
@@ -117,6 +123,9 @@ export interface ResponseMap {
   'accounts.forget': void;
   'accounts.import': ImportAccountsResult;
   'accounts.checkTraffic': { checked: number; failed: { uid: string; name: string; reason: string }[] };
+  /** 足した見張りの数 */
+  'config.import': { watches: number };
+  diagnose: DiagLine[];
   'watch.add': WatchAddResult;
   /** 外したか（もう無ければ false） */
   'watch.remove': boolean;
