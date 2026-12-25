@@ -90,6 +90,7 @@
             <div class="row">
               <input type="search" id="queue-search" placeholder="ファイル名で絞り込み" aria-label="ファイル名で絞り込み" />
               <button id="retry-failed" hidden>失敗をすべて再試行</button>
+              <button id="resume-held" title="JD2で無効・スキップにされている件を、JD2で有効に戻して続きから落とします" hidden>止まっている件を再開</button>
               <button id="queue-clear">完了・省略を一覧から外す</button>
             </div>
           </div>
@@ -204,6 +205,7 @@
               <label class="check full"><input type="checkbox" name="autoStartOnAdd" /> 右クリックで追加したら、すぐ開始する</label>
               <label class="check full"><input type="checkbox" name="autoResumeJd" /> JD2につながらなくなって止まったら、JD2につながったときに自動で再開する（自分で一時停止したとき・ほかの理由で止まったときは再開しない）</label>
               <label class="check full"><input type="checkbox" name="tidyJdList" /> 完了した件を、JD2のダウンロード一覧から外す（落としたファイルは消さない。何万件も残すと、JD2が重くなり、JD2のログが何十GBにもなる）</label>
+              <label class="check full"><input type="checkbox" name="autoClearShares" /> 全部終わった共有を、キューの一覧から自動で外す（失敗が残っている共有と、見張っている共有は外さない。落としたファイルとダウンロード済みの記録は残る。件数が多いときの重さを減らしたい人向け）</label>
               <label class="check full"><input type="checkbox" name="closeDuplicateTabs" /> 同じ共有のページを2つ以上開いたら、最初に開いたタブだけを残して閉じる（ピン留めしたタブは閉じない）</label>
               <label class="check full"><input type="checkbox" name="closeTabAfterAdd" /> 共有ページで「全部キューに追加」できたら、そのタブを閉じる（ピン留めしたタブは閉じない。閉じたタブは「タブ整理」から開き直せる）</label>
             </div>

@@ -211,3 +211,21 @@ test('ダウンロード中の進み具合は、30秒に1回までしか保存�
     assert.ok((w.item('a').completedLength ?? 0) > 0);
   });
 });
+
+test('JD2 で無効・スキップにされた件をまとめて再開すると、続きを見届けて終わる', async () => {
+  await withWorld({ files: [file('a', SIZE), file('b', SIZE), file('c', SIZE)] }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'queue.start' });
+    await w.until('3件ともダウンロード中', () => w.queue().every((i) => i.state === 'downloading'));
+    const [a, b] = w.jd.downloads;
+    Object.assign(a, { skipped: true, running: false, speed: 0 });
+    Object.assign(b, { enabled: false, running: false, speed: 0 });
+    await w.until('止まったと気づく', () => w.queue().filter((i) => i.note?.startsWith('JD2で無効・スキップ')).length === 2);
+    assert.equal(await w.send({ type: 'queue.resumeHeld' }), 2);
+    assert.deepEqual([a.skipped, b.enabled], [false, true]);
+    await w.until('メモが消える', () => w.queue().every((i) => i.note === undefined));
+    assert.equal(await w.send({ type: 'queue.resumeHeld' }), 0);
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+  });
+});

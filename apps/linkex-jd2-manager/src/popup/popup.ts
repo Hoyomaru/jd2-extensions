@@ -38,7 +38,7 @@ $('open').addEventListener('click', () => void openDashboard());
 $('counts').addEventListener('click', (ev) => {
   if (!(ev.target as HTMLElement).closest('a')) return;
   ev.preventDefault();
-  void openDashboard('queue');
+  void openDashboard('queue-error');
 });
 
 $('toggle').addEventListener('click', async () => {

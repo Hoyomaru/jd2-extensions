@@ -286,6 +286,19 @@ export async function nudgeLinks(ids: string[], force: boolean): Promise<void> {
   if (force) await jd('downloadsV2/forceDownload', links, []).catch(() => undefined);
 }
 
+/** JD2 で無効・スキップにされているリンクを、有効に戻して続きから始める */
+export async function resumeLinks(links: JdLink[]): Promise<void> {
+  const disabled = links.filter((l) => l.enabled === false).map((l) => l.uuid);
+  const skipped = links.filter((l) => l.skipped).map((l) => l.uuid);
+  if (disabled.length === 0 && skipped.length === 0) return;
+  if (disabled.length) await jd('downloadsV2/setEnabled', true, disabled, []);
+  // 最後の引数は「この理由でスキップされたものだけ」。null なら理由を問わない。
+  // 初めの2つの順番は JD2 の説明（パッケージ・リンク）と中身（リンク・パッケージ）で違うが、
+  // どちらで渡しても JD2 が入れ替えて探すので効く（片方は空にする）
+  if (skipped.length) await jd('downloadsV2/unskip', skipped, [], null);
+  await jd('downloadcontroller/start').catch(() => undefined);
+}
+
 /** JD2全体のダウンロード速度（バイト/秒） */
 export async function totalSpeed({ quick = false } = {}): Promise<number> {
   return jdWith<number>(quick ? QUICK : {}, 'downloadcontroller/getSpeedInBps');

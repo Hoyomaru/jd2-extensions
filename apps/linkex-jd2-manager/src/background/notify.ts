@@ -21,10 +21,18 @@ export async function notify(id: string, title: string, message: string): Promis
   }
 }
 
-/** 通知を押したら専用ページを開く（見張りの新着の知らせなら「見張り」タブ） */
+/** 通知を押したときに開く、専用ページの場所（dashboard.ts の showTab が読む）。undefined なら、今のまま前に出す */
+export function pageOfNotice(id: string): string | undefined {
+  if (id.startsWith('watch:')) return 'watch';
+  if (id === 'finished-error' || id.startsWith('share-error:')) return 'queue-error';
+  if (id === 'held') return 'queue-held';
+  return undefined;
+}
+
+/** 通知を押したら専用ページを開く */
 export function setupNotificationClick(openDashboard: (tab?: string) => Promise<unknown>): void {
   chrome.notifications.onClicked.addListener((id) => {
-    inBackground('専用ページを開く', openDashboard(id.startsWith('watch:') ? 'watch' : undefined));
+    inBackground('専用ページを開く', openDashboard(pageOfNotice(id)));
     inBackground('通知を消す', chrome.notifications.clear(id));
   });
 }

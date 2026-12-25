@@ -695,3 +695,35 @@ test('処理ログのふつうの記録は、まとめて書く。順番は変�
     assert.equal(w.log()[0], '処理を開始しました');
   });
 });
+
+// ---------- 終わった共有を外す ----------
+
+test('設定がオンなら、全部終わった共有を一覧から外す。知らせの件数とダウンロード済みの記録は残る', async () => {
+  await withWorld({ files: [file('a'), file('b')], settings: { autoClearShares: true } }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'queue.start' });
+    await w.until('2件ともダウンロード中', () => allIn(w, 'downloading'));
+    w.jd.finish(w.jd.downloads[0]);
+    await w.until('1件終わる', () => states(w).includes('done'));
+    await w.advance(5_000);
+    assert.equal(w.queue().length, 2);
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    await w.until('一覧から外れる', () => w.queue().length === 0);
+    assert.equal(w.hashes().length, 2);
+    assert.match(w.notifications.find((n) => n.id === 'finished')?.message ?? '', /完了 2件/);
+  });
+});
+
+test('失敗が残っている共有と、見張っている共有は、設定がオンでも外さない', async () => {
+  await withWorld({ files: [file('a')], settings: { autoClearShares: true } }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    await w.send({ type: 'watch.add', text: 'https://linkex.io/f/share1', mode: 'add' });
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+    w.jd.finishAll();
+    await w.until('全部終わる', () => w.engine().status === 'finished');
+    await w.advance(5_000);
+    assert.deepEqual(states(w), ['done']);
+  });
+});
