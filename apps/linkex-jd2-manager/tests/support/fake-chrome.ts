@@ -107,6 +107,21 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
 
   const alarms = new Set<string>();
   const notifications: { id: string; title: string; message: string }[] = [];
+  /** 拡張機能のフォルダと、開いている専用ページ（新しい版への切り替えのテスト用） */
+  const extension = {
+    /** 動いている版 */
+    version: '1.0.0',
+    /** フォルダにあるファイル（場所 → 中身） */
+    files: {} as Record<string, string>,
+    /** runtime.reload() を呼んだ回数 */
+    reloads: 0,
+    /** 専用ページを開いているタブ */
+    pages: [] as { id: number; url: string; windowId: number; index: number; active: boolean }[],
+    /** いちばん手前のウィンドウ */
+    focusedWindow: -1,
+    /** tabs.create で開いたもの */
+    opened: [] as unknown[],
+  };
   const nothing = () => call(() => undefined);
 
   const chrome = {
@@ -114,12 +129,19 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     runtime: {
       id: EXTENSION_ID,
       getURL: (path: string) => `chrome-extension://${EXTENSION_ID}/${path.replace(/^\//, '')}`,
-      ContextType: { TAB: 'TAB', OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
+      ContextType: { TAB: 'TAB', POPUP: 'POPUP', OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
+      getManifest: () => ({ version: extension.version }),
+      reload: () => {
+        extension.reloads++;
+      },
       onMessage: event(),
       onInstalled: event(),
       onStartup: event(),
       getContexts: ({ contextTypes }: { contextTypes: string[] }) =>
-        call(() => (contextTypes.includes('OFFSCREEN_DOCUMENT') && offscreenOpen ? [{ tabId: -1 }] : [])),
+        call(() => [
+          ...(contextTypes.includes('OFFSCREEN_DOCUMENT') && offscreenOpen ? [{ tabId: -1 }] : []),
+          ...(contextTypes.includes('TAB') ? extension.pages.map((p) => ({ tabId: p.id, documentUrl: p.url })) : []),
+        ]),
       sendMessage: (message: any) =>
         call(() => {
           if (message?.target !== 'linkex-frame' || !offscreenOpen) throw new Error('Receiving end does not exist.');
@@ -151,17 +173,22 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     tabs: {
       onUpdated: event(),
       onRemoved: event(),
-      get: () =>
+      get: (id: number) =>
         call(() => {
-          throw new Error('No tab with id');
+          const page = extension.pages.find((p) => p.id === id);
+          if (!page) throw new Error('No tab with id');
+          // tabs 権限が無いので、URL は返らない
+          return { ...page, url: undefined };
         }),
       query: () => call(() => []),
       // 裏の埋め込みページだけで足りるはずなので、固定タブを開こうとしたら分かるようにする
-      create: () =>
+      create: (props: { url?: string }) =>
         call(() => {
-          throw new Error('結合テストでは固定タブを開きません');
+          if (!props.url?.startsWith('chrome-extension://')) throw new Error('結合テストでは固定タブを開きません');
+          extension.opened.push(props);
         }),
     },
+    windows: { get: (id: number) => call(() => ({ id, focused: id === extension.focusedWindow })) },
     action: { setBadgeText: nothing, setBadgeBackgroundColor: nothing, setBadgeTextColor: nothing, setTitle: nothing },
     contextMenus: { removeAll: (cb: () => void) => cb(), create: () => undefined, onClicked: event() },
     declarativeNetRequest: {
@@ -177,6 +204,7 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     call,
     writes,
     notifications,
+    extension,
     frameOpen: () => offscreenOpen,
     /** Service Worker を止める。待っていた呼び出しは返らなくなる */
     kill(): void {

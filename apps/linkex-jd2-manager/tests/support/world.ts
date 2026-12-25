@@ -43,6 +43,10 @@ export interface World {
   /** storage.local の書き込み回数（キーごと） */
   writes: (key: string) => number;
   notifications: { id: string; title: string; message: string }[];
+  /** 拡張機能のフォルダと、開いている専用ページ */
+  extension: ReturnType<typeof createFakeChrome>['extension'];
+  /** 拡張機能を更新したときの知らせ（onInstalled）を出す */
+  installed: () => Promise<void>;
   /** 裏の埋め込みページ（offscreen）を開いているか */
   frameOpen: () => boolean;
   /**
@@ -123,6 +127,12 @@ export async function withWorld(
   g.chrome = fake.chrome;
   g.fetch = (input: string) =>
     fake.call(async () => {
+      const own = fake.chrome.runtime.getURL('');
+      if (input.startsWith(own)) {
+        const text = fake.extension.files[input.slice(own.length)];
+        if (text === undefined) throw new TypeError('Failed to fetch');
+        return new Response(text);
+      }
       if (!jd.online) throw new TypeError('Failed to fetch');
       const url = new URL(input);
       if (url.hostname === CDN_HOST) {
@@ -146,6 +156,11 @@ export async function withWorld(
     jd,
     writes: (key) => fake.writes.get(`local.${key}`) ?? 0,
     notifications: fake.notifications,
+    extension: fake.extension,
+    async installed() {
+      fake.chrome.runtime.onInstalled.emit({ reason: 'update' });
+      await flush();
+    },
     frameOpen: fake.frameOpen,
     hold(target) {
       let release: () => void = () => undefined;

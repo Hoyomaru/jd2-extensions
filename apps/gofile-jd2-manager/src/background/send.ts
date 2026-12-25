@@ -263,6 +263,7 @@ export const sendAgain = (id: unknown): Promise<SendReply> =>
 // 取っておいた送信を古い順に送り直す。JD2 にまだ接続できなければそこでやめる。
 // auto: 自動の送り直し。送り直し中なら黙ってやめ、失敗の印が付いた項目は送らない。何も知らせることがなければ null
 let resending = false;
+export const isResending = (): boolean => resending;
 export async function resendUnsent({ auto = false } = {}): Promise<Notice | null> {
   const head = auto ? 'JDownloader 2 が起動したので、' : '';
   if (resending) return auto ? null : { message: '未送信を送り直しているところです。少し待ってください', level: 'warning' };

@@ -11,7 +11,16 @@ const chrome = createFakeChrome();
 (globalThis as { chrome?: unknown }).chrome = chrome;
 // JD2 のローカル API も作り物にする（本物の fetch で手元の JD2 を呼ばないように）。既定はつながらない
 const jd = createFakeJd();
-globalThis.fetch = jd.fetch as typeof fetch;
+// 拡張機能のフォルダのファイル（新しい版に入れ替わったかの確かめで読む）
+const extensionFiles: Record<string, string> = {};
+const EXTENSION_ORIGIN = chrome.runtime.getURL('');
+globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (!url.startsWith(EXTENSION_ORIGIN)) return jd.fetch(input, init);
+  const text = extensionFiles[url.slice(EXTENSION_ORIGIN.length)];
+  if (text === undefined) throw new TypeError('Failed to fetch');
+  return new Response(text);
+}) as typeof fetch;
 const root = path.join(import.meta.dirname, '..');
 const BACKGROUND_DIR = path.join(root, 'src/background');
 // background のソース（入り口と src/background/ の全モジュール）
@@ -786,4 +795,59 @@ test('JD2 の一覧: 保存先がもう設定に無ければ、ふだんの保�
   assert.deepEqual(await sendMessage(chrome, { type: 'jdSendAgain', id: 'Old111' }, fromPopup), { ok: true });
   assert.equal(jd.flashgot.at(-1)?.get('dir'), 'D:\\a\\<jd:packagename>');
   assert.match((await sendMessage(chrome, { type: 'jdSendAgain', id: '../x' }, fromPopup)).error, /送れる/);
+});
+
+// ---- 新しい版への切り替え（決まりそのもののテストは linkex-jd2-manager の tests/self-update.test.ts）----
+test('新しい版: フォルダが入れ替わったら読み込み直す。待ち行列が動いている間・設定の画面を開いている間は待つ', async () => {
+  const check = async () => {
+    chrome.alarms.onAlarm.emit({ name: 'selfUpdate' });
+    await sleep(10_500);
+  };
+  chrome._state.reloads = 0;
+  extensionFiles['manifest.json'] = JSON.stringify({ version: '1.0.0' });
+  await check();
+  assert.equal(chrome._state.reloads, 0);
+
+  extensionFiles['manifest.json'] = JSON.stringify({ version: '1.1.0' });
+  // 上限で待っている待ち行列
+  chrome.storage.sync.data.openLimit = 1;
+  chrome._state.tabs.push(gofileTab(1, 'Open11'));
+  await sendMessage(chrome, { type: 'openList', text: 'https://gofile.io/d/Next11' });
+  chrome._state.notifications.length = 0;
+  await check();
+  await check();
+  assert.equal(chrome._state.reloads, 0);
+  assert.deepEqual(
+    chrome._state.notifications.map((n) => n.id),
+    ['update'],
+  );
+
+  await sendMessage(chrome, { type: 'queueClear' });
+  chrome._state.ownPages.push({ contextType: 'TAB' });
+  await check();
+  assert.equal(chrome._state.reloads, 0);
+
+  chrome._state.ownPages.length = 0;
+  await check();
+  assert.equal(chrome._state.reloads, 1);
+});
+
+test('新しい版: 頼みに返事をするまでは読み込み直さない', async () => {
+  chrome._state.reloads = 0;
+  extensionFiles['manifest.json'] = JSON.stringify({ version: '1.2.0' });
+  jd.online = true;
+  let release = () => {};
+  jd.flashgotGate = new Promise<void>((r) => {
+    release = r;
+  });
+  const page = { tab: { id: 9, url: 'https://gofile.io/d/Send11' }, url: 'https://gofile.io/d/Send11' };
+  const sent = sendMessage(chrome, { type: 'cnlSend', urls: ['https://gofile.io/d/Send11'] }, page, { timeout: 60_000 });
+  chrome.alarms.onAlarm.emit({ name: 'selfUpdate' });
+  await sleep(10_500);
+  assert.equal(chrome._state.reloads, 0);
+  release();
+  assert.deepEqual(await sent, { ok: true });
+  chrome.alarms.onAlarm.emit({ name: 'selfUpdate' });
+  await sleep(10_500);
+  assert.equal(chrome._state.reloads, 1);
 });

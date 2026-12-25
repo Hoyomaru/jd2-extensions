@@ -98,6 +98,11 @@ export function createFakeChrome() {
     // 出した通知
     notifications: [] as { id: string; title: string; message: string }[],
     optionsOpened: 0,
+    // 開いている自分のページ（ポップアップ・設定の画面）
+    ownPages: [] as { contextType: string }[],
+    // 動いている版と、runtime.reload() を呼んだ回数
+    version: '1.0.0',
+    reloads: 0,
   };
   const findTab = (id: number) => state.tabs.find((t) => t.id === id);
 
@@ -175,6 +180,14 @@ export function createFakeChrome() {
       lastError: undefined,
       async sendMessage(): Promise<never> {
         throw new Error('Receiving end does not exist.');
+      },
+      getManifest: () => ({ version: state.version }),
+      async getContexts({ contextTypes }: { contextTypes: string[] }) {
+        await tick();
+        return state.ownPages.filter((p) => contextTypes.includes(p.contextType));
+      },
+      reload() {
+        state.reloads++;
       },
       async openOptionsPage() {
         await tick();
