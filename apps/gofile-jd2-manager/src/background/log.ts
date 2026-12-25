@@ -2,7 +2,7 @@
 // 書き込みはどれも withLog の列に並べる（書き込みの途中に別の書き込みが割り込んで、内容を書き戻さないように）
 import { browser } from 'wxt/browser';
 import { withinRetention, type DoneRecord, type LogEntry } from '@/utils/settings';
-import type { PendingRecord } from '@/utils/jd2';
+import type { DroppedRecord, PendingRecord } from '@/utils/jd2';
 import { getSettings, withLog } from './core';
 
 // 一括整理で数百タブを閉じても取り消せるよう多めに残す（古いものは保存期間で消える）
@@ -18,6 +18,9 @@ export const getDone = async (): Promise<DoneRecord> =>
 // JD2 で落とし終えるのを待っているコンテンツ（書くのは done.ts）
 export const getPending = async (): Promise<PendingRecord> =>
   ((await browser.storage.local.get('jdPending')) as { jdPending?: PendingRecord }).jdPending ?? {};
+// 落とし終えたのを確かめられず、待ちから外したコンテンツ（書くのは done.ts）
+export const getDropped = async (): Promise<DroppedRecord> =>
+  ((await browser.storage.local.get('jdDropped')) as { jdDropped?: DroppedRecord }).jdDropped ?? {};
 // JD2 につながらず、見届けずに済みにしたコンテンツの数（書くのは done.ts。つながったら消える）
 export const getUnwatched = async (): Promise<number> =>
   ((await browser.storage.local.get('unwatched')) as { unwatched?: number }).unwatched ?? 0;
@@ -46,5 +49,7 @@ export const removeFromLog = (entry: Pick<LogEntry, 'at' | 'url'>) =>
 // （ポップアップが storage を直接書くと、書き込み中の処理が消す前の内容を書き戻してしまうので、ここを通す）
 export const clearRecords = (kind: 'log' | 'done') =>
   withLog(() =>
-    kind === 'log' ? browser.storage.local.set({ log: [] }) : browser.storage.local.remove(['done', 'jdPending', 'unwatched']),
+    kind === 'log'
+      ? browser.storage.local.set({ log: [] })
+      : browser.storage.local.remove(['done', 'jdPending', 'jdDropped', 'unwatched']),
   );

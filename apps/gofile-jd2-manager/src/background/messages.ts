@@ -5,8 +5,18 @@ import type { LogEntry } from '@/utils/settings';
 import { enqueue, errorText } from './core';
 import { clearRecords } from './log';
 import { handleNotFound } from './close';
-import { checkJd, importDone } from './done';
-import { checkCnl, clearHistory, clearUnsent, dropUnsent, rememberPassword, resendUnsent, sendFromPage, sendList } from './send';
+import { checkJd, importDone, settleOne } from './done';
+import {
+  checkCnl,
+  clearHistory,
+  clearUnsent,
+  dropUnsent,
+  rememberPassword,
+  resendUnsent,
+  sendAgain,
+  sendFromPage,
+  sendList,
+} from './send';
 import { forgetRetry, handleTooMany, retryGaveUp } from './retry';
 import { setPassword } from './password';
 import { openList, startReopen } from './open';
@@ -45,6 +55,9 @@ const EXTENSION_ONLY = new Set([
   'clearDone',
   'checkJd',
   'importDone',
+  'jdSendAgain',
+  'jdMarkDone',
+  'jdForget',
 ]);
 
 // ページの中の画面からの頼み（src/utils/cnl.ts の PAGE_REQUESTS）。知らない種類なら null
@@ -158,6 +171,18 @@ export function onMessage(msg: Message, sender: Sender, sendResponse: Respond): 
   if (msg?.type === 'sendList') {
     const prior = msg.prior === 'skip' || msg.prior === 'send' ? msg.prior : 'ask';
     reply(sendList(String(msg.text || ''), { bareIds: 'digit', prior }), sendResponse);
+    return true;
+  }
+  // JD2 の一覧（待ち・確かめられなかった）の 1 件を片付ける（ポップアップ）
+  if (msg?.type === 'jdSendAgain') {
+    reply(sendAgain(msg.id), sendResponse);
+    return true;
+  }
+  if ((msg?.type === 'jdMarkDone' || msg?.type === 'jdForget') && typeof msg.id === 'string') {
+    reply(
+      settleOne(msg.id, { done: msg.type === 'jdMarkDone' }).then(() => ({})),
+      sendResponse,
+    );
     return true;
   }
   // 待ち行列の一時停止・再開・中止（ポップアップ）

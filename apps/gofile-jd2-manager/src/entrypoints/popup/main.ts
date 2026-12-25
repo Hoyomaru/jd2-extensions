@@ -14,9 +14,9 @@ import {
   type Status,
 } from '@/utils/settings';
 import { confirmTwice } from '@/utils/confirm-twice';
-import { parseSendList, type SendListReply, sendListText } from '@/utils/cnl';
+import { parseSendList, type SendListReply, type SendReply, sendListText } from '@/utils/cnl';
 import { collectLinks } from '@/utils/collect-links';
-import { PENDING_LABELS, type PendingRecord } from '@/utils/jd2';
+import { DROP_TEXT, type DroppedRecord, PENDING_LABELS, type PendingRecord } from '@/utils/jd2';
 
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
@@ -76,10 +76,94 @@ async function refreshStatus(): Promise<void> {
 }
 
 // ---- JD2 待ち ----
-// 待っているコンテンツの一覧（失敗を上、あとは送った順）と、見届けずに済みにした数。書くのは background の done.ts
+// 待っているコンテンツの一覧（確かめられなかったもの・失敗を上、あとは送った順）と、見届けずに済みにした数。
+// 書くのは background の done.ts。1 件ずつの「もう一度送る・済みにする・消す」も background に頼む
+interface JdRow {
+  id: string;
+  name?: string;
+  tag: string;
+  tone: string;
+  meta: string;
+  // 手を付けたほうがよいもの（もう一度送る・済みにするを出す）
+  trouble: boolean;
+}
+function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'item';
+  const label = document.createElement('span');
+  label.className = `tag ${tone}`.trim();
+  label.textContent = tag;
+  const info = document.createElement('div');
+  info.className = 'info';
+  const nameEl = document.createElement('div');
+  nameEl.className = 'name';
+  const link = document.createElement('a');
+  link.href = `https://gofile.io/d/${encodeURIComponent(id)}`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = name ?? id;
+  nameEl.append(link);
+  const metaEl = document.createElement('div');
+  metaEl.className = 'meta';
+  metaEl.textContent = `${name ? `${id} · ` : ''}${meta}`;
+  metaEl.title = metaEl.textContent;
+  info.append(nameEl, metaEl);
+
+  const act = (text: string, title: string, confirm?: string) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn ghost';
+    b.textContent = text;
+    b.title = title;
+    b.setAttribute('aria-label', `${name ?? id}：${text}`);
+    if (confirm) b.dataset.confirm = confirm;
+    return b;
+  };
+  const actions = document.createElement('div');
+  actions.className = 'jd-actions';
+  if (trouble) {
+    const again = act('もう一度送る', '前と同じ保存先へ、JD2 にもう一度送ります');
+    again.addEventListener('click', () => void sendAgain(id, again));
+    const done = act(
+      '済みにする',
+      '落とし終えているのを自分で確かめた時に押します。また開いたら閉じるようになります',
+      'もう一度で済み',
+    );
+    confirmTwice(done, () => browser.runtime.sendMessage({ type: 'jdMarkDone', id }).catch(() => {}));
+    actions.append(again, done);
+  }
+  const forget = act('消す', '済みにせずに、この一覧から消します（JD2 のダウンロードはそのまま続きます）', 'もう一度で消す');
+  forget.classList.add('danger-text');
+  confirmTwice(forget, () => browser.runtime.sendMessage({ type: 'jdForget', id }).catch(() => {}));
+  actions.append(forget);
+  if (trouble) info.append(actions);
+  li.append(label, info);
+  if (!trouble) li.append(actions);
+  return li;
+}
+
+async function sendAgain(id: string, b: HTMLButtonElement): Promise<void> {
+  const result = $('jdResult');
+  b.disabled = true;
+  result.textContent = '送っています…（JD2 に確認が出たら「許可」を押してください）';
+  const r = (await browser.runtime.sendMessage({ type: 'jdSendAgain', id }).catch(() => null)) as SendReply | null;
+  b.disabled = false;
+  result.textContent = !r
+    ? '送れませんでした（応答がありません）。拡張機能を再読み込みしてから、もう一度試してください'
+    : 'error' in r
+      ? `送れませんでした: ${r.error}`
+      : 'queued' in r
+        ? 'JD2 に接続できないため、未送信として取っておきました'
+        : 'JD2 へ送りました';
+}
+
 async function renderPending(): Promise<void> {
-  const [{ jdPending = {}, unwatched = 0 }, { jdApiUrl }] = await Promise.all([
-    browser.storage.local.get(['jdPending', 'unwatched']) as Promise<{ jdPending?: PendingRecord; unwatched?: number }>,
+  const [{ jdPending = {}, jdDropped = {}, unwatched = 0 }, { jdApiUrl }] = await Promise.all([
+    browser.storage.local.get(['jdPending', 'jdDropped', 'unwatched']) as Promise<{
+      jdPending?: PendingRecord;
+      jdDropped?: DroppedRecord;
+      unwatched?: number;
+    }>,
     browser.storage.sync.get({ jdApiUrl: DEFAULTS.jdApiUrl }) as Promise<{ jdApiUrl: string }>,
   ]);
   // 接続先が空なら、見届けない設定にしてあるので出さない
@@ -88,35 +172,36 @@ async function renderPending(): Promise<void> {
 
   const entries = Object.entries(jdPending);
   const failed = entries.filter(([, e]) => e.state === 'failed').length;
-  $('jdBox').hidden = !entries.length;
-  $('jdPending').textContent = entries.length
-    ? `JD2 で落とし終えるのを待っている ${entries.length} 件${failed ? `（失敗あり ${failed} 件）` : ''}`
-    : '';
+  const dropped = Object.entries(jdDropped).sort(([, a], [, b]) => b.at - a.at);
+  $('jdBox').hidden = !entries.length && !dropped.length;
+  $('jdPending').textContent = [
+    ...(entries.length
+      ? [`JD2 で落とし終えるのを待っている ${entries.length} 件${failed ? `（失敗あり ${failed} 件）` : ''}`]
+      : []),
+    ...(dropped.length ? [`確かめられなかった ${dropped.length} 件`] : []),
+  ].join('・');
   entries.sort(([, a], [, b]) => Number(b.state === 'failed') - Number(a.state === 'failed') || a.sentAt - b.sentAt);
   $('jdList').replaceChildren(
-    ...entries.map(([id, e]) => {
-      const li = document.createElement('li');
-      li.className = 'item';
-      const tag = document.createElement('span');
-      tag.className = `tag ${e.state === 'failed' ? 'danger' : e.state === 'held' ? 'warn' : ''}`.trim();
-      tag.textContent = PENDING_LABELS[e.state ?? 'looking'];
-      const info = document.createElement('div');
-      info.className = 'info';
-      const name = document.createElement('div');
-      name.className = 'name';
-      const link = document.createElement('a');
-      link.href = `https://gofile.io/d/${encodeURIComponent(id)}`;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = e.name ?? id;
-      name.append(link);
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      meta.textContent = `${e.name ? `${id} · ` : ''}${relTime(e.sentAt)}に送信`;
-      info.append(name, meta);
-      li.append(tag, info);
-      return li;
-    }),
+    ...dropped.map(([id, e]) =>
+      jdRow({
+        id,
+        ...(e.name ? { name: e.name } : {}),
+        tag: '未確認',
+        tone: 'danger',
+        meta: `${relTime(e.at)} · ${DROP_TEXT[e.why] ?? ''}`,
+        trouble: true,
+      }),
+    ),
+    ...entries.map(([id, e]) =>
+      jdRow({
+        id,
+        ...(e.name ? { name: e.name } : {}),
+        tag: PENDING_LABELS[e.state ?? 'looking'],
+        tone: e.state === 'failed' ? 'danger' : e.state === 'held' ? 'warn' : '',
+        meta: `${relTime(e.resentAt ?? e.sentAt)}に送信`,
+        trouble: e.state === 'failed',
+      }),
+    ),
   );
 }
 
@@ -340,7 +425,7 @@ async function init(): Promise<void> {
     }
     if (changes.lastScan) showResult(changes.lastScan.newValue as ScanResult | undefined);
     if (changes.openQueue) refreshStatus();
-    if (changes.jdPending || changes.unwatched) renderPending();
+    if (changes.jdPending || changes.jdDropped || changes.unwatched) renderPending();
   });
 
   browser.runtime.onMessage.addListener((msg: { type?: string; scan?: Progress | null }) => {
