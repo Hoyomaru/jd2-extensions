@@ -1,2 +1,6 @@
 node_modules/
 .claude/
+# アカウントの取り込みに使う CSV にはトークンが入る。設定ファイルの秘密の値も入れない
+*.csv
+.env
+.env.*

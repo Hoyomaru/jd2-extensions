@@ -11,6 +11,7 @@
 | [アカウントの切り替え](accounts.md) | 転送量が尽きたときの切り替え・CSV から足す・別の PC に移す |
 | [処理の流れ](how-it-works.md) | 1 件ごとに何をしているか・失敗したときの動き |
 | [拡張子の直し方](fix-extensions.md) | おまけのスクリプト `fix-extensions.ps1` |
+| [必要な権限](permissions.md) | 権限ごとの使い道 |
 | [困ったとき](troubleshooting.md) | つながらない・止まった・進まない・不具合の知らせ方 |
 
 開発する人は [ビルドとテスト](dev/development.md)・[しくみ](dev/architecture.md)・[Linkex への依存点](dev/dependencies.md)・[キューの件数と時間の記録](dev/queue-size.md) を読んでください。
