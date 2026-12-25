@@ -33,6 +33,19 @@ test('サイズが分からなければ、完了をそのまま信じる', () =>
   assert.equal(jdLinkState({ finished: true, statusIconKey: 'true', bytesLoaded: 5 }, null), 'done');
 });
 
+// 解凍とほかの所からの取得のアイコンは、JD2 の公開ソース（DownloadsAPIV2Impl の setStatus）から
+test('完了した後に解凍などでアイコンが変わっても、失敗にしない', () => {
+  for (const statusIconKey of ['extract', 'extract_ok', 'extract_error', 'true-orange']) {
+    assert.equal(jdLinkState({ finished: true, statusIconKey, bytesLoaded: 100, bytesTotal: 100 }, 100), 'done', statusIconKey);
+    assert.equal(
+      jdLinkState({ finished: true, statusIconKey, bytesLoaded: 50, bytesTotal: 50 }, 100),
+      'truncated',
+      statusIconKey,
+    );
+  }
+  assert.equal(jdLinkState({ finished: true, statusIconKey: 'false', bytesLoaded: 100, bytesTotal: 100 }, 100), 'failed');
+});
+
 test('最初から断られた（ファイルが見つかりません）は failed', () => {
   assert.equal(jdLinkState({ statusIconKey: 'false', bytesLoaded: 0, enabled: true }, 100), 'failed');
 });

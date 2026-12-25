@@ -66,6 +66,15 @@ test('jdLinkState: 完了・途中で切れた・失敗・止められた・動�
   assert.equal(jdLinkState(active(1)), 'active');
 });
 
+// 解凍とほかの所からの取得のアイコンは、JD2 の公開ソース（DownloadsAPIV2Impl の setStatus）から
+test('jdLinkState: 完了した後に解凍などでアイコンが変わっても、失敗にしない', () => {
+  for (const statusIconKey of ['extract', 'extract_ok', 'extract_error', 'true-orange']) {
+    assert.equal(jdLinkState({ ...fin(1), statusIconKey }), 'done', statusIconKey);
+    assert.equal(jdLinkState({ ...fin(1), statusIconKey, bytesLoaded: 50 }), 'truncated', statusIconKey);
+    assert.equal(pendingState(T0, [{ ...fin(1), statusIconKey }], 0), 'active', statusIconKey);
+  }
+});
+
 // ---- コンテンツとの結び付け ----
 test('jdContentId: Gofile のフォルダの URL から ID を取る（directhttp:// 付きも）', () => {
   assert.equal(jdContentId('https://gofile.io/d/Aaa111'), 'Aaa111');

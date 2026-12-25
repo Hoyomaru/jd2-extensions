@@ -103,6 +103,15 @@ test('JD2で完了し、量が足りていれば完了にして記録する', ()
   assert.equal(d.remember, true);
 });
 
+test('完了した書庫をJD2が解凍していても（解凍に失敗しても）、完了にする（ファイルを消して取り直さない）', () => {
+  for (const statusIconKey of ['extract', 'extract_ok', 'extract_error', 'true-orange']) {
+    const link = { finished: true, statusIconKey, bytesLoaded: 100 * MB, bytesTotal: 100 * MB };
+    const d = decideDownload(input({ link, item: item({ name: 'a.zip', outName: 'a.zip' }) }));
+    assert.equal(d.patch?.state, 'done', statusIconKey);
+    assert.notEqual(d.discard, true, statusIconKey);
+  }
+});
+
 test('途中で切れて完了にされたら、一覧から外して再試行にする', () => {
   const link = { finished: true, statusIconKey: 'true', bytesLoaded: 10 * MB, bytesTotal: 10 * MB };
   const d = decideDownload(input({ link }));
