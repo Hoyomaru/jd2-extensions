@@ -96,7 +96,7 @@ export function queueLines(
 
 /** 初期値から変えた設定。中身を見せたくないもの（接続先・保存先・アカウント）は、変えたことだけを出す */
 export function settingsLine(s: Settings): DiagLine {
-  const secret: ReadonlySet<keyof Settings> = new Set(['jdUrl', 'downloadDir', 'accountsDisabled']);
+  const secret: ReadonlySet<keyof Settings> = new Set(['jdUrl', 'inboxUrl', 'downloadDir', 'accountsDisabled']);
   const changed = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])
     .filter((k) => JSON.stringify(s[k]) !== JSON.stringify(DEFAULT_SETTINGS[k]))
     .map((k) => (secret.has(k) ? `${k}=変更あり` : `${k}=${String(s[k])}`));

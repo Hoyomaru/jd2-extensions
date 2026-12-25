@@ -1,5 +1,6 @@
 // ビルドした拡張機能を本物の Chromium に入れ、偽の Linkex と偽の JD2 で、追加から完了までを通す。
 // 実行: npm run e2e（読み込むフォルダは EXT_DIR で変えられる）
+import { startInbox } from '../../../../tools/link-inbox/e2e-server.mjs';
 import { expect, test } from './fixtures.mjs';
 
 const SHARE_URL = 'https://www.linkex.io/f/share1';
@@ -314,4 +315,28 @@ test('自己診断の結果を出し、設定と見張りを書き出して、�
   await expect(dashboard.locator('#config-result')).toContainText('見張りを 1件足しました');
   await expect(max).toHaveValue('7');
   expect(jd2.rejected()).toBe(0);
+});
+
+test('受け口に届いた共有リンクを取りに行き、キューに足して開始し、結果を受け口に返す', async ({ linkex, jd2, dashboard }) => {
+  linkex.addAccount('u1', 'アカウントA');
+  linkex.addShare('share1', '共有のなまえ', files);
+  const inbox = await startInbox();
+  try {
+    expect(await inbox.send(`見て ${SHARE_URL}`)).toBe('受け取りました：Linkex 1件');
+    await dashboard.locator('[data-tab="settings"]').click();
+    await dashboard.locator('[name="inboxUrl"]').fill(inbox.url);
+    await dashboard.locator('#inbox-test').click();
+    await expect(dashboard.locator('#inbox-status')).toContainText('つながりました');
+    await dashboard.locator('#settings button[type="submit"]').click();
+
+    await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort()).toEqual(['a.mp4', 'b.mp4']);
+    await expect
+      .poll(() => inbox.status())
+      .toMatchObject({
+        waiting: [],
+        recent: [{ app: 'Linkex', url: SHARE_URL, ok: true, note: expect.stringContaining('2件') }],
+      });
+  } finally {
+    await inbox.close();
+  }
 });

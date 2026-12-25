@@ -99,6 +99,19 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="inboxHead">
+      <h2 id="inboxHead">リンクの受け口（iPhone などから送る）</h2>
+      <div class="row static import">
+        <span class="text">
+          <span class="title">受け口の接続先</span>
+          <span class="desc">この PC で動かす小さなプログラム（受け口）に届いた Gofile のリンクを、1 分ごとに取りに行って JD2 へ送ります。空なら受け取りません。受け口の入れ方は、リポジトリの tools/link-inbox にあります。</span>
+          <input type="text" id="inboxUrl" class="select text-input" spellcheck="false" placeholder="http://127.0.0.1:8750" aria-label="受け口の接続先">
+          <span class="import-actions"><button type="button" id="inboxCheck" class="btn ghost">つながるか確かめる</button></span>
+          <span class="result" id="inboxResult" aria-live="polite"></span>
+        </span>
+      </div>
+    </section>
+
     <section class="card" aria-labelledby="notifyHead">
       <h2 id="notifyHead">通知</h2>
       <label class="row">

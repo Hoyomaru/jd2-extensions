@@ -9,6 +9,7 @@
 | `apps/linkex-jd2-manager/` | Linkex JD2 Manager |
 | `apps/gofile-jd2-manager/` | Gofile JD2 Manager |
 | `packages/jd2-common/` | 2 つで動きに差のない部品。両方から相対パスで読み込む |
+| `tools/link-inbox/` | リンクの受け口（Python）。iPhone などから送ったリンクをためて、2 つの拡張機能に渡す |
 | `docs/` | リポジトリ全体の経緯（`history.md`）と、README のバナー |
 | `.github/` | CI・リリース・定期点検の workflow、Issue のフォーム、安全にかかわる不具合の知らせ方 |
 

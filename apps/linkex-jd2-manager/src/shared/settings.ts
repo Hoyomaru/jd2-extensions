@@ -42,7 +42,12 @@ export interface Settings {
    */
   fixExtensions: boolean;
   /**
-   * 右クリックメニューから追加したら、すぐ開始する。
+   * リンクの受け口（tools/link-inbox。iPhone などから送ったリンクをためておく、この PC のプログラム）の接続先。
+   * 空なら受け取らない
+   */
+  inboxUrl: string;
+  /**
+   * 右クリックメニュー・受け口から追加したら、すぐ開始する。
    * ポップアップ・専用ページ・共有ページのパネルから追加したときは、それぞれの画面の「追加したら開始する」で決まる
    */
   autoStartOnAdd: boolean;
@@ -84,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifications: true,
   notifyEachShare: true,
   fixExtensions: true,
+  inboxUrl: '',
   autoStartOnAdd: true,
   switchAccounts: true,
   accountsDisabled: [],

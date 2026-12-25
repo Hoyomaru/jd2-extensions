@@ -5,6 +5,7 @@
 - `apps/linkex-jd2-manager/AGENTS.md`
 - `apps/gofile-jd2-manager/AGENTS.md`
 - 共通の部品は `packages/jd2-common/`（下の「共通の部品」）
+- リンクの受け口は `tools/link-inbox/`（Python の標準ライブラリだけ。確かめるコマンドは、その中で `python -m unittest`）。`inbox.py` と拡張機能のやりとりを変えたら、`packages/jd2-common/src/inbox.ts` と `apps/linkex-jd2-manager/tests/support/fake-inbox.ts` もそろえる
 
 ## 進め方
 
@@ -22,7 +23,7 @@
 
 - 2つの拡張機能で動きに差のない部品だけを置く（JD2 の呼び直し、Origin を外す規則、一覧で頼む項目など）。似ていても動きが違うものは、それぞれの `apps/` に残す。
 - `chrome`・`browser` に触らない関数だけを書く。相対パスで読み込み、依存は足さない（`package.json` を持たない）。
-- 変えたら両方の拡張機能の確かめるコマンドを通す。lint は linkex-jd2-manager の `npm run check`、テストは `apps/linkex-jd2-manager/tests/jd2-common.test.ts` と `self-update.test.ts` にまとめてある。
+- 変えたら両方の拡張機能の確かめるコマンドを通す。lint は linkex-jd2-manager の `npm run check`、テストは `apps/linkex-jd2-manager/tests/jd2-common.test.ts`・`self-update.test.ts`・`inbox.test.ts` にまとめてある。
 
 ## 決めたこと
 

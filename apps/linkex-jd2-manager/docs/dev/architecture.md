@@ -15,6 +15,7 @@
   - `account-switch.ts`：転送量が尽きたときの切り替えと、Web版で切り替えられたことの見張り。`engine-storage.ts`：保存に使ってよい容量と、残ったファイルの片付け
   - `engine-runtime.ts`：上のファイルで分け合う実行中の状態（「開始」で消すもの）
   - `self-update.ts`：拡張機能のフォルダが新しい版に入れ替わったら、手が空いているときに自分を読み込み直し、開いていた専用ページを開き直す（決まりは共通の `packages/jd2-common/src/self-update.ts`）
+  - `inbox.ts`：リンクの受け口（`tools/link-inbox`）に届いた共有リンクをキューに足す（取りに行く決まりは共通の `packages/jd2-common/src/inbox.ts`）。`add-links.ts`：画面を開かずに足すとき（右クリック・受け口）の結果の文と開始のしかた
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）
   - `watch.ts`：共有の見張り（登録・間隔ごとの読み直し・新着の追加と通知）。新着の決め方・読み直す時刻・保存先・自動で開始する条件は `src/shared/share-watch.ts`。見張りの一覧は storage の `watches` に置きます
   - `share-tabs.ts`：共有ページのタブの整理（重複・追加し終えたタブを閉じる、開き直す）。タブの見分け方と記録の形は `src/shared/closed-tabs.ts`、残すタブの決まりは2つの拡張機能で共通の `packages/jd2-common/src/tabs.ts`。「最近閉じたタブ」（storage の `closedTabs`）を書くのはここだけです
@@ -31,7 +32,7 @@
   - `jd2.ts`：JD2のローカルAPI
   - `origin-rule.ts`：JD2は Origin ヘッダーの付いたリクエストを断るので、この拡張機能からJD2へのリクエストだけ Origin を外します
   - `notify.ts`：通知と、通知を押したときに開く場所。`menus.ts`：右クリックメニュー。`badge.ts`：アイコンに出す残りの件数
-  - JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・順番に1つずつ動かす列・新しい版への切り替えの決まりは、gofile-jd2-manager と共通の `packages/jd2-common/` にあります
+  - JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・順番に1つずつ動かす列・新しい版への切り替え・リンクの受け口から取ってくる決まりは、gofile-jd2-manager と共通の `packages/jd2-common/` にあります
   - メッセージの受け付けは `src/shared/message-guard.ts` で確かめます。共有ページのパネル（Linkexのページの中で動く）からは、パネルが使う種類（追加・開始・一時停止・共有の読み取り・見張りに足すなど）だけを受け、Linkexの呼び出しや設定の書き換えは受けません。裏のページ（`offscreen.html`）は Service Worker からの頼みだけを受けます。ページの通信部品を `import()` で取り出すときは、Linkexの出どころ（https の linkex.io・l2e.click）のスクリプトだけを使います。ログイン切れの判定にページから返すのは、ログイン情報の形と「空かどうか」だけです（値は返しません）
 - **専用ページ**（`dashboard.html`）とポップアップ（`popup.html`）
   - 専用ページは `src/dashboard/`：`dashboard.ts`（タブの切り替え・設定・ダウンロード済みの記録）、`queue-view.ts`（キューと処理ログ）、`watch-view.ts`（見張り）、`tabs-view.ts`（タブ整理）、`accounts-view.ts`（アカウント）、`tools-view.ts`（自己診断と、設定・見張りの書き出し）。ポップアップは `src/popup/popup.ts`

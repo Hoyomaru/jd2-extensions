@@ -6,6 +6,18 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.17.0] - 2026-12-26
+
+- 権限は v2.16.0 から変わっていません
+
+### 追加
+
+- iPhone などから送ったリンクを、キューに足せるようにしました。この PC で動かす小さなプログラム（[リンクの受け口](https://github.com/Hoyomaru/jd2-extensions/tree/main/tools/link-inbox)）に届いた共有リンクを、1分ごとに取りに行きます。使うときは受け口を入れて、設定の「リンクの受け口」に接続先を入れてください。入れなければ、これまでと何も変わりません
+
+### 変更
+
+- 設定「右クリックで追加したら、すぐ開始する」は、受け口から追加したときにも効きます
+
 ## [2.16.0] - 2026-12-26
 
 - 権限は v2.15.1 から変わっていません
@@ -187,7 +199,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.16.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.17.0...main
+[2.17.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.17.0
 [2.16.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.16.0
 [2.15.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.15.1
 [2.15.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.15.0

@@ -15,6 +15,7 @@ import { downloadText } from '../ui/download';
 import { cleanupRemovesFinished } from '../shared/jd2-status';
 import { errorText } from '../shared/error-text';
 import { el } from '../ui/dom';
+import { checkInboxUrl, pingInbox } from '../../../../packages/jd2-common/src/inbox.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -165,6 +166,7 @@ async function loadSettingsIntoForm() {
   const s = res.data;
   (form.elements.namedItem('jdUrl') as HTMLInputElement).value = s.jdUrl;
   (form.elements.namedItem('downloadDir') as HTMLInputElement).value = s.downloadDir;
+  (form.elements.namedItem('inboxUrl') as HTMLInputElement).value = s.inboxUrl;
   (form.elements.namedItem('apiIntervalMs') as HTMLInputElement).value = String(s.apiIntervalMs);
   (form.elements.namedItem('maxDownloads') as HTMLInputElement).value = String(s.maxDownloads);
   (form.elements.namedItem('parallelItems') as HTMLInputElement).value = String(s.parallelItems);
@@ -191,6 +193,7 @@ form.addEventListener('submit', async (ev) => {
   const patch: Partial<Settings> = {
     jdUrl: v('jdUrl').value.trim(),
     downloadDir: v('downloadDir').value.trim(),
+    inboxUrl: v('inboxUrl').value.trim(),
     apiIntervalMs: clampField(form, 'apiIntervalMs', 'APIを呼ぶ間隔', adjusted),
     maxDownloads: clampField(form, 'maxDownloads', 'JD2に渡しておく数', adjusted),
     parallelItems: clampField(form, 'parallelItems', '同時に処理する数', adjusted),
@@ -216,6 +219,7 @@ form.addEventListener('submit', async (ev) => {
     formDirty = false;
     // 「http://」を補うなど、そろえた形で保存したので、欄にも出す
     v('jdUrl').value = res.data.jdUrl;
+    v('inboxUrl').value = res.data.inboxUrl;
     saved.textContent = adjusted.length ? `保存しました（範囲の外だったので、${adjusted.join('・')}直しました）` : '保存しました';
     saved.className = 'ok';
     // 丸めたことは読めるよう残し、うまくいっただけのときは少しで消す
@@ -227,6 +231,24 @@ form.addEventListener('submit', async (ev) => {
   }
 });
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
+
+// 受け口は、保存する前の接続先でも確かめられる
+action($('inbox-test'), async () => {
+  const status = $('inbox-status');
+  const checked = checkInboxUrl((form.elements.namedItem('inboxUrl') as HTMLInputElement).value);
+  if (!checked.ok || !checked.url) {
+    status.textContent = checked.ok ? '接続先が空なので、受け取りません' : checked.error;
+    status.className = checked.ok ? 'muted' : 'ng';
+    return;
+  }
+  status.textContent = '確認中…';
+  status.className = 'muted';
+  const ok = await pingInbox(checked.url);
+  status.textContent = ok
+    ? 'つながりました。「保存」を押すと、1分ごとに受け取ります'
+    : 'つながりません。受け口が動いているか確かめてください';
+  status.className = ok ? 'ok' : 'ng';
+});
 
 // ---------- 自己診断・書き出しと読み込み ----------
 setupToolsView({ action, onError: showError, onSettingsReplaced: loadSettingsIntoForm });

@@ -203,6 +203,7 @@ test('settings: 既定値と上限', () => {
     autoDone: true,
     jdApiUrl: 'http://127.0.0.1:3128',
     notifyJd: true,
+    inboxUrl: '',
     retentionDays: 7,
     openLimit: 0,
     cnlUrl: 'http://127.0.0.1:9666',

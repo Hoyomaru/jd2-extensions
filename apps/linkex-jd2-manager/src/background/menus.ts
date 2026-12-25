@@ -1,9 +1,7 @@
-import { formatBytes } from '../shared/files';
-import { loadSettings } from './settings-store';
 import { extractShareUrls } from '../shared/share-url';
-import { start } from './engine';
+import { addedText, startAfterAdd } from './add-links';
 import { enqueueShares } from './enqueue';
-import { inBackground, readEngine } from './store';
+import { inBackground } from './store';
 import { notify } from './notify';
 import { errorText } from '../shared/error-text';
 
@@ -48,21 +46,9 @@ async function addFromMenu(text: string): Promise<void> {
   }
   try {
     const r = await enqueueShares(urls.join('\n'));
-    const parts = [`${r.added}件（${formatBytes(r.addedBytes)}）を追加しました`];
-    if (r.alreadyQueued) parts.push(`すでにあった ${r.alreadyQueued}件`);
-    if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
-    if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件`);
-    if (r.incomplete.length) parts.push(`一部を読み切れなかった共有 ${r.incomplete.length}件（読めた分を追加）`);
-    const { autoStartOnAdd } = await loadSettings();
-    if (r.added > 0 && autoStartOnAdd && (await readEngine()).paused) {
-      try {
-        await start();
-        parts.push('処理を開始しました');
-      } catch (e) {
-        // 追加はできているので、追加の失敗とは分けて知らせる
-        parts.push(`開始できませんでした: ${errorText(e)}`);
-      }
-    }
+    const parts = [addedText(r)];
+    const started = r.added > 0 ? await startAfterAdd() : null;
+    if (started) parts.push(started);
     await notify('menu-add', `リンク ${urls.length}件をキューへ`, parts.join('・'));
   } catch (e) {
     await notify('menu-add', 'キューに追加できませんでした', errorText(e));

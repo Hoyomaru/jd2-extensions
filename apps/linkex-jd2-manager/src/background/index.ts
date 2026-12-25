@@ -7,6 +7,7 @@ import { loadSettings, saveSettings } from './settings-store';
 import { closeUnusedPages, kick, pause, resumeAfterJdDown, start } from './engine';
 import { refreshDownloads, resumeHeld } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
+import { checkInbox } from './inbox';
 import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
 import { getInfo, queryLinks, totalSpeed } from './jd2';
 import {
@@ -30,6 +31,7 @@ import { importAccounts, loadRecords, readAccounts, updateRecord } from './linke
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
+import { checkInboxUrl } from '../../../../packages/jd2-common/src/inbox.ts';
 import {
   addPending,
   addWatches,
@@ -83,6 +85,8 @@ export function startBackground(): void {
     inBackground('アカウントの見回り', maintainAccounts());
     // 見張っている共有のうち、間隔が過ぎたものを読み直す
     inBackground('見張っている共有の読み直し', checkDueWatches());
+    // 受け口に届いたリンク（設定で接続先を入れたときだけ）
+    inBackground('受け口に届いたリンクの追加', checkInbox());
     // 拡張機能のフォルダが新しい版に入れ替わっていれば、手が空いているときに読み込み直す
     inBackground('新しい版の確かめ', checkSelfUpdate());
     inBackground(
@@ -289,10 +293,21 @@ const handlers: Handlers = {
 
 /** 設定を書き換える。呼べない接続先は保存しない（保存すると、開始してから「つながらない」としか分からない） */
 async function setSettings(patch: Partial<Settings>): Promise<Settings> {
-  if (patch.jdUrl === undefined) return saveSettings(patch);
-  const checked = checkJdUrl(patch.jdUrl);
-  if (!checked.ok) throw new Error(checked.error);
-  return saveSettings({ ...patch, jdUrl: checked.url });
+  const checked = { ...patch };
+  if (patch.jdUrl !== undefined) {
+    const jd = checkJdUrl(patch.jdUrl);
+    if (!jd.ok) throw new Error(jd.error);
+    checked.jdUrl = jd.url;
+  }
+  if (patch.inboxUrl !== undefined) {
+    const inbox = checkInboxUrl(patch.inboxUrl);
+    if (!inbox.ok) throw new Error(inbox.error);
+    checked.inboxUrl = inbox.url;
+  }
+  const saved = await saveSettings(checked);
+  // 受け口を使い始めたときは、次の見回りを待たずに取りに行く
+  if (checked.inboxUrl) inBackground('受け口に届いたリンクの追加', checkInbox());
+  return saved;
 }
 
 async function handle(req: Request, pageTabId?: number): Promise<unknown> {
