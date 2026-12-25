@@ -5,6 +5,7 @@ import { setupQueueView } from './queue-view';
 import { setupAccountsView } from './accounts-view';
 import { setupWatchView } from './watch-view';
 import { setupTabsView } from './tabs-view';
+import { setupToolsView } from './tools-view';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { setMeter } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
@@ -226,6 +227,9 @@ form.addEventListener('submit', async (ev) => {
   }
 });
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
+
+// ---------- 自己診断・書き出しと読み込み ----------
+setupToolsView({ action, onError: showError, onSettingsReplaced: loadSettingsIntoForm });
 
 // ---------- 起動時 ----------
 void loadSettingsIntoForm();

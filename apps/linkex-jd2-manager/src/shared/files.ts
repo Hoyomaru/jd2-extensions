@@ -48,6 +48,8 @@ export function sanitizeName(name: string, fallback = '_'): string {
       .replace(/[\\/:*?"<>|]/g, '_')
       // biome-ignore lint/suspicious/noControlCharactersInRegex: ファイル名に使えない制御文字を消すため
       .replace(/[\u0000-\u001f]/g, '')
+      // 文字の向きを変える見えない文字も消す（「exe」で終わる名前を「mp4」で終わるように見せられるため）
+      .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
       .trim(),
   );
   if (!s) s = fallback;

@@ -2,6 +2,7 @@ import type { Request, Response, ResponseMap } from '../shared/messages';
 import { FINISHED_STATES, type QueueItem } from '../shared/queue';
 import { setSharePriority } from '../shared/scheduler';
 import { removePlan, retryPatch, sharedCopies } from '../shared/item-transitions';
+import type { Settings } from '../shared/settings';
 import { loadSettings, saveSettings } from './settings-store';
 import { closeUnusedPages, kick, pause, resumeAfterJdDown, start } from './engine';
 import { refreshDownloads, resumeHeld } from './jd-monitor';
@@ -28,7 +29,17 @@ import { importAccounts, loadRecords, readAccounts, updateRecord } from './linke
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
-import { addPending, addWatches, checkDueWatches, checkWatchesNow, dismissPending, removeWatch, setWatchMode } from './watch';
+import {
+  addPending,
+  addWatches,
+  checkDueWatches,
+  checkWatchesNow,
+  dismissPending,
+  importWatches,
+  removeWatch,
+  setWatchMode,
+} from './watch';
+import { diagnose } from './diagnose';
 import { clearClosedTabs, closeAddedTab, reopenClosedTab, tidyShareTabs, watchShareTabs } from './share-tabs';
 import { errorText } from '../shared/error-text';
 import { messageAllowed } from '../shared/message-guard';
@@ -231,15 +242,12 @@ const handlers: Handlers = {
   'hashes.remove': (req) => removeHashes(req.hashes),
   'hashes.import': (req) => importHashes(req.hashes),
   'settings.get': () => loadSettings(),
-  'settings.set': (req) => {
-    // 呼べない接続先は保存しない（保存すると、開始してから「つながらない」としか分からない）
-    if (req.patch.jdUrl !== undefined) {
-      const checked = checkJdUrl(req.patch.jdUrl);
-      if (!checked.ok) throw new Error(checked.error);
-      return saveSettings({ ...req.patch, jdUrl: checked.url });
-    }
-    return saveSettings(req.patch);
+  'settings.set': (req) => setSettings(req.patch),
+  'config.import': async (req) => {
+    await setSettings(req.settings);
+    return { watches: await importWatches(req.watches) };
   },
+  diagnose: () => diagnose(),
   'accounts.list': async () => {
     const [snapshot, settings] = await Promise.all([readAccounts({ fresh: true, noNewTab: true }), loadSettings()]);
     const records = await loadRecords();
@@ -274,6 +282,14 @@ const handlers: Handlers = {
   'tabs.clearClosed': () => clearClosedTabs(),
   'tabs.closeAdded': (req, pageTabId) => closeAddedTab(pageTabId, req.token),
 };
+
+/** 設定を書き換える。呼べない接続先は保存しない（保存すると、開始してから「つながらない」としか分からない） */
+async function setSettings(patch: Partial<Settings>): Promise<Settings> {
+  if (patch.jdUrl === undefined) return saveSettings(patch);
+  const checked = checkJdUrl(patch.jdUrl);
+  if (!checked.ok) throw new Error(checked.error);
+  return saveSettings({ ...patch, jdUrl: checked.url });
+}
 
 async function handle(req: Request, pageTabId?: number): Promise<unknown> {
   // 種類ごとの型は handlers の定義で確かめてあるので、ここでは1つの形として呼ぶ

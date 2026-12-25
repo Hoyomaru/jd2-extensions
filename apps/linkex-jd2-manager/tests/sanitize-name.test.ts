@@ -36,3 +36,9 @@ test('短い名前と予約名の扱いは今までどおり', () => {
   assert.equal(sanitizeName('con.txt'), '_con.txt');
   assert.equal(sanitizeName('  '), '_');
 });
+
+test('文字の向きを変える見えない文字を消し、本当の拡張子が見えるようにする（絵文字のつなぎは残す）', () => {
+  assert.equal(sanitizeName('douga\u202e4pm.exe'), 'douga4pm.exe');
+  assert.equal(sanitizeName('\u2066a\u2069\u200f.mp4'), 'a.mp4');
+  assert.equal(sanitizeName('👨\u200d👩.jpg'), '👨\u200d👩.jpg');
+});
