@@ -9,6 +9,7 @@
   - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録と、済みのタブを閉じる。JD2 待ち（`jdPending`）の見張り・確かめられなかったもの（`jdDropped`）・見届けずに済みにした数（`unwatched`）も。`auto-clean.ts`：自動の整理をまとめて動かす
   - `jd2.ts`：JD2 のローカル API を呼ぶ（切られたら呼び直す）。`origin-rule.ts`：JD2 へのリクエストの Origin を外す決まり
   - `self-update.ts`：拡張機能のフォルダが新しい版に入れ替わったら、手が空いている時に自分を読み込み直す（決まりは共通の `packages/jd2-common/src/self-update.ts`）
+  - `inbox.ts`：リンクの受け口（`tools/link-inbox`）に届いたリンクを JD2 へ送る（アラーム `inbox`。取りに行く決まりは共通の `packages/jd2-common/src/inbox.ts`）
   - `retry.ts`：Too many requests の再試行。`password.ts`：パスワード待ちの記録
   - `open.ts`：履歴から開き直す・一覧のリンクを待ち行列に入れる。`queue.ts`：待ち行列（storage.local の `openQueue` に残し、上限と間隔を守って開く。読み書きはここだけ）。`menu.ts`：右クリックメニュー
   - `scan.ts`：手動の一括整理。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
@@ -25,7 +26,7 @@
 - `src/entrypoints/popup/`：ポップアップ（高さは 600px までに収める。E2E テストで見張っています）
 - `src/entrypoints/options/`：設定の画面（タブで開く。履歴の保存期間・JD2 へ送る設定・JD2 の接続先・済みの記録の書き出し・読み込み・消去）。色と部品はポップアップの `style.css` を使います
 - `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）
-- `packages/jd2-common/`（リポジトリの直下）：linkex-jd2-manager と共通の部品（JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・処理の列のもと・新しい版への切り替え）。相対パスで読み込みます
+- `packages/jd2-common/`（リポジトリの直下）：linkex-jd2-manager と共通の部品（JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・処理の列のもと・新しい版への切り替え・リンクの受け口から取ってくる決まり）。相対パスで読み込みます
 - `src/public/icons/`：アイコン（そのまま出力にコピーされる）
 - `manifest.json` は `wxt.config.ts` とそれぞれの entrypoint から作られます（version は `package.json` から取ります）
 - 古い gofile-jd2（ユーザースクリプト）は、ブリッジの印（`<html data-gofile-jd2-manager="1">`）を見て、この拡張機能が入っている時はツールバーを出しません

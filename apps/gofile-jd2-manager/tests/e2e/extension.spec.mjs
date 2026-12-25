@@ -2,6 +2,7 @@
 // 実行: npm run e2e（読み込むフォルダは EXT_DIR で変えられる）
 import { test, expect, allTabs, gofileTabUrls, storageGet, storageSet, badgeText, openPopup, openGofile } from './fixtures.mjs';
 import { startFakeJd2 } from './fake-jd2.mjs';
+import { startInbox } from '../../../../tools/link-inbox/e2e-server.mjs';
 
 const logOf = async (sw) => (await storageGet(sw, 'local', 'log')).log ?? [];
 // タブを閉じてから履歴に書くまでに少し間があるので、最初の 1 件が出るまで待つ
@@ -760,4 +761,29 @@ test('待ち行列: 履歴の「すべて開く」は待ち行列に入れ、開
     .toEqual(['https://gofile.io/d/Again111', 'https://gofile.io/d/Again222']);
   await expect.poll(() => logOf(sw)).toEqual([]);
   await expect(popup.locator('#queue')).toBeHidden();
+});
+
+test('受け口に届いたリンクを取りに行き、ページを開かずに JD2 へ送って、結果を受け口に返す', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  const [jd2, inbox] = await Promise.all([startFakeJd2(), startInbox()]);
+  try {
+    await storageSet(sw, 'sync', { jdApiUrl: '', cnlUrl: jd2.url });
+    expect(await inbox.send('https://gofile.io/d/Inbox111')).toBe('受け取りました：Gofile 1件');
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    await options.locator('#inboxUrl').fill(inbox.url);
+    await options.locator('#inboxCheck').click();
+    await expect(options.locator('#inboxResult')).toHaveText('つながりました');
+
+    await expect.poll(() => sentUrls(jd2)).toEqual(['https://gofile.io/d/Inbox111']);
+    await expect
+      .poll(() => inbox.status())
+      .toMatchObject({ waiting: [], recent: [{ app: 'Gofile', ok: true, note: '1 件を JD2 へ送りました' }] });
+    expect(await gofileTabUrls(sw)).toEqual([]);
+  } finally {
+    await Promise.all([jd2.close(), inbox.close()]);
+  }
 });

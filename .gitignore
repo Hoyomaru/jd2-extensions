@@ -4,3 +4,4 @@ node_modules/
 *.csv
 .env
 .env.*
+__pycache__/

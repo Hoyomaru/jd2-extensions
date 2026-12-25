@@ -13,6 +13,8 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 - **[Linkex JD2 Manager](apps/linkex-jd2-manager/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
 - **[Gofile JD2 Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：Gofile のページから JD2 へ送り、消えたページや重複したタブを片付ける
 
+iPhone などの共有ボタンから PC に送りたいときは、[リンクの受け口](tools/link-inbox/README.md) も使えます（任意）。
+
 ## 最初に読むこと
 
 > [!IMPORTANT]

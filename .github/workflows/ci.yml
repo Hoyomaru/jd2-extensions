@@ -94,6 +94,19 @@ jobs:
       - name: manifest.json（書いてあるファイルがあるか・権限）
         run: node scripts/check-manifest.mjs
 
+  # リンクの受け口（Python の標準ライブラリだけ）
+  link-inbox:
+    name: link-inbox check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: tools/link-inbox
+    steps:
+      - uses: actions/checkout@v7
+      - name: テスト
+        run: python3 -m unittest
+
   # ビルドした拡張機能を Chromium に入れ、偽のサイトと偽の JD2 で通す
   e2e:
     name: ${{ matrix.app }} e2e

@@ -4,7 +4,7 @@ import { browser } from 'wxt/browser';
 import { getSettings } from './core';
 
 // 種類ごとに 1 つだけ出す（同じ種類の新しい知らせは、前の知らせと入れ替わる）
-export type NotifyKind = 'done' | 'failed' | 'dropped' | 'unwatched' | 'resend' | 'update';
+export type NotifyKind = 'done' | 'failed' | 'dropped' | 'unwatched' | 'resend' | 'update' | 'inbox';
 
 export async function notify(kind: NotifyKind, title: string, message: string): Promise<void> {
   if (!(await getSettings()).notifyJd) return;

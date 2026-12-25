@@ -2,6 +2,7 @@
 // ポップアップに入れると高さが 600px を超えるので、たまにしか使わないものをここに分けた。
 // 済みの記録の書き込みは background の 1 本の列で行う決まりなので、ここから storage.local には書かない
 import { browser } from 'wxt/browser';
+import { checkInboxUrl, pingInbox } from '../../../../../packages/jd2-common/src/inbox.ts';
 import { DEFAULTS, makeDoneExport, parseDoneExport, type DoneRecord, type Settings } from '@/utils/settings';
 import { confirmTwice } from '@/utils/confirm-twice';
 import { checkJdUrl } from '@/utils/jd2';
@@ -115,6 +116,32 @@ button('jdCheck').addEventListener('click', async () => {
   else say(jdResult, `つながりました（JD2 の版 ${r.version}）`, 'ok');
 });
 
+// ---- リンクの受け口 ----
+// 欄を離れた時（change）に確かめて保存する。形が違う時は保存しない
+const inboxUrl = $<HTMLInputElement>('inboxUrl');
+const inboxResult = $('inboxResult');
+inboxUrl.addEventListener('change', () => {
+  const c = checkInboxUrl(inboxUrl.value);
+  if (!c.ok) {
+    say(inboxResult, `保存していません：${c.error}`, 'warn');
+    return;
+  }
+  inboxUrl.value = c.url;
+  say(inboxResult, c.url ? '1 分ごとに受け取ります' : '受け取りません');
+  browser.storage.sync.set({ inboxUrl: c.url }).catch(() => {});
+});
+
+button('inboxCheck').addEventListener('click', async () => {
+  const c = checkInboxUrl(inboxUrl.value);
+  if (!c.ok || !c.url) {
+    say(inboxResult, c.ok ? '接続先が空なので、受け取りません' : c.error, 'warn');
+    return;
+  }
+  say(inboxResult, '確かめています…');
+  if (await pingInbox(c.url)) say(inboxResult, 'つながりました', 'ok');
+  else say(inboxResult, 'つながりません。受け口が動いているか確かめてください', 'warn');
+});
+
 // ---- ダウンロード済みの記録 ----
 async function showDoneCount(): Promise<void> {
   const n = Object.keys(await getDone()).length;
@@ -201,6 +228,8 @@ browser.storage.onChanged.addListener((changes, area) => {
     retention.value = String(changes.retentionDays.newValue ?? DEFAULTS.retentionDays);
   if (area === 'sync' && changes.jdApiUrl && document.activeElement !== jdApiUrl)
     jdApiUrl.value = String(changes.jdApiUrl.newValue ?? DEFAULTS.jdApiUrl);
+  if (area === 'sync' && changes.inboxUrl && document.activeElement !== inboxUrl)
+    inboxUrl.value = String(changes.inboxUrl.newValue ?? DEFAULTS.inboxUrl);
   if (area === 'sync' && changes.cnlUrl && document.activeElement !== cnlUrl)
     cnlUrl.value = String(changes.cnlUrl.newValue ?? DEFAULTS.cnlUrl);
   if (area === 'sync' && changes.cnlDirs && document.activeElement !== cnlDirs)
@@ -214,6 +243,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   retention.value = String(s.retentionDays);
   jdApiUrl.value = s.jdApiUrl;
   cnlUrl.value = s.cnlUrl;
+  inboxUrl.value = s.inboxUrl;
   cnlDirs.value = parseDirs(s.cnlDirs).join('\n');
   for (const key of CNL_SWITCHES) $<HTMLInputElement>(key).checked = !!s[key];
   await showDoneCount();

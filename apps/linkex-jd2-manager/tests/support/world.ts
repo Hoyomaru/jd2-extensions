@@ -14,6 +14,8 @@ import type { EngineState, EventEntry, QueueItem } from '../../src/shared/queue.
 import { SETTINGS_KEY } from '../../src/shared/settings.ts';
 import type { Settings } from '../../src/shared/settings.ts';
 import { createFakeChrome } from './fake-chrome.ts';
+import { createFakeInbox } from './fake-inbox.ts';
+import type { FakeInbox } from './fake-inbox.ts';
 import { createFakeJd2, parseJdUrl } from './fake-jd2.ts';
 import type { FakeJd2 } from './fake-jd2.ts';
 import { createFakeLinkex } from './fake-linkex.ts';
@@ -21,6 +23,8 @@ import type { FakeLinkex } from './fake-linkex.ts';
 
 /** ダウンロード URL の宛先。中身の種類を調べる読み取り（先頭の数バイト）に MP4 の頭を返す */
 export const CDN_HOST = 'cdn.fastspeedcdn.com';
+/** リンクの受け口の接続先（設定に入れたときだけ呼ばれる） */
+export const INBOX_URL = 'http://127.0.0.1:8750';
 const MP4_HEAD = new Uint8Array([0, 0, 0, 0x18, ...new TextEncoder().encode('ftypisom'), 0, 0, 2, 0]);
 
 /** 作り物の時計の始まり */
@@ -40,6 +44,7 @@ function startClock(now: number): void {
 export interface World {
   linkex: FakeLinkex;
   jd: FakeJd2;
+  inbox: FakeInbox;
   /** storage.local の書き込み回数（キーごと） */
   writes: (key: string) => number;
   notifications: { id: string; title: string; message: string }[];
@@ -116,6 +121,7 @@ export async function withWorld(
   const linkex = createFakeLinkex();
   linkex.addShare(TOKEN, '共有', opts.files);
   const jd = createFakeJd2();
+  const inbox = createFakeInbox();
   const holds = new Map<string, Promise<void>>();
 
   const fake = createFakeChrome({ onFrameRequest: (body) => answerFrame(linkex, body) });
@@ -125,7 +131,7 @@ export async function withWorld(
   else Object.assign(local.data, queueWrites(null, items).set);
   local.data[SETTINGS_KEY] = { apiIntervalMs: 0, ...opts.settings };
   g.chrome = fake.chrome;
-  g.fetch = (input: string) =>
+  g.fetch = (input: string, init?: RequestInit) =>
     fake.call(async () => {
       const own = fake.chrome.runtime.getURL('');
       if (input.startsWith(own)) {
@@ -133,6 +139,7 @@ export async function withWorld(
         if (text === undefined) throw new TypeError('Failed to fetch');
         return new Response(text);
       }
+      if (input.startsWith(INBOX_URL)) return inbox.fetch(input, init);
       if (!jd.online) throw new TypeError('Failed to fetch');
       const url = new URL(input);
       if (url.hostname === CDN_HOST) {
@@ -154,6 +161,7 @@ export async function withWorld(
   const w: World = {
     linkex,
     jd,
+    inbox,
     writes: (key) => fake.writes.get(`local.${key}`) ?? 0,
     notifications: fake.notifications,
     extension: fake.extension,

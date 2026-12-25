@@ -10,7 +10,18 @@ import { createFakeChrome, createFakeJd, sendMessage } from './fake-chrome';
 const chrome = createFakeChrome();
 (globalThis as { chrome?: unknown }).chrome = chrome;
 const jd = createFakeJd();
-globalThis.fetch = jd.fetch as typeof fetch;
+// リンクの受け口（tools/link-inbox）の作り物。待っているリンクと、返ってきた結果
+const INBOX = 'http://127.0.0.1:8750';
+const inbox = { waiting: [] as { id: string; url: string }[], results: [] as Record<string, unknown>[] };
+globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (!url.startsWith(INBOX)) return jd.fetch(input, init);
+  if (url === `${INBOX}/items?app=gofile`) return Response.json({ items: inbox.waiting });
+  const result = JSON.parse(String(init?.body)) as { id: string };
+  inbox.results.push(result);
+  inbox.waiting = inbox.waiting.filter((i) => i.id !== result.id);
+  return Response.json({ final: true });
+}) as typeof fetch;
 const root = path.join(import.meta.dirname, '..');
 
 vi.useFakeTimers({
@@ -480,4 +491,43 @@ test('24 時間たったパスワードは、1 時間ごとの掃除で storage 
 test('一度に送れる数を超えたら、そのことが分かる文で断る', async () => {
   const urls = Array.from({ length: 1001 }, (_, i) => `https://gofile.io/d/Many${i}`);
   assert.match((await send({ urls })).error, /1000 件まで.*1001 件/);
+});
+
+// ---- リンクの受け口（取りに行く決まりそのもののテストは linkex-jd2-manager の tests/inbox.test.ts）----
+test('受け口: 接続先を入れるとアラームを置いてすぐ取りに行き、JD2 へ送って結果を返す。空にするとやめる', async () => {
+  chrome._state.notifications.length = 0;
+  inbox.results.length = 0;
+  inbox.waiting = [
+    { id: 'i1', url: 'https://gofile.io/d/Inbox1' },
+    { id: 'i2', url: 'https://gofile.io/d/Inbox2#file=f1' },
+  ];
+  const setUrl = async (inboxUrl: string) => {
+    await chrome.storage.sync.set({ inboxUrl });
+  };
+  await setUrl(INBOX);
+  await waitFor(() => inbox.results.length === 2 && chrome._state.notifications.length === 1);
+  assert.deepEqual(
+    jd.flashgot.map((b) => b.get('urls')),
+    ['https://gofile.io/d/Inbox1', 'https://gofile.io/d/Inbox2#file=f1'],
+  );
+  assert.deepEqual(inbox.results[0], { id: 'i1', ok: true, note: '1 件を JD2 へ送りました' });
+  assert.equal(chrome._state.notifications[0]!.title, '受け口に届いたリンク 2 件');
+  assert.ok(chrome.alarms.names.has('inbox'));
+
+  // 前に送ったものは飛ばす。JD2 につながらなければ未送信に入る。どちらも受け取れたことにする
+  jd.online = false;
+  inbox.waiting = [
+    { id: 'i3', url: 'https://gofile.io/d/Inbox1' },
+    { id: 'i4', url: 'https://gofile.io/d/Inbox4' },
+  ];
+  chrome.alarms.onAlarm.emit({ name: 'inbox' });
+  await waitFor(() => inbox.results.length === 4, 70_000);
+  assert.deepEqual(
+    inbox.results.slice(2).map((r) => r.ok),
+    [true, true],
+  );
+  assert.equal(local().unsent.length, 1);
+
+  await setUrl('');
+  await waitFor(() => !chrome.alarms.names.has('inbox'));
 });
