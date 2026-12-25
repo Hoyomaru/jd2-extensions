@@ -2,6 +2,7 @@ import { sleep } from '../shared/async';
 import { frameReloadOutcome } from '../shared/linkex-transient';
 import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
+import { markLinkexUsed } from './linkex-used';
 import { logLater } from './store';
 import { errorText } from '../shared/error-text';
 import { WALK_TIMEOUT_MS } from '../shared/walk';
@@ -62,6 +63,7 @@ let inflight = 0;
 
 function send<T>(body: FrameRequest, timeoutMs: number): Promise<T> {
   inflight++;
+  markLinkexUsed();
   return withTimeout(chrome.runtime.sendMessage({ target: 'linkex-frame', body }) as Promise<T>, timeoutMs)
     .then((value) => {
       // 空の返事は、埋め込みの中がまだ Linkex のページになっていないとき（ページは返事をしていない）
@@ -280,7 +282,7 @@ export async function frameRequest<T>(body: FrameRequest, timeoutMs = 5_000): Pr
 }
 
 /**
- * 裏のページを閉じる（キューがすべて終わったときに呼ぶ。Linkex のドライブを開いたままにすると、その分メモリを使い続けるため）。
+ * 裏のページを閉じる（キューがすべて終わったとき・止まったまましばらく使っていないときに呼ぶ。Linkex のドライブを開いたままにすると、その分メモリを使い続けるため）。
  * 頼みの最中・用意の最中は閉じない。閉じたら true（次に使うときに開き直す）
  */
 export async function closeFrameIfIdle(): Promise<boolean> {

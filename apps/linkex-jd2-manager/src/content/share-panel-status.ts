@@ -6,9 +6,9 @@ import type { PanelContext } from './share-panel-context';
 
 /** 全体の状態（実行中・停止中）と、このリンクの進み具合 */
 export function setupStatus(
-  { token, q, busy }: PanelContext,
+  { q, busy }: PanelContext,
   isCollapsed: () => boolean,
-): { setEngine: (engine: EngineState | undefined) => void; setQueue: (all: QueueItem[]) => void; dispose: () => void } {
+): { setEngine: (engine: EngineState | undefined) => void; setQueue: (mine: QueueItem[]) => void; dispose: () => void } {
   const mini = q<HTMLSpanElement>('.head .mini');
   // ---------- 全体の状態（実行中・停止中） ----------
   let engine: EngineState | undefined;
@@ -62,8 +62,8 @@ export function setupStatus(
     mini.hidden = !isCollapsed();
   };
 
-  const setQueue = (all: QueueItem[]) => {
-    mine = all.filter((i) => i.shareToken === token);
+  const setQueue = (items: QueueItem[]) => {
+    mine = items;
     renderProgress();
     // 一時停止中の文（JD2 に渡した件数）は、このリンクの件から数える
     renderEngine();

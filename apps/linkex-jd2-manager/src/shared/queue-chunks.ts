@@ -96,19 +96,32 @@ export async function migrateQueue(items: readonly QueueItem[]): Promise<void> {
 
 /**
  * 画面でキューを受け取る。初めに今の中身を、その後は変わるたびに全体を渡す（届くのは変わったかたまりだけで、
- * 残りは手元に持っているものとつなぐ）。返した関数を呼ぶと、受け取りをやめる
+ * 残りは手元に持っているものとつなぐ）。返した関数を呼ぶと、受け取りをやめる。
+ * pick を渡すと、その結果だけを手元に持つ（null なら持たない）。共有ページのパネルのように、いくつも開く画面で使う
+ * （何万件ものキューを、開いているタブの数だけ丸ごと持たないため）
  */
-export function watchQueue(onItems: (items: QueueItem[]) => void): () => void {
+export function watchQueue(onItems: (items: QueueItem[]) => void): () => void;
+export function watchQueue<T>(onItems: (items: T[]) => void, pick: (item: QueueItem) => T | null): () => void;
+export function watchQueue<T>(onItems: (items: T[]) => void, pick?: (item: QueueItem) => T | null): () => void {
+  const keep = (chunk: QueueItem[]): T[] => {
+    if (!pick) return chunk as unknown as T[];
+    const kept: T[] = [];
+    for (const item of chunk) {
+      const picked = pick(item);
+      if (picked !== null) kept.push(picked);
+    }
+    return kept;
+  };
   /** 手元に持っているかたまり。読み終わるまでは null */
-  let chunks: QueueItem[][] | null = null;
+  let chunks: T[][] | null = null;
   /** 読んでいる間に届いた変化。読んだ中身より新しいかもしれないので、読み終えてから順に当てる */
   let waiting: Changes[] = [];
   let stopped = false;
 
-  const apply = (to: QueueItem[][], changes: Changes) => {
+  const apply = (to: T[][], changes: Changes) => {
     for (const [key, change] of Object.entries(changes)) {
       if (key.startsWith(CHUNK_PREFIX) && change.newValue) {
-        to[Number(key.slice(CHUNK_PREFIX.length))] = change.newValue as QueueItem[];
+        to[Number(key.slice(CHUNK_PREFIX.length))] = keep(change.newValue as QueueItem[]);
       }
     }
     const count = changes[QUEUE_CHUNKS_KEY]?.newValue as number | undefined;
@@ -118,7 +131,7 @@ export function watchQueue(onItems: (items: QueueItem[]) => void): () => void {
   const load = async () => {
     chunks = null;
     waiting = [];
-    const { chunks: read } = await readChunks();
+    const read = (await readChunks()).chunks.map(keep);
     if (stopped) return;
     // 読んでいる間に古い形からの移し替えが終わっていたら、読んだ中身の区切りが違うので読み直す
     if (waiting.some((c) => c[QUEUE_KEY])) return load();

@@ -72,18 +72,28 @@ export function failOutcome(item: QueueItem, message: string, maxAttempts: numbe
   };
 }
 
-/** ほかの件のコピーとして決まっている、自分のストレージのファイルID（exceptId の件は除く） */
-export function claimedCopies(items: QueueItem[], exceptId: string): Set<string> {
-  return new Set(items.filter((i) => i.id !== exceptId && i.destFileId).map((i) => String(i.destFileId)));
+/**
+ * 2件以上がコピーとして指している、自分のストレージのファイルID。1件ずつ「ほかの件のコピーか」を調べると、
+ * 失敗が多いときに件数の掛け算の重さになるので、まとめて1回で数える
+ */
+export function sharedCopies(items: readonly QueueItem[]): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const { destFileId } of items) {
+    if (!destFileId) continue;
+    if (seen.has(destFileId)) shared.add(destFileId);
+    else seen.add(destFileId);
+  }
+  return shared;
 }
 
 /**
  * 件が指しているコピーを、消してよいと確かめられるか。stepDelete の安全確認と同じ決まり
  * （保存前の一覧がない・保存前からあったファイル・ほかの件のコピーと重なるものは消さない）
  */
-function copyDeletable(item: QueueItem, claimed: Set<string>): boolean {
+function copyDeletable(item: QueueItem, shared: Set<string>): boolean {
   const id = item.destFileId;
-  return Boolean(id) && canFindCopy(item) && !(item.beforeIds ?? []).includes(id!) && !claimed.has(id!);
+  return Boolean(id) && canFindCopy(item) && !(item.beforeIds ?? []).includes(id!) && !shared.has(id!);
 }
 
 /** コピーの印を外す（ファイルは消さずに残す） */
@@ -98,9 +108,9 @@ const DROP_COPY: Partial<QueueItem> = {
 /**
  * 失敗・省略した件を、もう一度最初からやり直す書き換え。やり直せない状態なら null。
  * 自分のストレージにコピーを持ったまま止まっている件は、消してから保存し直す（印を外すだけだと、持ち主のないコピーが残る）。
- * 消してよいか確かめられないコピーは、消さずに印だけ外す
+ * 消してよいか確かめられないコピーは、消さずに印だけ外す。shared は sharedCopies の結果
  */
-export function retryPatch(item: QueueItem, claimed: Set<string>): Partial<QueueItem> | null {
+export function retryPatch(item: QueueItem, shared: Set<string>): Partial<QueueItem> | null {
   if (item.state !== 'error' && item.state !== 'skipped') return null;
   // 「重複のため省略」を落とし直す場合は、重複判定を外す
   const force = item.state === 'skipped' || item.force;
@@ -115,7 +125,7 @@ export function retryPatch(item: QueueItem, claimed: Set<string>): Partial<Queue
     force,
   };
   if (!item.destFileId) return base;
-  if (!copyDeletable(item, claimed)) return { ...base, ...DROP_COPY };
+  if (!copyDeletable(item, shared)) return { ...base, ...DROP_COPY };
   return {
     ...base,
     state: 'deleting',
@@ -141,9 +151,10 @@ export interface RemovePlan {
  */
 export function removePlan(items: QueueItem[], ids: Set<string>): RemovePlan {
   const plan: RemovePlan = { remove: [], patches: new Map() };
+  const shared = sharedCopies(items);
   for (const item of items) {
     if (!ids.has(item.id) || IN_STORAGE_STATES.includes(item.state)) continue;
-    if (item.destFileId && copyDeletable(item, claimedCopies(items, item.id))) {
+    if (item.destFileId && copyDeletable(item, shared)) {
       plan.patches.set(item.id, {
         state: 'deleting',
         removeAfterDelete: true,

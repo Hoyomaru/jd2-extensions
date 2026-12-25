@@ -61,6 +61,7 @@ test('転送量が尽きたら別のアカウントに切り替え、残りを�
       ['u2'],
     );
     assert.equal(w.item('a').attempts, 0);
+    await w.advance(1_000); // 処理ログは少しためてから書く
     assert.ok(w.log().some((m) => m.includes('A から B に切り替えました')));
   });
 });
@@ -655,5 +656,42 @@ test('JD2 が起動していない間に見張りの新着が来たら、JD2 に
     w.jd.online = true;
     await w.tick();
     await w.until('新着を渡す', () => w.item('b').state === 'downloading');
+  });
+});
+
+// ---------- 止まっている間・処理ログ ----------
+
+test('一時停止したまま5分使わなければ裏のページを閉じ、「開始」したら開き直して続ける', async () => {
+  await withWorld({ files: [file('a')] }, async (w) => {
+    w.linkex.addAccount('u1', 'A', { used: 100, total: 100 });
+    await w.send({ type: 'queue.start' });
+    await w.until('上限待ち', () => w.engine().status === 'waiting');
+    assert.equal(w.frameOpen(), true);
+    await w.send({ type: 'queue.pause' });
+    await w.tick();
+    assert.equal(w.frameOpen(), true);
+    await w.advance(5 * MINUTE);
+    await w.tick();
+    await w.advance(1_000);
+    assert.equal(w.frameOpen(), false);
+
+    w.linkex.current().usedTraffic = 0;
+    await w.send({ type: 'queue.start' });
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 6 * MINUTE);
+  });
+});
+
+test('処理ログのふつうの記録は、まとめて書く。順番は変わらない', async () => {
+  const files = Array.from({ length: 16 }, (_, i) => file(`f${i}`));
+  await withWorld({ files, settings: { maxDownloads: 16, parallelItems: 6 } }, async (w) => {
+    w.linkex.addAccount('u1', 'A');
+    const before = w.writes('events');
+    await w.send({ type: 'queue.start' });
+    await w.until('全部渡す', () => allIn(w, 'downloading'));
+    await w.advance(1_000);
+    const handed = w.log().filter((m) => m.startsWith('JD2へ渡しました'));
+    assert.equal(handed.length, 16);
+    assert.ok(w.writes('events') - before <= 12, `書いた回数: ${w.writes('events') - before}`);
+    assert.equal(w.log()[0], '処理を開始しました');
   });
 });

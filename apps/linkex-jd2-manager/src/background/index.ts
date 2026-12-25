@@ -1,9 +1,9 @@
 import type { Request, Response, ResponseMap } from '../shared/messages';
 import { FINISHED_STATES, type QueueItem } from '../shared/queue';
 import { setSharePriority } from '../shared/scheduler';
-import { claimedCopies, removePlan, retryPatch } from '../shared/item-transitions';
+import { removePlan, retryPatch, sharedCopies } from '../shared/item-transitions';
 import { loadSettings, saveSettings } from './settings-store';
-import { kick, pause, resumeAfterJdDown, start } from './engine';
+import { closeUnusedPages, kick, pause, resumeAfterJdDown, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab, watchTabs } from './linkex-tab';
@@ -78,6 +78,7 @@ export function startBackground(): void {
         else {
           await refreshDownloads().catch(() => undefined);
           await resumeAfterJdDown();
+          await closeUnusedPages();
         }
       }),
     );
@@ -204,13 +205,14 @@ const handlers: Handlers = {
   'queue.retry': (req) =>
     mutateQueue((items) => {
       const item = items.find((i) => i.id === req.id);
-      if (item) retryItem(items, item);
+      if (item) retryItem(item, sharedCopies(items));
     }),
   'queue.retryFailed': (req) =>
     mutateQueue((items) => {
       let n = 0;
+      const shared = sharedCopies(items);
       for (const item of items) {
-        if (item.state === 'error' && (!req.token || item.shareToken === req.token) && retryItem(items, item)) n++;
+        if (item.state === 'error' && (!req.token || item.shareToken === req.token) && retryItem(item, shared)) n++;
       }
       return n;
     }),
@@ -281,11 +283,11 @@ async function handle(req: Request, pageTabId?: number): Promise<unknown> {
 }
 
 /**
- * 失敗・省略した件を、もう一度最初からやり直す状態に戻す（items をその場で書き換える）。
+ * 失敗・省略した件を、もう一度最初からやり直す状態に戻す（item をその場で書き換える）。
  * コピーを持ったまま止まっている件は、コピーを消してから保存し直す（決まりは retryPatch）
  */
-function retryItem(items: QueueItem[], item: QueueItem): boolean {
-  const patch = retryPatch(item, claimedCopies(items, item.id));
+function retryItem(item: QueueItem, shared: Set<string>): boolean {
+  const patch = retryPatch(item, shared);
   if (!patch) return false;
   Object.assign(item, patch, { updatedAt: Date.now() });
   return true;

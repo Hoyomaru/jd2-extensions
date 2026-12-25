@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { claimedCopies, failOutcome, removePlan, retryPatch } from '../src/shared/item-transitions.ts';
+import { failOutcome, removePlan, retryPatch, sharedCopies } from '../src/shared/item-transitions.ts';
 import { stateAfterDelete } from '../src/shared/scheduler.ts';
 import type { QueueItem } from '../src/shared/queue.ts';
 
@@ -157,9 +157,24 @@ test('消してよいか確かめられないコピーの件は、そのまま�
   assert.equal(plan.patches.size, 0);
 });
 
-test('ほかの件のコピーとして決まっているファイル（自分の件は除く）', () => {
-  const items = [item({ id: 'a', destFileId: 'c1' }), item({ id: 'b', destFileId: 'c2' }), item({ id: 'c' })];
-  assert.deepEqual([...claimedCopies(items, 'a')], ['c2']);
+test('2件以上がコピーとして指しているファイルだけを選ぶ', () => {
+  const items = [
+    item({ id: 'a', destFileId: 'c1' }),
+    item({ id: 'b', destFileId: 'c2' }),
+    item({ id: 'c' }),
+    item({ id: 'd', destFileId: 'c2' }),
+  ];
+  assert.deepEqual([...sharedCopies(items)], ['c2']);
+});
+
+test('同じコピーを指す2件をまとめて再試行しても、どちらもファイルを消さない', () => {
+  const items = [strandedCopy({ id: 'a' }), strandedCopy({ id: 'b' })];
+  const shared = sharedCopies(items);
+  for (const i of items) {
+    const p = retryPatch(i, shared);
+    assert.equal(p?.state, 'retry');
+    assert.equal(p?.destFileId, undefined);
+  }
 });
 
 test('外すためにコピーを消していた件は、アカウントが変わっても待機中に戻さない（またダウンロードしない）', async () => {

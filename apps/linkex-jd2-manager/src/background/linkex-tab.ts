@@ -7,6 +7,7 @@ import { loadSettings } from './settings-store';
 import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
 import { logLater } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
+import { markLinkexUsed } from './linkex-used';
 import { errorText } from '../shared/error-text';
 
 const DRIVE_URL = 'https://www.linkex.io/drive/all';
@@ -19,6 +20,7 @@ const OWNED_TAB_KEY = 'linkexOwnedTabId';
 let inUse = 0;
 function track<T>(p: Promise<T>): Promise<T> {
   inUse++;
+  markLinkexUsed();
   return p.finally(() => inUse--);
 }
 /** Linkex を使う呼び出しが1つも動いていないか（裏のページ・固定タブを閉じてよいかを見る） */
