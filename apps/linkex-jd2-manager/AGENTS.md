@@ -32,7 +32,7 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - `linkex-bridge.ts` の関数は Linkex のページの中で動く。Service Worker からは型だけを import し、`runInLinkexTab`・`callLinkexPage` に名前を渡して呼ぶ。関数を足したら `src/content/linkex-page.ts` の一覧にも足す。
 - `executeScript` に `func` で渡す関数（`pageReady`・`diagnoseStall` など）は文字列にして送られるので、関数の外の変数や関数を使わない。
 - Linkex の作り（API のパス・ページの部品・localStorage の形・画面のクラス）に頼る所を足したら、docs/dev/dependencies.md の「Linkex への依存点」の表と `scripts/check-linkex.mjs`（週次の点検）も直す。
-- 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` も直す。
+- 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` と `docs/permissions.md` の表も直す。
 - キューは `queue:0`・`queue:1`…に分けて保存している。画面から読むときは `src/shared/queue-chunks.ts` の `watchQueue` を使い、キーを直接読まない。書くのは `store.ts` だけ。かたまりの数と中身は、1回の `set` でまとめて書く。
 - `peekQueue` が返すキューは写しではないので、中身を書き換えない。何万件もあるので、見るだけのために全体を写さない。
 - ダウンロード済みの記録も2つのキーに分けている。読むときは `src/shared/hash-store.ts` の `readStoredHashes`・`watchHashes` を使い、キーを直接読まない。

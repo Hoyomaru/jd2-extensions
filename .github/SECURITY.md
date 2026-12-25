@@ -24,5 +24,5 @@
 
 ## 拡張機能が守っていること
 
-- Linkex JD2 Manager のログイン情報の扱い：[アカウントの切り替え](../apps/linkex-jd2-manager/docs/accounts.md)
+- Linkex JD2 Manager の権限：[必要な権限](../apps/linkex-jd2-manager/docs/permissions.md)、ログイン情報の扱い：[アカウントの切り替え](../apps/linkex-jd2-manager/docs/accounts.md)
 - Gofile JD2 Manager の権限と保存するもの：[必要な権限](../apps/gofile-jd2-manager/docs/permissions.md)

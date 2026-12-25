@@ -1,9 +1,13 @@
 version: 2
+# cooldown：出たばかりの版は、7 日たつまで取り込まない。悪いものが混ざった版は、たいてい数日のうちに取り下げられるため
+# （メジャー以外は CI が通れば自動でマージされるので、ここが待つ場所になる。安全にかかわる更新には効かず、すぐ届く）
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -13,6 +17,8 @@ updates:
       - "/apps/gofile-jd2-manager"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     groups:
       npm-dependencies:
         patterns: ["*"]

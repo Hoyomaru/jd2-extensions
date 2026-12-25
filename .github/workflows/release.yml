@@ -1,6 +1,8 @@
 # linkex-jd2-manager-v2.12.0 や gofile-jd2-manager-v0.13.0 のようなタグを push した時に、その拡張機能の ZIP を作って「下書き」の Release に付ける。
 # 公開（下書きを外す）は、ZIP が付いているのを確かめてから GitHub の画面か gh release edit で行う。
-# 同じタグの Release がもう公開されている時は、書き換えずに止める
+# 同じタグの Release がもう公開されている時は、書き換えずに止める。
+# 依存（npm のパッケージ）のコードが動くのは zip の仕事だけで、そこには読み取りの権限しか渡さない。
+# 書き込みの権限を持つ release の仕事は、できた ZIP を受け取って Release に付けるだけで、リポジトリのコードは動かさない
 name: release
 
 on:
@@ -8,11 +10,12 @@ on:
     tags: ['linkex-jd2-manager-v*', 'gofile-jd2-manager-v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   zip:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       TAG: ${{ github.ref_name }}
       APP: ${{ startsWith(github.ref_name, 'linkex-jd2-manager-v') && 'linkex-jd2-manager' || 'gofile-jd2-manager' }}
@@ -21,6 +24,13 @@ jobs:
         working-directory: apps/${{ startsWith(github.ref_name, 'linkex-jd2-manager-v') && 'linkex-jd2-manager' || 'gofile-jd2-manager' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # main に含まれるかを確かめるので、履歴も取る
+          fetch-depth: 0
+          persist-credentials: false
+      - name: main にマージされたコミットか
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$TAG は main に含まれないコミットです。PR をマージしてからタグを付けてください"; exit 1; }
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
@@ -38,11 +48,33 @@ jobs:
         run: |
           npm run zip
           node scripts/check-manifest.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zip
+          path: apps/${{ env.APP }}/.output/${{ env.TAG }}.zip
+          if-no-files-found: error
+          # .output は「.」で始まるので、付けないと除かれることがある
+          include-hidden-files: true
+          retention-days: 7
+
+  release:
+    needs: zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: zip
       - name: 下書きの Release に付ける
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          zip=".output/$TAG.zip"
+          zip="$TAG.zip"
           test -f "$zip" || { echo "::error::$zip がありません"; exit 1; }
           draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || echo none)
           case "$draft" in

@@ -19,6 +19,7 @@ jobs:
   linkex-check:
     name: linkex-jd2-manager check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/linkex-jd2-manager
@@ -46,6 +47,7 @@ jobs:
   linkex-latest-node:
     name: linkex-jd2-manager latest-node
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/linkex-jd2-manager
@@ -65,6 +67,7 @@ jobs:
   gofile-check:
     name: gofile-jd2-manager check (${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         node: ['24.x', '26.x']
@@ -95,6 +98,7 @@ jobs:
   e2e:
     name: ${{ matrix.app }} e2e
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
