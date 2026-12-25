@@ -6,12 +6,12 @@
 - `src/background/`：service worker の処理を役割ごとに分けたもの
   - `core.ts`：設定・タブの URL・処理の列（`enqueue`・`withLog`）
   - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す・不存在の報告
-  - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録（JD2 待ち `jdPending` の見張りも）と、済みのタブを閉じる。`auto-clean.ts`：自動の整理をまとめて動かす
+  - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録と、済みのタブを閉じる。JD2 待ち（`jdPending`）の見張り・確かめられなかったもの（`jdDropped`）・見届けずに済みにした数（`unwatched`）も。`auto-clean.ts`：自動の整理をまとめて動かす
   - `jd2.ts`：JD2 のローカル API を呼ぶ（切られたら呼び直す）。`origin-rule.ts`：JD2 へのリクエストの Origin を外す決まり
   - `retry.ts`：Too many requests の再試行。`password.ts`：パスワード待ちの記録
   - `open.ts`：履歴から開き直す・一覧のリンクを待ち行列に入れる。`queue.ts`：待ち行列（storage.local の `openQueue` に残し、上限と間隔を守って開く。読み書きはここだけ）。`menu.ts`：右クリックメニュー
   - `scan.ts`：手動の一括整理。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
-  - `notify.ts`：通知（落とし終えた・待ちから外した・未送信を送り直した）。種類ごとに 1 つだけ出す
+  - `notify.ts`：通知（落とし終えた・失敗した・待ちから外した・見届けられない・未送信を送り直した）。種類ごとに 1 つだけ出す
   - `send.ts`：JD2 へ送る（Gofile のページから・ポップアップと右クリックから）・未送信の送り直し（自動はアラーム `cnlResend`）・送信履歴。storage.local の `sendHistory`・`unsent`・`pagePasswords` を書くのはここだけ。`cnl.ts`：JD2 の Click'n'Load（`/jdcheck.js`・`/flashgot`）を呼ぶ
 - `src/entrypoints/content.ts`：Gofile のページで動く（不存在・Too many requests・パスワード待ちの検出）
 - JD2 へ送る画面は、Gofile のページで 2 つの content script が分担します
@@ -24,6 +24,7 @@
 - `src/entrypoints/popup/`：ポップアップ（高さは 600px までに収める。E2E テストで見張っています）
 - `src/entrypoints/options/`：設定の画面（タブで開く。履歴の保存期間・JD2 へ送る設定・JD2 の接続先・済みの記録の書き出し・読み込み・消去）。色と部品はポップアップの `style.css` を使います
 - `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）
+- `packages/jd2-common/`（リポジトリの直下）：linkex-jd2-manager と共通の部品（JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・処理の列のもと）。相対パスで読み込みます
 - `src/public/icons/`：アイコン（そのまま出力にコピーされる）
 - `manifest.json` は `wxt.config.ts` とそれぞれの entrypoint から作られます（version は `package.json` から取ります）
 - 古い gofile-jd2（ユーザースクリプト）は、ブリッジの印（`<html data-gofile-jd2-manager="1">`）を見て、この拡張機能が入っている時はツールバーを出しません

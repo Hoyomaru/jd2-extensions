@@ -2,6 +2,8 @@
 
 - **Service Worker**（`src/background/`）が全体の指示役です。タブの中ではタイマーを回さないので、タブが裏に回っても止まりません
   - `engine.ts`：全体の指示役（次の件を選んで担当を付ける・全体の開始と一時停止と終わり・JD2 につながったときの自動の再開）
+  - `index.ts`：イベントの登録と、画面・共有ページのパネルから届くメッセージの受け口
+  - `store.ts`：キュー・処理ログ・全体の状態・ダウンロード済みの記録の読み書き（書くのはここだけ）
   - `engine-failures.ts`：1件の段階が失敗したときの扱い（待つ・取り直す・失敗に数える・全体を止める）。`engine-status.ts`：画面上部に出す状況の文と、共有1つ分が終わった知らせ
   - `engine-steps.ts`：1件ごとの段階（保存せずに取る / 保存 → コピー探し → URL → JD2 → 完全削除）
   - 1件の書き換えの決まり（失敗の数え方・失敗の振り分け・再試行・外す・JD2 に渡した後）は `src/shared/item-transitions.ts` に純粋な関数として置き、テストで確かめています。担当が段階の結果を書くときは、段階を進めている間にアカウント切り替えの片付けで戻されていないか（`resetAt`）を確かめてから書きます（`store.ts` の `updateIfSameStage`・`updateIfNotReset`）
@@ -21,13 +23,17 @@
   - `linkex-bridge.ts`：Linkexのページの中で動き、ページの通信部品でAPIを呼ぶ関数です。署名やログイン情報はページ自身が付けます。通信部品は `src/content/linkex-client.ts` が `import()` で取り出します
   - `linkex-frame.ts`：拡張機能の裏のページ（`offscreen.html`）にドライブを iframe で埋め込み、その中（`src/content/drive-frame.ts`）で上の関数を呼びます。タブのように凍結されません。埋め込みの中のスクリプトは、親がこの拡張機能のページのときだけ頼みを受けます（自分の ID は `src/content/drive-frame-id.ts` が先に印として付けます。ほかの拡張機能がドライブを埋め込んでも API を呼ばせないため）
   - `linkex-tab.ts`：Linkexを呼ぶ入口。埋め込みが使えないときは、ドライブを固定タブで開いてその中で呼びます
+  - `api.ts`：Linkex の API の呼び出しと、失敗の見分け（一時的なもの・転送量の上限・ログイン切れなど）。呼び先の一覧は `src/shared/linkex-endpoints.ts`
   - `linkex-page-call.ts`：固定タブ・共有ページに `linkex-page.js`（`src/content/linkex-page.ts`。中身は上と同じ関数）を入れ、名前で呼びます。前の版が残っていれば入れ直します。入れるのと呼ぶのは同じページにだけ行い、途中で読み込み直されたら動かしません（保存を二重に送らないため）
   - `linkex-accounts.ts`：Web版に覚えさせてあるアカウントの読み取りと切り替え、アカウントごとの記録（判定は `src/shared/accounts.ts`）
   - `account-maintenance.ts`：1時間ごとの見回り。今使っていないアカウントの期限を延ばし、尽きたアカウントの転送量を確かめます（ページの中の処理は `src/content/account-ops.ts`。トークンはページから出しません）
   - `jd2.ts`：JD2のローカルAPI
   - `origin-rule.ts`：JD2は Origin ヘッダーの付いたリクエストを断るので、この拡張機能からJD2へのリクエストだけ Origin を外します
+  - `notify.ts`：通知と、通知を押したときに開く場所。`menus.ts`：右クリックメニュー。`badge.ts`：アイコンに出す残りの件数
+  - JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・順番に1つずつ動かす列は、gofile-jd2-manager と共通の `packages/jd2-common/` にあります
   - メッセージの受け付けは `src/shared/message-guard.ts` で確かめます。共有ページのパネル（Linkexのページの中で動く）からは、パネルが使う種類（追加・開始・一時停止・共有の読み取り・見張りに足すなど）だけを受け、Linkexの呼び出しや設定の書き換えは受けません。裏のページ（`offscreen.html`）は Service Worker からの頼みだけを受けます。ページの通信部品を `import()` で取り出すときは、Linkexの出どころ（https の linkex.io・l2e.click）のスクリプトだけを使います。ログイン切れの判定にページから返すのは、ログイン情報の形と「空かどうか」だけです（値は返しません）
 - **専用ページ**（`dashboard.html`）とポップアップ（`popup.html`）
+  - 専用ページは `src/dashboard/`：`dashboard.ts`（タブの切り替え・設定・ダウンロード済みの記録）、`queue-view.ts`（キューと処理ログ）、`watch-view.ts`（見張り）、`tabs-view.ts`（タブ整理）、`accounts-view.ts`（アカウント）、`tools-view.ts`（自己診断と、設定・見張りの書き出し）。ポップアップは `src/popup/popup.ts`
   - 画面の共通部品は `src/ui/` に置きます。要素の作り方・進み具合のバー・キー付きの一覧の差分描画は `dom.ts`（使い回すかの決め方は `src/shared/reconcile.ts`）、開け閉めできるまとまりは `disclosure.ts`（開閉はボタン（`aria-expanded`）で行い、操作のボタンは見出しのボタンの外に並べます）
   - キューの一覧は、変わった行だけ作り直します（キューは処理中に何度も変わるので、選んでいたボタンやスクロールの位置を保つため）。共有の開閉は、利用者が開け閉めしたものだけ覚えます
 - **共有ページのパネル**（`src/content/share-page.ts`）：Shadow DOM の中に描くので、Linkexの画面を崩しません。このファイルはパネルの組み立てと、URL が変わったときの付け直しだけを持ちます

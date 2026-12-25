@@ -8,13 +8,13 @@
   cd <調べたいフォルダ>
 
   # まず確認だけ（何もリネームしない）
-  <このリポジトリ>\scripts\fix-extensions.ps1
+  <このリポジトリ>\apps\linkex-jd2-manager\scripts\fix-extensions.ps1
 
   # 実際にリネームする
-  <このリポジトリ>\scripts\fix-extensions.ps1 -Apply
+  <このリポジトリ>\apps\linkex-jd2-manager\scripts\fix-extensions.ps1 -Apply
 
   # サブフォルダも対象にする
-  <このリポジトリ>\scripts\fix-extensions.ps1 -Recurse -Apply
+  <このリポジトリ>\apps\linkex-jd2-manager\scripts\fix-extensions.ps1 -Recurse -Apply
 #>
 param(
     [string]$Path = (Get-Location).Path,
