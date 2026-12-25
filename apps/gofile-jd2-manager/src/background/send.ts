@@ -26,11 +26,11 @@ import {
   validUnsent,
   withoutSent,
 } from '@/utils/cnl';
-import { contentIdFromUrl } from '@/utils/gofile';
+import { contentIdFromUrl, isContentId } from '@/utils/gofile';
 import { enqueue, errorText, getSettings, serialQueue, tabUrl, type TabId } from './core';
 import { closeSent } from './close';
 import { CnlOffline, cnlAdd, cnlCheck } from './cnl';
-import { markDone } from './done';
+import { markDone, sentDirOf } from './done';
 import { notify } from './notify';
 
 // 未送信の自動の送り直し：30 秒ごとに JD2 を確かめ、起動していれば送り直す。自動で送るものがなくなったら止める
@@ -178,7 +178,7 @@ async function afterSent(urls: string[], dir: string, tabId: TabId | undefined, 
     await updateUnsent((list) => withoutSent(list, urls));
     await scheduleResend();
   }
-  markDone(urls, tabId, sentAt).catch((e: unknown) => console.warn(e));
+  markDone(urls, tabId, sentAt, dir).catch((e: unknown) => console.warn(e));
 }
 
 const tooManyText = (n: number) => `一度に送れるのは ${SEND_MAX} 件までです（${n} 件ありました）`;
@@ -243,6 +243,20 @@ export const sendList = (
     );
     if ('error' in r) return r;
     return { ...reply, sent: targets.length, queued: 'queued' in r };
+  });
+
+// ポップアップの JD2 の一覧から、1 つのコンテンツをもう一度送る。保存先は前と同じ所（もう設定に無ければ、ふだんの保存先）
+export const sendAgain = (id: unknown): Promise<SendReply> =>
+  withSendList(async () => {
+    if (typeof id !== 'string' || !isContentId(id)) return { error: '送れる Gofile の URL ではありません' };
+    const { cnlDirs, cnlAutoStart } = await getSettings();
+    const dirs = parseDirs(cnlDirs);
+    const before = await sentDirOf(id);
+    const dir = before !== undefined && (before === '' || dirs.includes(before)) ? before : (dirs[0] ?? '');
+    return sendFromPage(
+      { urls: [`https://gofile.io/d/${id}`], dir, autoStart: cnlAutoStart, passwordId: id },
+      { url: 'https://gofile.io/' },
+    );
   });
 
 // ---- 送り直す ----

@@ -3,6 +3,9 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
+  capDropped,
+  DROPPED_MAX,
+  DROPPED_TTL,
   MISSING_CHECKS,
   NOT_SEEN_MS,
   PENDING_MAX_MS,
@@ -327,4 +330,14 @@ test('checkJdUrl: 127.0.0.1・localhost の http だけ。空は見届けない'
   ]) {
     assert.equal(checkJdUrl(bad).ok, false, bad);
   }
+});
+
+test('capDropped: 30 日を過ぎたものと、200 件を超えた古いものを落とす', () => {
+  const entry = (at: number) => ({ why: 'gone' as const, at });
+  const now = T0 + DROPPED_TTL;
+  assert.deepEqual(Object.keys(capDropped({ Old111: entry(T0), New111: entry(T0 + 1) }, now)), ['New111']);
+  const many = Object.fromEntries(Array.from({ length: DROPPED_MAX + 5 }, (_, i) => [`Id${i}`, entry(now - i)]));
+  const kept = Object.keys(capDropped(many, now));
+  assert.equal(kept.length, DROPPED_MAX);
+  assert.equal(kept[0], 'Id0');
 });

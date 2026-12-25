@@ -168,8 +168,16 @@ h2 { font-size: var(--fs-m); font-weight: 600; margin: 0; }
 .jd-box > summary { cursor: pointer; }
 .jd-box ul { max-height: 132px; margin-top: 4px; color: var(--text); }
 .jd-box a { color: inherit; }
+/* 確かめられなかった理由は、最後まで読めるように折り返す */
+.jd-box .meta { white-space: normal; }
+.jd-actions { flex: none; display: flex; flex-wrap: wrap; margin-left: -8px; }
+.item > .jd-actions { margin-left: 0; }
+.jd-actions .btn { min-height: 24px; padding: 2px 8px; font-size: var(--fs-xs); }
 /* 待ち行列やボタンも出ている時は、その分だけ一覧を短くする */
 body:has(#queue:not([hidden])) .jd-box ul, body:has(.retry-again:not([hidden])) .jd-box ul { max-height: 96px; }
+/* 送った結果の文が出ている時も */
+body:has(#jdResult:not(:empty)) .jd-box ul { max-height: 96px; }
+body:has(#jdResult:not(:empty)):has(#queue:not([hidden])) .jd-box ul, body:has(#jdResult:not(:empty)):has(.retry-again:not([hidden])) .jd-box ul { max-height: 56px; }
 .unwatched { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-s); color: var(--warn); }
 .unwatched > span { flex: 1; }
 .unwatched .btn { flex: none; }

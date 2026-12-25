@@ -577,11 +577,16 @@ test('ポップアップ: どの欄を開いても高さが 600px に収まる',
     jdPending: Object.fromEntries(
       Array.from({ length: 20 }, (_, i) => [`Wait${i}`, { sentAt: Date.now() - i * 60_000, links: {}, state: 'active' }]),
     ),
+    jdDropped: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`Drop${i}`, { why: 'notSeen', at: Date.now() - i }])),
   });
   await expect(popup.locator('#unwatched')).toBeVisible();
   expect(await height()).toBeLessThanOrEqual(600);
   await popup.click('#jdPending');
-  await expect(popup.locator('#jdList li.item')).toHaveCount(20);
+  await expect(popup.locator('#jdList li.item')).toHaveCount(25);
+  await popup.evaluate(() => {
+    document.getElementById('jdResult').textContent =
+      '送れませんでした: JD2 が応答しません。JD2 の画面に確認が出ていないか見てください';
+  });
   expect(await height()).toBeLessThanOrEqual(600);
 });
 
@@ -613,6 +618,49 @@ test('ポップアップ: JD2 待ちの一覧に様子を出し、失敗を上�
   await popup.reload();
   await expect(popup.locator('#jdBox')).toBeVisible();
   await expect(popup.locator('#unwatched')).toBeHidden();
+});
+
+test('ポップアップ: 確かめられなかったものを理由つきで出し、もう一度送る・済みにする・消すで 1 件ずつ片付ける', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  const jd2 = await startFakeJd2();
+  try {
+    const now = Date.now();
+    await storageSet(sw, 'sync', { jdApiUrl: jd2.url, cnlUrl: jd2.url });
+    await storageSet(sw, 'local', {
+      jdPending: { Act111: { sentAt: now, links: {}, state: 'active' } },
+      jdDropped: {
+        Lost11: { why: 'notSeen', at: now, name: '出てこないフォルダ' },
+        Gone11: { why: 'gone', at: now - 60_000 },
+      },
+    });
+    const popup = await openPopup(context, extensionId);
+    await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 1 件・確かめられなかった 2 件');
+    await popup.click('#jdPending');
+    await expect(popup.locator('#jdList .tag')).toHaveText(['未確認', '未確認', '落とし中']);
+    await expect(popup.locator('#jdList li').first()).toContainText('10 分たっても');
+    if (process.env.SHOT) await popup.screenshot({ path: process.env.SHOT });
+
+    const gone = popup.locator('#jdList li', { hasText: 'Gone11' });
+    await gone.getByRole('button', { name: '済みにする' }).click();
+    await gone.locator('.armed').click();
+    await expect.poll(async () => Object.keys((await storageGet(sw, 'local', 'done')).done ?? {})).toEqual(['Gone11']);
+    await expect(popup.locator('#jdList li')).toHaveCount(2);
+
+    await popup.locator('#jdList li', { hasText: '出てこないフォルダ' }).getByRole('button', { name: 'もう一度送る' }).click();
+    await expect(popup.locator('#jdResult')).toHaveText('JD2 へ送りました');
+    await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 2 件');
+
+    const wait = popup.locator('#jdList li', { hasText: 'Act111' });
+    await wait.getByRole('button', { name: '消す' }).click();
+    await wait.locator('.armed').click();
+    await expect(popup.locator('#jdList li')).toHaveCount(1);
+    expect(Object.keys((await storageGet(sw, 'local', 'done')).done)).toEqual(['Gone11']);
+  } finally {
+    await jd2.close();
+  }
 });
 
 test('ポップアップ: 「○分前」を書き換えても、↻ にあてたフォーカスが外れない', async ({ context, sw, extensionId }) => {

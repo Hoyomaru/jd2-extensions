@@ -5,8 +5,11 @@ import { browser } from 'wxt/browser';
 import { contentIdFromUrl, nameFromTitle } from '@/utils/gofile';
 import { capDone, isDone, mergeDone, parseDoneExport } from '@/utils/settings';
 import {
+  capDropped,
   checkJdUrl,
   decidePending,
+  DROP_TEXT,
+  type DroppedRecord,
   type DropReason,
   linksByContent,
   type PendingRecord,
@@ -14,7 +17,7 @@ import {
   startPending,
 } from '@/utils/jd2';
 import { getSettings, tabUrl, withLog, type Tab, type TabId } from './core';
-import { getDone, getPending, getUnwatched } from './log';
+import { getDone, getDropped, getPending, getUnwatched } from './log';
 import { closeTab } from './close';
 import { pingJd, queryAll } from './jd2';
 import { nameList, notify } from './notify';
@@ -35,7 +38,8 @@ async function jdBase(): Promise<string | null> {
 // #file= 付き（フォルダの一部のファイルだけ送った）は覚えない。フォルダ全体を済みにすると、
 // 残りのファイルを取りに戻れなくなるため。
 // sentAt: 送り始めた時刻（JD2 の応答を待つ間に JD2 に入ったリンクも、今回送った分として数えるため）
-export async function markDone(urls: string[], senderTabId: TabId | undefined, sentAt: number): Promise<void> {
+// dir: 送った保存先（もう一度送る時に使う）
+export async function markDone(urls: string[], senderTabId: TabId | undefined, sentAt: number, dir?: string): Promise<void> {
   const ids = urls
     .filter((u) => !/#file=/i.test(u))
     .map(contentIdFromUrl)
@@ -58,6 +62,7 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
   const firstUnwatched = await withLog(async () => {
     const now = Date.now();
     const unwatched = await getUnwatched();
+    await forgetDropped(ids); // 送り直したので、前の結果は片付ける
     if (!watch) {
       const done = await getDone();
       for (const id of ids) done[id] = now;
@@ -67,7 +72,7 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
     }
     if (unwatched) await browser.storage.local.remove('unwatched');
     const pending = await getPending();
-    for (const id of ids) pending[id] = startPending(pending[id], id === senderId ? senderName : null, sentAt);
+    for (const id of ids) pending[id] = startPending(pending[id], id === senderId ? senderName : null, sentAt, dir);
     await browser.storage.local.set({ jdPending: pending });
     return false;
   });
@@ -83,6 +88,41 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
     void watchPending();
   }
 }
+
+// 「確かめられなかった」の一覧から消す（withLog の列の中で呼ぶ）
+async function forgetDropped(ids: string[]): Promise<void> {
+  const dropped = await getDropped();
+  if (!ids.some((id) => Object.hasOwn(dropped, id))) return;
+  await saveDropped(Object.fromEntries(Object.entries(dropped).filter(([id]) => !ids.includes(id))));
+}
+const saveDropped = (dropped: DroppedRecord) =>
+  Object.keys(dropped).length ? browser.storage.local.set({ jdDropped: dropped }) : browser.storage.local.remove('jdDropped');
+
+// 1 件ずつ片付ける（ポップアップの一覧から）。待ち・「確かめられなかった」のどちらにあっても、一覧から外す。
+// done: 済みにする（自分で確かめた時）。false なら、済みにせずに消す（JD2 のダウンロードはそのまま）
+export const settleOne = (id: string, { done }: { done: boolean }): Promise<void> =>
+  withLog(async () => {
+    const pending = await getPending();
+    const waiting = Object.hasOwn(pending, id);
+    if (!waiting && !Object.hasOwn(await getDropped(), id)) return; // もう片付いている（古い画面から届いた）
+    if (done) {
+      const all = await getDone();
+      all[id] = Date.now();
+      await browser.storage.local.set({ done: capDone(all) });
+    }
+    await forgetDropped([id]);
+    if (!waiting) return;
+    const next = Object.fromEntries(Object.entries(pending).filter(([key]) => key !== id));
+    if (Object.keys(next).length) await browser.storage.local.set({ jdPending: next });
+    else await browser.storage.local.remove('jdPending');
+  });
+
+// 送った時の保存先（一覧にあるもの）。覚えていなければ undefined
+export const sentDirOf = (id: string): Promise<string | undefined> =>
+  withLog(async () => {
+    const [pending, dropped] = [await getPending(), await getDropped()];
+    return (Object.hasOwn(pending, id) ? pending[id] : Object.hasOwn(dropped, id) ? dropped[id] : undefined)?.dir;
+  });
 
 // 起きた時（ブラウザの起動・拡張機能の更新）に、JD2 待ちが残っていれば見張りを続ける
 export async function resumeWatch(): Promise<void> {
@@ -104,7 +144,7 @@ export async function watchPending(): Promise<void> {
     const lists = base ? await queryAll(base).catch(() => null) : null;
     if (base && !lists) return; // JD2 につながらない回は何もしない（次の回にまた見る）
     const finished: string[] = [];
-    const dropped: { name: string; why: DropReason }[] = [];
+    const dropped: { id: string; name: string; named: boolean; dir?: string; why: DropReason }[] = [];
     const failed: string[] = [];
     const left = await withLog(async () => {
       const pending = await getPending();
@@ -127,7 +167,16 @@ export async function watchPending(): Promise<void> {
           const state = pendingState(entry.sentAt, downloads.get(id) ?? [], grabbed.get(id)?.length ?? 0);
           if (state === 'failed' && !entry.failNoticed) failed.push(name);
           next[id] = { ...r.next, state, ...(entry.failNoticed || state === 'failed' ? { failNoticed: true } : {}) };
-        } else dropped.push({ name, why: r.why ?? 'expired' });
+        } else {
+          const { dir } = entry;
+          dropped.push({ id, name, named: !!entry.name, ...(dir === undefined ? {} : { dir }), why: r.why ?? 'expired' });
+        }
+      }
+      if (dropped.length) {
+        const all = await getDropped();
+        for (const { id, name, named, dir, why } of dropped)
+          all[id] = { ...(named ? { name } : {}), ...(dir === undefined ? {} : { dir }), why, at: now };
+        await saveDropped(capDropped(all, now));
       }
       if (changedDone) await browser.storage.local.set({ done: capDone(done) });
       if (Object.keys(next).length) await browser.storage.local.set({ jdPending: next });
@@ -141,12 +190,6 @@ export async function watchPending(): Promise<void> {
     watching = false;
   }
 }
-
-const DROP_TEXT: Record<DropReason, string> = {
-  expired: '7 日たっても落とし終えませんでした',
-  gone: '落とし終える前に、JD2 の一覧から消えました',
-  notSeen: '送ってから 10 分たっても、JD2 の一覧に出てきませんでした',
-};
 
 // 見届けた結果を知らせる（1 回の見張りの分をまとめて）
 async function notifyWatched(
@@ -171,7 +214,7 @@ async function notifyWatched(
     await notify(
       'dropped',
       `${dropped.length} 件は、落とし終えたのを確かめられませんでした`,
-      `${nameList(dropped.map((d) => d.name))}\n${whys}。「済み」にはしていません`,
+      `${nameList(dropped.map((d) => d.name))}\n${whys}。「済み」にはしていません（ポップアップから、もう一度送れます）`,
     );
   }
 }

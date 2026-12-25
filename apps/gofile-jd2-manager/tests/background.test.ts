@@ -734,3 +734,56 @@ test('checkJd: 設定の画面から JD2 につながるか確かめる（拡張
   await sleep(4000);
   assert.match((await off).error, /つながりません/);
 });
+
+// ---- 見届けの結果を残し、1 件ずつ片付ける ----
+const droppedOf = () =>
+  chrome.storage.local.data.jdDropped as Record<string, { why: string; name?: string; dir?: string }> | undefined;
+const fromPopup = { url: 'chrome-extension://test-extension-id/popup.html' };
+
+test('JD2 の一覧: 待ちから外したものを理由つきで残し、もう一度送ると前と同じ保存先へ送って待ちに戻す', async () => {
+  jd.online = true;
+  chrome.storage.sync.data.cnlDirs = ['D:\\a', 'D:\\b'];
+  chrome.storage.local.data.jdPending = {
+    Lost11: { name: 'なまえ', dir: 'D:\\b', sentAt: Date.now() - 11 * 60_000, links: {} },
+  };
+  await watchOnce();
+  assert.equal(pendingOf(), undefined);
+  const { at, ...entry } = droppedOf()!.Lost11 as { why: string; at: number };
+  assert.deepEqual(entry, { name: 'なまえ', dir: 'D:\\b', why: 'notSeen' });
+  assert.ok(Date.now() - at < 5_000);
+
+  assert.deepEqual(await sendMessage(chrome, { type: 'jdSendAgain', id: 'Lost11' }, fromPopup), { ok: true });
+  assert.equal(jd.flashgot.at(-1)?.get('dir'), 'D:\\b\\<jd:packagename>');
+  await waitFor(() => !!pendingOf()?.Lost11 && droppedOf() === undefined);
+  assert.deepEqual(doneIds(), []);
+});
+
+test('JD2 の一覧: 済みにする・消す。どちらも一覧から外れ、消しただけなら済みにしない', async () => {
+  const entry = { sentAt: Date.now(), links: {} };
+  chrome.storage.local.data.jdPending = { Wait11: entry, Wait22: entry };
+  chrome.storage.local.data.jdDropped = { Drop11: { why: 'gone', at: Date.now() } };
+  await sendMessage(chrome, { type: 'jdMarkDone', id: 'Drop11' }, fromPopup);
+  assert.deepEqual(doneIds(), ['Drop11']);
+  assert.equal(droppedOf(), undefined);
+  await sendMessage(chrome, { type: 'jdForget', id: 'Wait11' }, fromPopup);
+  assert.deepEqual(Object.keys(pendingOf()!), ['Wait22']);
+  // もう一覧に無いもの（古い画面から）は、済みにしない
+  await sendMessage(chrome, { type: 'jdMarkDone', id: 'Wait11' }, fromPopup);
+  assert.deepEqual(doneIds(), ['Drop11']);
+  // Gofile のページからは受け付けない
+  const page = 'https://gofile.io/d/Wait22';
+  assert.equal(
+    await sendMessage(chrome, { type: 'jdForget', id: 'Wait22' }, { url: page, tab: { id: 1, url: page } }),
+    undefined,
+  );
+  assert.deepEqual(Object.keys(pendingOf()!), ['Wait22']);
+});
+
+test('JD2 の一覧: 保存先がもう設定に無ければ、ふだんの保存先へ送る', async () => {
+  jd.online = true;
+  chrome.storage.sync.data.cnlDirs = ['D:\\a'];
+  chrome.storage.local.data.jdDropped = { Old111: { why: 'gone', at: Date.now(), dir: 'E:\\old' } };
+  assert.deepEqual(await sendMessage(chrome, { type: 'jdSendAgain', id: 'Old111' }, fromPopup), { ok: true });
+  assert.equal(jd.flashgot.at(-1)?.get('dir'), 'D:\\a\\<jd:packagename>');
+  assert.match((await sendMessage(chrome, { type: 'jdSendAgain', id: '../x' }, fromPopup)).error, /送れる/);
+});

@@ -95,6 +95,8 @@ export interface SeenLink {
 export interface PendingEntry {
   // コンテンツの名前（送ったタブのタイトルから。分からなければ無し）。知らせに出す
   name?: string;
+  // 送った時の保存先（空 = JD2 の既定）。もう一度送る時に、同じ所へ送る
+  dir?: string;
   // 送り始めた時刻（これより前に JD2 に足されたリンクは、今回送った分ではない）
   sentAt: number;
   // 待っている間にもう一度送った時刻。時間切れはここから数え直す
@@ -146,10 +148,11 @@ const seenOf = (l: JdLink, now: number, sentAt: number): SeenLink => {
  * もう待っているなら、見えているリンクはその待ちの分なので続ける（時間切れだけ、送り直した時から数え直す）。
  * JD2 で失敗していた時は、送り直した分だけを見届ける（残っている失敗したリンクは、前からあったものとして扱う）
  */
-export function startPending(prev: PendingEntry | undefined, name: string | null, sentAt: number): PendingEntry {
-  if (prev && prev.state !== 'failed') return { ...prev, resentAt: sentAt };
+export function startPending(prev: PendingEntry | undefined, name: string | null, sentAt: number, dir?: string): PendingEntry {
+  const to = dir === undefined ? {} : { dir };
+  if (prev && prev.state !== 'failed') return { ...prev, ...to, resentAt: sentAt };
   const known = name ?? prev?.name;
-  return { ...(known ? { name: known } : {}), sentAt, links: {} };
+  return { ...(known ? { name: known } : {}), ...to, sentAt, links: {} };
 }
 
 // 待っているコンテンツの、JD2 での様子
@@ -175,6 +178,33 @@ export function pendingState(sentAt: number, downloads: JdLink[], grabbed: numbe
 // 待ちから外した理由：7 日たった / 落とし終える前に一覧から消えた / 一覧に出てこなかった
 export type DropReason = 'expired' | 'gone' | 'notSeen';
 export type PendingVerdict = 'done' | 'drop' | 'wait';
+export const DROP_TEXT: Record<DropReason, string> = {
+  expired: '7 日たっても落とし終えませんでした',
+  gone: '落とし終える前に、JD2 の一覧から消えました',
+  notSeen: '送ってから 10 分たっても、JD2 の一覧に出てきませんでした',
+};
+
+// storage.local の jdDropped（落とし終えたのを確かめられず、待ちから外したコンテンツ）の 1 件。
+// 通知を見逃しても、どれを取り直せばよいか分かるように残す
+export interface DroppedEntry {
+  name?: string;
+  dir?: string;
+  why: DropReason;
+  // 待ちから外した時刻
+  at: number;
+}
+export type DroppedRecord = Record<string, DroppedEntry>;
+export const DROPPED_MAX = 200;
+export const DROPPED_TTL = 30 * 86_400_000;
+
+// 古いもの（DROPPED_TTL を過ぎた・DROPPED_MAX を超えた分）を落とす
+export const capDropped = (all: DroppedRecord, now: number): DroppedRecord =>
+  Object.fromEntries(
+    Object.entries(all)
+      .filter(([, e]) => now - e.at < DROPPED_TTL)
+      .sort(([, a], [, b]) => b.at - a.at)
+      .slice(0, DROPPED_MAX),
+  );
 
 /**
  * 待っているコンテンツ 1 件を、JD2 の一覧で見た様子からどうするか決める。
@@ -217,6 +247,7 @@ export function decidePending(
   Object.assign(links, seenAll(downloads, now, entry.sentAt));
   const next: PendingEntry = {
     ...(entry.name ? { name: entry.name } : {}),
+    ...(entry.dir === undefined ? {} : { dir: entry.dir }),
     sentAt: entry.sentAt,
     ...(entry.resentAt ? { resentAt: entry.resentAt } : {}),
     links,
