@@ -86,6 +86,16 @@ export function cleanupRemovesFinished(action: string | null): boolean {
   return action === 'CLEANUP_IMMEDIATELY' || action === 'CLEANUP_AFTER_PACKAGE_HAS_FINISHED';
 }
 
+/** 完了した件を JD2 の一覧から外すとき、1回にまとめる数（外すたびに JD2 が一覧をたどるので、1件ずつは頼まない） */
+export const TIDY_BATCH = 50;
+
+const ARCHIVE = /\.(zipx?|rar|7z|tar|gz|tgz|bz2|xz|lzh|iso|r\d{2,}|z\d{2,}|\d{3})$/i;
+
+/** 完了した件を JD2 の一覧から外してよいか。書庫は、JD2 の解凍が分割のほかの部分を一覧から探すので残す */
+export function mayTidy(name: string): boolean {
+  return !ARCHIVE.test(name);
+}
+
 /**
  * JD2 の一覧（url 付きで取ったもの）で、URL が同じリンク。JD2 は directhttp:// を外して持つことも
  * 付けたまま持つこともあるので、どちらも外した形で比べる（JD2 の URL はここだけで比べる）

@@ -257,6 +257,12 @@ export async function discardLinks(ids: string[]): Promise<void> {
   await jd('downloadsV2/cleanup', ids.map(Number), [], 'DELETE_ALL', 'REMOVE_LINKS_AND_DELETE_FILES', 'SELECTED');
 }
 
+/** 完了したリンクを、ダウンロード一覧から外す。落としたファイルは消さない（完了していないものは JD2 が残す） */
+export async function forgetFinishedLinks(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await jd('downloadsV2/cleanup', ids.map(Number), [], 'DELETE_FINISHED', 'REMOVE_LINKS_ONLY', 'SELECTED');
+}
+
 /**
  * 動いているのに進まなくなったリンクを、いったん止めて動かし直す（受け取った分は残り、続きから再開する）。
  * 全部受け取ったのに仕上げ（.part を外す）に進まず「開始中...」のまま止まることがあり、これで抜けられる
