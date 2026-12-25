@@ -35,15 +35,16 @@ npm run check       # lint・型チェック・単体テスト・E2E をまと�
 - background で chrome API を呼ぶ処理とリスナーの登録は、すべて `main()` の中に書きます（WXT はビルドの時に entrypoint のファイルを読み込むので、外に書いた処理はビルド中にも動いてしまいます）。`src/background/` のモジュールも、読み込んだだけでは chrome API を呼ばないようにしてください
 - Gofile の画面の文言が変わると不存在判定が動かなくなります。判定の決まり（URL・タイトル・見出し・Too many requests の文言・パスワード入力欄の目印）はすべて `src/utils/gofile.ts` にあるので、そこだけを直してください
   - 直す前に、`tests/gofile.test.ts` に今の Gofile の形の例を足しておくと、直したあとに前の形を壊していないかも確かめられます
+- 履歴（`log`）と済み（`done`）の読み書きは background の 1 本の列（`withLog`）でだけ行い、書くのは `src/background/log.ts` と `done.ts` だけです。ポップアップと設定の画面からは storage.local に直接書かず、メッセージで background に頼みます（テストで見張っています）
 
 ## テスト
 
 - `tests/gofile.test.ts`：URL・タイトル・画面の判定、URL の一覧の読み取り、共通の値
 - `tests/background.test.ts`：background を Node で動かすテスト。chrome API は `tests/fake-chrome.ts` の作り物（storage はメモリ、タブは配列）に置き換え、メッセージを送ってタブや storage がどう変わるかを見ます。background が使う chrome API を増やした時は、`fake-chrome.ts` にも足してください
 - `tests/e2e/`：ビルドした拡張機能を Playwright の Chromium に入れて動かすテスト。gofile.io への要求は作り物のページ（`tests/e2e/fake-gofile.mjs`）で返し、JD2 は 127.0.0.1 に立てた作り物（`tests/e2e/fake-jd2.mjs`。本物と同じく Origin 付きは断る）を使い、ほかの要求と名前解決は止めるので、外へは通信しません。初めて動かす時は `npx playwright install chromium` でブラウザを入れてください。`HEADED=1` を付けると画面を出して動かします
-- 履歴（`log`）と済み（`done`）の読み書きは background の 1 本の列（`withLog`）でだけ行い、書くのは `src/background/log.ts` と `done.ts` だけです。ポップアップと設定の画面からは storage.local に直接書かず、メッセージで background に頼みます（テストで見張っています）
+  - 作り物の Gofile ページの `Fm…` のフォルダに FileManager と画面部品（`/js/ui/*.js`）の作り物があり、ツールバーから作り物の JD2（`fake-jd2.mjs`。Click'n'Load も受ける）へ送るまでを確かめます。見た目や Gofile 自身との組み合わせは、実際の Gofile のページで確かめてください（PR の「確かめたこと」に書く）
 - `tests/send.test.ts`：background の送る・未送信・送り直し・履歴（Click'n'Load も `tests/fake-chrome.ts` の作り物の JD2 を使います）
-- `tests/e2e/`：作り物の Gofile ページの `Fm…` のフォルダに FileManager と画面部品（`/js/ui/*.js`）の作り物があり、ツールバーから作り物の JD2（`fake-jd2.mjs`。Click'n'Load も受ける）へ送るまでを確かめます。見た目や Gofile 自身との組み合わせは、実際の Gofile のページで確かめてください（PR の「確かめたこと」に書く）
+- `tests/cnl.test.ts`：送る時の決まりごと（`src/utils/cnl.ts`）。`tests/jd2.test.ts`：落とし終えたかの判定（`src/utils/jd2.ts`）。`tests/serial-queue.test.ts`：処理の列。`tests/check-gofile.test.mjs`：[依存点の点検](dependencies.md#点検)の判定
 
 ## lint と CI
 
@@ -56,4 +57,4 @@ npm run check       # lint・型チェック・単体テスト・E2E をまと�
 
 ## アイコン
 
-- アイコン（`src/public/icons/`）は PowerShell のスクリプトで作りました。作り直す時は、履歴から `git restore --source=v0.5.0 tools/make-icons.ps1` で元の場所に戻し、`pwsh tools/make-icons.ps1` を実行して、できた `icons/` を `src/public/icons/` に移してください（Windows）。終わったら `tools/` は消してかまいません
+- アイコン（`src/public/icons/`）は PowerShell のスクリプトで作りました。作り直す時は、リポジトリの直下で `git restore --source=gofile-jd2-manager-v0.5.0 tools/make-icons.ps1` を実行して取り出し、`pwsh tools/make-icons.ps1` を実行します（Windows）。できた `icons/` の中身を `apps/gofile-jd2-manager/src/public/icons/` に移したら、直下の `tools/` と `icons/` は消してください

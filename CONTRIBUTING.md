@@ -31,6 +31,8 @@
 
 ## 準備と確かめ方
 
+Node.js 24 以上を入れておきます（Linkex JD2 Manager だけなら 22.18 以上）。
+
 ```
 cd apps/linkex-jd2-manager        # または apps/gofile-jd2-manager
 npm ci
@@ -55,7 +57,7 @@ push の前に通すコマンドは、拡張機能ごとに違います。
 
 ## 版を出す
 
-1. `package.json` の版を上げ、`CHANGELOG.md` の「未リリース」の中身を、その版の欄に移します
+1. `package.json` の版を上げ、`CHANGELOG.md` の「未リリース」の中身を、その版の欄に移します。末尾のリンクも、その版の行を足し、「未リリース」の比べる元をその版に変えます
 2. PR をマージしたら、そのコミット（main にあるもの。違うと止まります）に、`linkex-jd2-manager-v2.12.0` や `gofile-jd2-manager-v0.13.0` のようなタグを push します
 3. `.github/workflows/release.yml` が、ZIP を付けた「下書き」の Release を作ります
 4. 説明を `CHANGELOG.md` のその版の欄に差し替え、ZIP が付いているのを確かめてから公開します

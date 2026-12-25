@@ -168,7 +168,9 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.14.4...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.15.0...main
+[2.15.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.15.0
+[2.14.5]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.5
 [2.14.4]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.4
 [2.14.3]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.3
 [2.14.2]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.14.2

@@ -1,6 +1,6 @@
 # ビルドとテスト
 
-コマンドは `apps/linkex-jd2-manager/` の中で動かします。
+コマンドは `apps/linkex-jd2-manager/` の中で動かします。Node.js 22.18 以上が必要です。初めに `npm ci` で依存を入れます。
 
 - `npm run build` は型チェック（`tsc --noEmit`）もしてから、[WXT](https://wxt.dev/) でビルドします。入り口（Service Worker・コンテンツスクリプト・画面の HTML）は `src/entrypoints/` に置き、処理は `src/background/`・`src/content/` などに置きます。`manifest.json` は `wxt.config.ts` と入り口のファイルから作り、版は `package.json` から取ります
 - WXT はビルド中に入り口のファイルを読み込みます。`chrome` や画面に触る処理は、読み込んだだけでは動かないよう、入り口から呼ぶ関数（`startBackground` など）の中に書きます

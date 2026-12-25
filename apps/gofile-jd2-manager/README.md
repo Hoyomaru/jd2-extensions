@@ -11,6 +11,7 @@ Gofile のページから [JDownloader 2](https://jdownloader.org/)（JD2）へ�
 ## 何ができるか
 
 - **[JD2 へ送る](docs/send-to-jd2.md)**：Gofile のページのツールバーから、表示中のフォルダ・選択した項目・貼った URL を Click'n'Load で JD2 へ渡す。ほかのページのリンクも、右クリックやポップアップからそのまま送れる
+- **[JD2 の結果の見届け](docs/usage.md#jd2-の結果を見る)**：落とし終えた・失敗した・確かめられなかったを通知で知らせ、ポップアップから 1 件ずつ送り直せる
 - **[不存在タブの自動クローズ](docs/detection.md#不存在)**：削除済み・存在しないコンテンツのタブを閉じる
 - **[重複タブの整理](docs/detection.md#重複)**：同じコンテンツのタブが複数あれば、最初に開いたタブだけを残す
 - **[Too many requests の自動再読み込み](docs/detection.md#too-many-requests)**：アクセス集中で開けなかったタブを、時間をおいて開き直す

@@ -8,7 +8,7 @@ GoFile のタブを整理する Chrome / Edge 拡張（TypeScript・WXT・MV3）
 変えたら push の前にこれを通す（CI と同じもの）。
 
 ```
-npm run check      # 型チェック・単体テスト（Vitest）・E2E（Playwright）。約 18 秒
+npm run check      # lint・型チェック・単体テスト（Vitest）・E2E（Playwright）。約 18 秒
 npm test           # 単体テストだけ
 npm run e2e        # ビルドして E2E だけ（初回は npx playwright install chromium）
 ```
