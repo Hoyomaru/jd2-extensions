@@ -180,11 +180,14 @@ async function finishMany(settings: object, fn: (w: World) => Promise<void>): Pr
 
 test('完了した件は、まとめて JD2 の一覧から外す。ファイルは消さず、書庫は残す', async () => {
   await finishMany({}, async (w) => {
-    assert.equal(w.jd.cleanups.length, 1);
-    assert.deepEqual([w.jd.cleanups[0].action, w.jd.cleanups[0].mode], ['DELETE_FINISHED', 'REMOVE_LINKS_ONLY']);
+    // 50件たまったときに外し、全部終わったら残りも外す
+    await w.until('残りも外す', () => w.jd.downloads.length === 1);
+    for (const c of w.jd.cleanups) assert.deepEqual([c.action, c.mode], ['DELETE_FINISHED', 'REMOVE_LINKS_ONLY']);
     assert.ok(w.jd.cleanups[0].ids.length >= 50);
-    assert.equal(w.jd.downloads.length, 60 - w.jd.cleanups[0].ids.length);
-    assert.ok(w.jd.downloads.some((l) => l.name === 'f0.zip'));
+    assert.deepEqual(
+      w.jd.downloads.map((l) => l.name),
+      ['f0.zip'],
+    );
     assert.equal(w.hashes().length, 60);
   });
 });

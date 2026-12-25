@@ -203,7 +203,12 @@ async function tidyFinished(finished: string[]): Promise<void> {
     return;
   }
   toTidy.push(...finished);
-  if (toTidy.length < TIDY_BATCH) return;
+  if (toTidy.length >= TIDY_BATCH) await tidyRest();
+}
+
+/** 外すのを待っているリンクを、数がそろっていなくても外す（キューがすべて終わったときにも呼ぶ） */
+export async function tidyRest(): Promise<void> {
+  if (toTidy.length === 0) return;
   const batch = toTidy;
   toTidy = [];
   try {

@@ -17,10 +17,11 @@ import { IDLE_WAIT_MS, resetRuntime, runtime, sleep, TRAFFIC_RECHECK_MS } from '
 import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
 import { noticeFinishedShares, noticeHeld, statusMessage, TRAFFIC_WAIT_MESSAGE } from './engine-status';
 import { cleanupLeftovers, storageBudget } from './engine-storage';
-import { refreshDownloads } from './jd-monitor';
+import { refreshDownloads, tidyRest } from './jd-monitor';
 import { pingJd } from './jd2';
 import { closeOwnLinkexTab, linkexIdle, takeFrozenReloads } from './linkex-tab';
 import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
+import { linkexUnusedMs } from './linkex-used';
 import { noteTraffic } from './linkex-accounts';
 import { notify } from './notify';
 import {
@@ -44,6 +45,8 @@ const TRAFFIC_CACHE_MS = 60_000;
 const SWITCH_CLEANUP_NOTE = 'アカウント切り替えの前にコピーを削除中';
 /** 残ったコピーの片付けの間隔（容量が足りないと言われたら、次に手が空いたときすぐ片付ける） */
 const CLEANUP_INTERVAL_MS = 10 * 60_000;
+/** 止まっている間、Linkex のページをこの時間使っていなければ閉じる */
+const UNUSED_PAGES_MS = 5 * 60_000;
 /** 空き容量を調べ直す間隔 */
 const BUDGET_REFRESH_MS = 5 * 60_000;
 
@@ -306,21 +309,29 @@ async function finish(items: readonly QueueItem[], decidedAt: number): Promise<b
     errors ? `終わりました（失敗 ${errors}件）` : 'すべて終わりました',
     `完了 ${done}件${errors ? `・失敗 ${errors}件。専用ページで再試行できます` : ''}`,
   );
-  inBackground('裏のページ・固定タブを閉じる', releaseLinkexPages());
+  inBackground('完了した件をJD2の一覧から外す', tidyRest());
+  inBackground('裏のページ・固定タブを閉じる', releaseLinkexPages('すべて終わったので'));
   return true;
 }
 
 /**
- * すべて終わったら、Linkex のドライブを開いている裏のページと、自分で開いた固定タブを閉じる
+ * 一時停止・終わった後などで止まっている間、しばらく使っていなければ Linkex のページを閉じる（1分ごとの見回りから呼ぶ）
+ */
+export async function closeUnusedPages(): Promise<void> {
+  if (!(await readEngine()).paused || workers.size > 0) return;
+  if ((await linkexUnusedMs()) >= UNUSED_PAGES_MS) await releaseLinkexPages('しばらく使っていないので');
+}
+
+/**
+ * Linkex のドライブを開いている裏のページと、自分で開いた固定タブを閉じる
  * （開いたままだと、その分メモリを使い続ける。次に使うときに開き直す）。使っている最中なら閉じない
  */
-async function releaseLinkexPages(): Promise<void> {
+async function releaseLinkexPages(why: string): Promise<void> {
   if (!linkexIdle()) return;
   const closed: string[] = [];
   if (await closeFrameIfIdle()) closed.push('裏の埋め込みページ');
   if (await closeOwnLinkexTab()) closed.push('固定タブ');
-  if (closed.length)
-    await logEvent('info', `すべて終わったので、Linkexの${closed.join('と')}を閉じました（次に使うときに開き直します）`);
+  if (closed.length) await logEvent('info', `${why}、Linkexの${closed.join('と')}を閉じました（次に使うときに開き直します）`);
 }
 
 /**

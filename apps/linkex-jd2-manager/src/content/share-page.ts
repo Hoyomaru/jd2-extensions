@@ -3,7 +3,7 @@
  * ページのデザインに影響しないよう、Shadow DOM の中に描く。
  * 入り口は entrypoints/content.ts（1ファイルにまとめるのは WXT が行う）。
  */
-import { ENGINE_KEY, type EngineState } from '../shared/queue';
+import { ENGINE_KEY, type EngineState, type QueueItem } from '../shared/queue';
 import { watchQueue } from '../shared/queue-chunks';
 import { parseShareToken } from '../shared/share-url';
 import { send } from '../shared/messages';
@@ -12,7 +12,7 @@ import { errorText } from '../shared/error-text';
 import { WATCHES_KEY } from '../shared/share-watch';
 import { setupFolder } from './share-folder';
 import { setupAdding } from './share-panel-adding';
-import type { PanelContext } from './share-panel-context';
+import type { OtherItem, PanelContext } from './share-panel-context';
 import { setupStatus } from './share-panel-status';
 import { ICON_MINUS, ICON_PLUS, LOGO, STYLE } from './share-panel-style';
 import { setupWatch } from './share-panel-watch';
@@ -153,10 +153,18 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
   const adding = setupAdding(ctx, folder);
   const watching = setupWatch(ctx);
 
-  const unwatchQueue = watchQueue((all) => {
-    statusView.setQueue(all);
-    adding.setQueue(all);
-  });
+  // この共有の件はそのまま、ほかの共有の件は中身を見分けるのに要る分だけを持つ
+  const unwatchQueue = watchQueue<QueueItem | OtherItem>(
+    (all) => {
+      const mine = all.filter((i): i is QueueItem => i.shareToken === token);
+      statusView.setQueue(mine);
+      adding.setQueue(mine, all);
+    },
+    (i) => {
+      if (i.shareToken === token) return i;
+      return i.hash && i.state !== 'skipped' ? { shareToken: i.shareToken, hash: i.hash, state: i.state } : null;
+    },
+  );
   void chrome.storage.local.get([ENGINE_KEY, WATCHES_KEY]).then((v) => {
     watching.setWatches(v[WATCHES_KEY]);
     statusView.setEngine(v[ENGINE_KEY] as EngineState | undefined);

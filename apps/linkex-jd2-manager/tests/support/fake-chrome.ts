@@ -177,6 +177,7 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     call,
     writes,
     notifications,
+    frameOpen: () => offscreenOpen,
     /** Service Worker を止める。待っていた呼び出しは返らなくなる */
     kill(): void {
       alive = 0;

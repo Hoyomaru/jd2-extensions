@@ -43,6 +43,8 @@ export interface World {
   /** storage.local の書き込み回数（キーごと） */
   writes: (key: string) => number;
   notifications: { id: string; title: string; message: string }[];
+  /** 裏の埋め込みページ（offscreen）を開いているか */
+  frameOpen: () => boolean;
   /**
    * JD2 の API（パス）か CDN（CDN_HOST）の応答を止める。返した関数を呼ぶと続きを返す
    * （頼みは届いていて、返事を待っている形になる）
@@ -144,6 +146,7 @@ export async function withWorld(
     jd,
     writes: (key) => fake.writes.get(`local.${key}`) ?? 0,
     notifications: fake.notifications,
+    frameOpen: fake.frameOpen,
     hold(target) {
       let release: () => void = () => undefined;
       holds.set(

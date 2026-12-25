@@ -289,3 +289,25 @@ test('足す・外す・変えるを続けて行っても、保存した中身�
   assert.deepEqual(storage.keys(), [...Array.from({ length: chunks }, (_, i) => `queue:${i}`), QUEUE_CHUNKS_KEY].sort());
   stop();
 });
+
+test('pick を渡すと、選んだ分だけを、変わった後も持ち続ける', async () => {
+  const queue = items(450);
+  await save(null, queue);
+  let last: string[] = [];
+  const stop = watchQueue<string>(
+    (all) => {
+      last = all;
+    },
+    (i) => (Number(i.id.replace(/\D/g, '')) % 100 === 0 || i.note ? i.id : null),
+  );
+  await settled();
+  const first = last.length;
+  assert.ok(first > 0 && first < 10);
+  const after = structuredClone(queue);
+  after[333].note = '変えた';
+  await save(queue, after);
+  await settled();
+  assert.equal(last.length, first + 1);
+  assert.ok(last.includes(after[333].id));
+  stop();
+});

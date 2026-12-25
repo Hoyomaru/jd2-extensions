@@ -37,25 +37,53 @@ export function inBackground(what: string, p: Promise<unknown>): void {
   });
 }
 
+/** ふつうの記録（info）を、まとめて書くまでためておく時間 */
+const LOG_FLUSH_MS = 1_000;
+/** まだ書いていない記録（古い順） */
+let bufferedEvents: EventEntry[] = [];
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * 処理ログに何件かまとめて書く（並べた順に書いたことにする）。
- * ログは書くたびに全体を読み書きし、専用ページも描き直すので、まとまって出るものは1回で書く
+ * 処理ログに何件か書く（並べた順に書いたことにする）。
+ * ログは書くたびに全体（約150KB）を読み書きし、専用ページも描き直す。1件落とすごとに何回も出るので、
+ * ふつうの記録は少しためてから、まとめて1回で書く（待たずに返る）。警告とエラーは、ためていた分と一緒にすぐ書く
  */
 export function logEvents(entries: [EventEntry['level'], string][]): Promise<void> {
   if (entries.length === 0) return Promise.resolve();
-  const run = async () => {
-    const stored = await chrome.storage.local.get(EVENTS_KEY);
-    const events = (stored[EVENTS_KEY] as EventEntry[] | undefined) ?? [];
-    const at = Date.now();
-    // 新しいものが先頭なので、後に並べたものほど前に置く
-    events.unshift(...entries.map(([level, message]) => ({ at, level, message })).reverse());
-    await chrome.storage.local.set({ [EVENTS_KEY]: events.slice(0, MAX_EVENTS) });
-  };
-  return eventSerial(run);
+  const at = Date.now();
+  bufferedEvents.push(...entries.map(([level, message]) => ({ at, level, message })));
+  if (entries.some(([level]) => level !== 'info')) return flushEvents();
+  flushTimer ??= setTimeout(() => {
+    flushEvents().catch((e) => console.warn('処理ログを書けませんでした', e));
+  }, LOG_FLUSH_MS);
+  return Promise.resolve();
 }
 
-export async function clearEvents(): Promise<void> {
-  await chrome.storage.local.set({ [EVENTS_KEY]: [] });
+function flushEvents(): Promise<void> {
+  clearTimeout(flushTimer);
+  flushTimer = undefined;
+  return eventSerial(async () => {
+    if (bufferedEvents.length === 0) return;
+    const stored = await chrome.storage.local.get(EVENTS_KEY);
+    const events = (stored[EVENTS_KEY] as EventEntry[] | undefined) ?? [];
+    const batch = bufferedEvents;
+    bufferedEvents = [];
+    try {
+      // 新しいものが先頭なので、後に出たものほど前に置く
+      await chrome.storage.local.set({ [EVENTS_KEY]: [...[...batch].reverse(), ...events].slice(0, MAX_EVENTS) });
+    } catch (e) {
+      // 書けなかった分は、次に書くときに一緒に書く
+      bufferedEvents = [...batch, ...bufferedEvents].slice(-MAX_EVENTS);
+      throw e;
+    }
+  });
+}
+
+export function clearEvents(): Promise<void> {
+  return eventSerial(async () => {
+    bufferedEvents = [];
+    await chrome.storage.local.set({ [EVENTS_KEY]: [] });
+  });
 }
 
 /**
@@ -158,6 +186,22 @@ function patchQueue(patchOf: (item: QueueItem) => Partial<QueueItem> | null): Pr
         written.push({ ...next });
       }
       return written;
+    },
+    (items) => items.slice(),
+  );
+}
+
+/**
+ * キュー全体を見て書く中身を決め、1件だけを書き換える（ほかの件は写さないので、fn の中で書き換えてはいけない）。
+ * 決めた中身を返す
+ */
+export function updateSeeingAll<P extends Partial<QueueItem>>(id: string, fn: (items: readonly QueueItem[]) => P): Promise<P> {
+  return commitQueue(
+    (items) => {
+      const patch = fn(items);
+      const index = items.findIndex((i) => i.id === id);
+      if (index >= 0) items[index] = { ...items[index], ...patch, updatedAt: Date.now() };
+      return patch;
     },
     (items) => items.slice(),
   );

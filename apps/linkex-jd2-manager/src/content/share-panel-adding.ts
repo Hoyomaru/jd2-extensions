@@ -7,14 +7,15 @@ import { GROUP_OF, STATE_LABELS, type QueueItem } from '../shared/queue';
 import { truncatedText, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { el } from '../ui/dom';
 import type { FolderView } from './share-folder';
-import type { PanelContext } from './share-panel-context';
+import type { OtherItem, PanelContext } from './share-panel-context';
 
 /** 全部キューに追加・選んで追加 */
 export function setupAdding(
   { token, q, setStatus, busy }: PanelContext,
   folder: FolderView,
 ): {
-  setQueue: (all: QueueItem[]) => void;
+  /** mine: この共有の件。all: ほかの共有の件も合わせたもの */
+  setQueue: (mine: QueueItem[], all: OtherItem[]) => void;
   /** ダウンロード済みの記録（中身のハッシュ → 名前・時刻）が変わった */
   onHashChange: (changes: Record<string, chrome.storage.StorageChange>) => void;
   /** 共有を読んでいる途中の件数（読み込みごと。いま読んでいるものだけ表示する） */
@@ -31,7 +32,7 @@ export function setupAdding(
   /** このリンクのファイルで、キューに入っているもの（共有側のID → 件） */
   let queued = new Map<string, QueueItem>();
   /** ほかの共有の件のうち、キューに入っている中身のハッシュ（→ その件） */
-  let queuedHashes = new Map<string, QueueItem>();
+  let queuedHashes = new Map<string, OtherItem>();
   /** 一覧のファイルのうち、同じ中身が一覧の前のほうにあるもの（追加しても入らないので選べなくする） */
   let copies = new Set<string>();
   /** ダウンロード済みの記録にある中身のハッシュ。「選んで追加」を開いたときに読む */
@@ -392,8 +393,8 @@ export function setupAdding(
   );
 
   return {
-    setQueue: (all) => {
-      queued = new Map(all.filter((i) => i.shareToken === token).map((i) => [i.sourceFileId, i]));
+    setQueue: (mine, all) => {
+      queued = new Map(mine.map((i) => [i.sourceFileId, i]));
       // 省略した件は、ほかの件と同じ中身だったもの。印の元にはしない
       queuedHashes = new Map(
         // この共有の件も入れる（名前やフォルダが違っても同じ中身なら、追加しても入らない）。ファイルそのものの件は先に見分ける

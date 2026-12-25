@@ -45,6 +45,7 @@ import {
   updateIfNotReset,
   updateIfSameStage,
   updateItem,
+  updateSeeingAll,
   updateWith,
 } from './store';
 import { handedPatch } from '../shared/item-transitions';
@@ -320,14 +321,12 @@ async function withExtension(item: QueueItem, url: string): Promise<string> {
   }
   const named = nameWithDetectedType(item.outName, head);
   if (!named) return item.outName;
-  const outName = await mutateQueue((items) => {
+  const { outName } = await updateSeeingAll(item.id, (items) => {
     // 同じフォルダのほかの件とぶつからない名前にする
     const taken = new Set(items.filter((i) => i.id !== item.id).map((i) => savePathKey(i.relDir, i.outName)));
     let name = named;
     for (let n = 2; taken.has(savePathKey(item.relDir, name)); n++) name = withNumber(named, n);
-    const mine = items.find((i) => i.id === item.id);
-    if (mine) Object.assign(mine, { outName: name, updatedAt: Date.now() });
-    return name;
+    return { outName: name };
   });
   await logEvent('info', `中身から拡張子を付けました: ${item.outName} → ${outName}`);
   item.outName = outName;
