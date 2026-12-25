@@ -16,6 +16,8 @@ export function normalizeCnlUrl(value: unknown): string | null {
   try {
     const u = new URL(v);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    // 名前やパスワード付きの URL は、ブラウザが呼ぶのを断る
+    if (u.username || u.password) return null;
     return u.href.replace(/\/+$/, '');
   } catch {
     return null;
@@ -226,6 +228,14 @@ export function validUnsent(raw: unknown, now = Date.now()): { list: UnsentEntry
       return { ...e, password: '', passwordExpired: true };
     });
   return { list, expired };
+}
+
+// 送れた URL を未送信から除く（同じものを、あとで自動でもう一度送らないように）。
+// フォルダ全体を送れたら、そのフォルダの中のファイルも除く。残りがなくなった項目は消す
+export function withoutSent(list: UnsentEntry[], sent: string[]): UnsentEntry[] {
+  const done = new Set(sent);
+  const left = (e: UnsentEntry) => e.urls.filter((u) => !done.has(u) && !done.has(u.replace(/#file=.*$/, '')));
+  return list.map((e) => ({ ...e, urls: left(e) })).filter((e) => e.urls.length > 0);
 }
 
 export const unsentUrlCount = (list: Pick<UnsentEntry, 'urls'>[]): number => list.reduce((n, e) => n + e.urls.length, 0);

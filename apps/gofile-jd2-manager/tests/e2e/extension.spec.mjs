@@ -289,6 +289,20 @@ test('JD2 につながる時は、JD2 で落とし終えてから済みにし、
   }
 });
 
+test('済みのコンテンツへ、ページの中で移っただけのタブは閉じない', async ({ context, sw }) => {
+  await storageSet(sw, 'local', { done: { Done1111: Date.now() } });
+  const page = await openGofile(context, 'Here1111');
+  await page.evaluate(() => history.pushState({}, '', '/d/Done1111'));
+  await expect.poll(async () => (await storageGet(sw, 'session', 'allowDone')).allowDone?.length).toBe(1);
+  expect(page.isClosed()).toBe(false);
+  // 新しく開いたタブは、これまでどおり閉じる
+  const again = await context.newPage();
+  const closed = again.waitForEvent('close');
+  await again.goto('https://gofile.io/d/Done1111').catch(() => {});
+  await closed;
+  expect(page.isClosed()).toBe(false);
+});
+
 test('ポップアップ: 貼った URL を数え、開いているものを飛ばして残りを開く', async ({ context, sw, extensionId }) => {
   const open = await openGofile(context, 'Open1111');
   await expect(open).toHaveTitle('Open1111 folder · Gofile');

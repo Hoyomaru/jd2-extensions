@@ -2,6 +2,7 @@
 // 既定値や回数を変える時はここだけを直す。storage のキーと形もここにまとめる。
 
 import { type CnlSettings, DEFAULT_CNL_URL } from './cnl';
+import { isContentId } from './gofile';
 
 // 送る時の設定（cnl*）は src/utils/cnl.ts の CnlSettings
 export interface Settings extends CnlSettings {
@@ -177,7 +178,7 @@ export function parseDoneExport(data: unknown): { done: DoneRecord; invalid: num
   const done: DoneRecord = {};
   let invalid = 0;
   for (const [id, at] of Object.entries(body)) {
-    if (/^[A-Za-z0-9]+$/.test(id) && typeof at === 'number' && Number.isFinite(at) && at > 0) done[id] = at;
+    if (isContentId(id) && typeof at === 'number' && Number.isFinite(at) && at > 0) done[id] = at;
     else invalid++;
   }
   return { done, invalid };

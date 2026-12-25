@@ -28,7 +28,7 @@ import { createMenu, handleMenuClick } from '@/background/menu';
 import { QUEUE_ALARM, pumpQueue } from '@/background/queue';
 import { initBadge, updateBadgeSoon } from '@/background/status';
 import { onMessage } from '@/background/messages';
-import { autoResendTick, CNL_RESEND_ALARM, scheduleResend } from '@/background/send';
+import { autoResendTick, CNL_RESEND_ALARM, prunePasswords, scheduleResend } from '@/background/send';
 
 // ビルドの時に WXT がこのファイルを読み込む（main の外のコードはビルド中にも動く）ので、
 // chrome API を呼ぶ処理とリスナーの登録はすべて main() の中で行う。src/background/ のモジュールも、
@@ -48,21 +48,26 @@ function main(): void {
   });
 
   const ensureAlarm = () => browser.alarms.create(PRUNE_ALARM, { periodInMinutes: 60 });
+  // 期限を過ぎた履歴とパスワードを消す
+  const prune = () => {
+    enqueue(pruneLog);
+    prunePasswords().catch((e: unknown) => console.warn(e));
+  };
   browser.runtime.onInstalled.addListener(() => {
     ensureAlarm();
-    enqueue(pruneLog);
+    prune();
     createMenu();
     void resumeWatch();
     void scheduleResend(true);
   });
   browser.runtime.onStartup.addListener(() => {
     ensureAlarm();
-    enqueue(pruneLog);
+    prune();
     void resumeWatch();
     void scheduleResend(true);
   });
   browser.alarms.onAlarm.addListener((a) => {
-    if (a.name === PRUNE_ALARM) enqueue(pruneLog);
+    if (a.name === PRUNE_ALARM) prune();
     if (a.name === QUEUE_ALARM) void pumpQueue();
     // JD2 待ち：JD2 で落とし終えたものを済みにする
     if (a.name === JD_WATCH_ALARM) watchPending().catch((e: unknown) => console.warn(e));

@@ -13,6 +13,7 @@ import {
   jdLinkState,
   linksByContent,
   pendingState,
+  startPending,
   type JdLink,
   type PendingEntry,
 } from '@/utils/jd2';
@@ -178,6 +179,42 @@ test('decidePending: 送る前からのリンクだけでも、リンクグラ�
   assert.equal(decidePending(fresh(), [old(fin(1))], 1, T0 + NOT_SEEN_MS + MIN).verdict, 'wait');
 });
 
+test('decidePending: 送る前からあった失敗・停止中のリンクは、今回送った分の完了を止めない。動いているものは待つ', () => {
+  for (const before of [
+    active(1, 10, { statusIconKey: 'false' }),
+    active(1, 10, { enabled: false }),
+    { ...fin(1), bytesLoaded: 5 },
+  ]) {
+    const both = [old(before), added(fin(2))];
+    const r = run([
+      { downloads: both, at: T0 + MIN },
+      { downloads: both, at: T0 + 2 * MIN },
+    ]);
+    assert.equal(r.verdict, 'done', JSON.stringify(before));
+  }
+  const running = [old(active(1)), added(fin(2))];
+  assert.equal(
+    run([
+      { downloads: running, at: T0 + MIN },
+      { downloads: running, at: T0 + 2 * MIN },
+    ]).verdict,
+    'wait',
+  );
+});
+
+// ---- 待っている間の送り直し ----
+test('startPending: 失敗していたら新しく数え直し、進んでいれば続けて、時間切れだけ数え直す', () => {
+  assert.deepEqual(startPending(undefined, 'なまえ', T0), { name: 'なまえ', sentAt: T0, links: {} });
+  const failed: PendingEntry = { name: 'x', sentAt: T0, links: {}, state: 'failed', failNoticed: true };
+  assert.deepEqual(startPending(failed, null, T0 + MIN), { name: 'x', sentAt: T0 + MIN, links: {} });
+  const going: PendingEntry = { sentAt: T0, links: {}, state: 'looking' };
+  const next = startPending(going, null, T0 + 9 * MIN);
+  assert.equal(next.sentAt, T0);
+  const r = decidePending(next, [], 0, T0 + NOT_SEEN_MS + MIN);
+  assert.equal(r.verdict, 'wait');
+  assert.equal(decidePending(r.next, [], 0, T0 + 9 * MIN + NOT_SEEN_MS).verdict, 'drop');
+});
+
 // ---- 一覧に出てこない ----
 test('decidePending: 一度も一覧に出ないまま 10 分たったら外す（済みにしない）', () => {
   assert.equal(decidePending(fresh(), [], 0, T0 + NOT_SEEN_MS - 1).verdict, 'wait');
@@ -239,6 +276,16 @@ test('decidePending: 1 回だけ一覧が空で返っても（JD2 の起動直�
   assert.equal(r.verdict, 'wait');
   assert.equal(r.entry.missing, undefined);
   assert.equal(decidePending(r.entry, [fin(1)], 0, T0 + 4 * MIN).verdict, 'done');
+});
+
+test('decidePending: 数秒の間に続けて消えて見えただけでは、決めない', () => {
+  const r = run([
+    { downloads: [active(1, 10)], at: T0 + MIN },
+    { downloads: [], at: T0 + 2 * MIN },
+    { downloads: [], at: T0 + 2 * MIN + 3_000 },
+  ]);
+  assert.equal(r.verdict, 'wait');
+  assert.equal(decidePending(r.entry, [], 0, T0 + 3 * MIN).verdict, 'drop');
 });
 
 test('decidePending: 7 日を超えたら外す', () => {

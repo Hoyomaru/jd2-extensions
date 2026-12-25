@@ -4,7 +4,15 @@
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl, nameFromTitle } from '@/utils/gofile';
 import { capDone, isDone, mergeDone, parseDoneExport } from '@/utils/settings';
-import { checkJdUrl, decidePending, type DropReason, linksByContent, type PendingRecord, pendingState } from '@/utils/jd2';
+import {
+  checkJdUrl,
+  decidePending,
+  type DropReason,
+  linksByContent,
+  type PendingRecord,
+  pendingState,
+  startPending,
+} from '@/utils/jd2';
 import { getSettings, tabUrl, withLog, type Tab, type TabId } from './core';
 import { getDone, getPending, getUnwatched } from './log';
 import { closeTab } from './close';
@@ -59,8 +67,7 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
     }
     if (unwatched) await browser.storage.local.remove('unwatched');
     const pending = await getPending();
-    // もう待っているものは、最初に送った時から数える
-    for (const id of ids) pending[id] ??= { ...(id === senderId && senderName ? { name: senderName } : {}), sentAt, links: {} };
+    for (const id of ids) pending[id] = startPending(pending[id], id === senderId ? senderName : null, sentAt);
     await browser.storage.local.set({ jdPending: pending });
     return false;
   });
@@ -220,6 +227,7 @@ export async function forgetAllowed(tabId: TabId): Promise<void> {
 
 // 履歴をたどって開いたタブか（戻る・進む、「閉じたタブを開く」(Ctrl+Shift+T)、ブラウザ起動時の復元）。
 // どれも利用者がわざと開き直したものなので、済みでも閉じない。
+// ページを読み込み直さずに中で移った時（フォルダをたどったなど）も、見ているタブが急に消えないように閉じない。
 // - まだ読み込んでいない・休止中のタブ: 起動時に復元したまま開いていないタブか、前から開いていたタブ。閉じない
 // - 読み込み中で行き先がまだ決まっていない: 新しく開いたものとして扱う
 // - 読めない時（ページを読む権限がないなど）: 新しく開いたものとして扱う
@@ -232,9 +240,15 @@ async function openedFromHistory(tab: Tab): Promise<boolean> {
       injectImmediately: true,
       func: () => {
         // Navigation API（Chrome 123 以降）は、戻るでキャッシュから出したページも数える
-        const a = (globalThis as { navigation?: { activation?: { navigationType?: string } } }).navigation?.activation
-          ?.navigationType;
-        if (a) return a === 'traverse';
+        interface Nav {
+          currentEntry?: { key: string } | null;
+          activation?: { navigationType?: string; entry?: { key: string } | null } | null;
+        }
+        const nav = (globalThis as { navigation?: Nav }).navigation;
+        const a = nav?.activation;
+        // 表に出た時と今とで履歴の位置が違えば、ページの中で移っている（URL の書き換えだけなら位置は同じ）
+        if (a?.entry && nav?.currentEntry && a.entry.key !== nav.currentEntry.key) return true;
+        if (a?.navigationType) return a.navigationType === 'traverse';
         return (
           (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'back_forward'
         );

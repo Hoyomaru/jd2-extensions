@@ -24,6 +24,7 @@ import {
   validHistory,
   validPasswords,
   validUnsent,
+  withoutSent,
 } from '@/utils/cnl';
 import { contentIdFromUrl } from '@/utils/gofile';
 import { enqueue, errorText, getSettings, serialQueue, tabUrl, type TabId } from './core';
@@ -118,6 +119,20 @@ const storedPassword = (id: string) =>
     return all[id]?.p ?? '';
   });
 
+// 24 時間たったパスワード（未送信に付いたもの・ページで入れたもの）を消す。1 時間ごとと、ブラウザの起動・拡張機能の更新の時。
+// 読む時にも期限を見ているが、誰も読まないと平文が残り続けるため
+export const prunePasswords = () =>
+  withSendStore(async () => {
+    const { list, expired } = await getUnsent();
+    if (expired) await browser.storage.local.set({ unsent: list });
+    const { pagePasswords: raw } = (await browser.storage.local.get('pagePasswords')) as { pagePasswords?: object };
+    if (!raw) return;
+    const kept = validPasswords(raw);
+    const n = Object.keys(kept).length;
+    if (!n) await browser.storage.local.remove('pagePasswords');
+    else if (n !== Object.keys(raw).length) await browser.storage.local.set({ pagePasswords: kept });
+  });
+
 // ---- 接続先 ----
 // 設定の Click'n'Load の接続先。ほかの PC の時は、その PC を呼ぶ権限をもらっていなければ例外
 async function cnlBase(override?: string): Promise<string> {
@@ -156,14 +171,21 @@ function readSend(msg: Record<string, unknown>): { urls: string[]; opts: SendOpt
   };
 }
 
-// 送れたあと：履歴に残し、ダウンロード済みの見届けに回す（sentAt は送り始めた時刻）
+// 送れたあと：履歴に残し、未送信に同じ URL があれば除き、ダウンロード済みの見届けに回す（sentAt は送り始めた時刻）
 async function afterSent(urls: string[], dir: string, tabId: TabId | undefined, sentAt: number): Promise<void> {
   await recordHistory(urls, dir);
+  if ((await getUnsent()).list.length) {
+    await updateUnsent((list) => withoutSent(list, urls));
+    await scheduleResend();
+  }
   markDone(urls, tabId, sentAt).catch((e: unknown) => console.warn(e));
 }
 
+const tooManyText = (n: number) => `一度に送れるのは ${SEND_MAX} 件までです（${n} 件ありました）`;
+
 // Gofile のページの「送る」。JD2 に接続できない時は未送信に取っておく
 export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: TabId; url?: string }): Promise<SendReply> {
+  if (Array.isArray(msg.urls) && msg.urls.length > SEND_MAX) return { error: tooManyText(msg.urls.length) };
   const req = readSend(msg);
   if (!req) return { error: '送れる Gofile の URL ではありません' };
   // 保存先は設定にあるもの（か空 = JD2 の既定）だけ。ページの側から、好きなフォルダに書かせないため
@@ -212,7 +234,7 @@ export const sendList = (
       reply.skipped = sentBefore.size;
       if (!targets.length) return reply;
     }
-    if (targets.length > SEND_MAX) return { error: `一度に送れるのは ${SEND_MAX} 件までです（${targets.length} 件ありました）` };
+    if (targets.length > SEND_MAX) return { error: tooManyText(targets.length) };
     // JD2 の許可ダイアログに出すサイト名は、Gofile のページから送る時と同じにする（もう一度聞かれないように）。
     // パスワードは渡さない（どのフォルダのものか決められないため。必要なら JD2 の Gofile プラグインが聞く）
     const r = await sendFromPage(
@@ -237,9 +259,10 @@ export async function resendUnsent({ auto = false } = {}): Promise<Notice | null
     const targets = (await loadUnsent()).filter((e) => !auto || !e.failed);
     if (!targets.length) return auto ? null : { message: '未送信の URL はありません', level: 'success' };
     const base = await cnlBase();
-    for (const e of targets) {
-      // 送り直しの間に破棄されたものは送らない
-      if (!(await getUnsent()).list.some((x) => x.id === e.id)) continue;
+    for (const { id } of targets) {
+      // 送り直しの間に破棄されたもの・手で送れたものは送らない
+      const e = (await getUnsent()).list.find((x) => x.id === id);
+      if (!e) continue;
       const sentAt = Date.now();
       try {
         await cnlAdd(base, e.urls, e, e.page || 'https://gofile.io/');

@@ -4,6 +4,12 @@
 
 export type ProbeResult = 'notFound' | 'tooMany' | 'password' | null;
 
+// contentId の形：短いコード（英数字）か UUID。UUID を先に試す（途中のハイフンで切らないため）
+const CONTENT_ID = '(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[A-Za-z0-9]+)';
+const CONTENT_PATH_RE = new RegExp(`^/d/(${CONTENT_ID})/?$`);
+const CONTENT_ID_RE = new RegExp(`^${CONTENT_ID}$`);
+export const isContentId = (id: string): boolean => CONTENT_ID_RE.test(id);
+
 // https://gofile.io/d/<contentId> から contentId を取り出す。対象外なら null。
 // クエリ (?...) やハッシュ (#...) は無視する。contentId は大文字小文字を区別する。
 export function contentIdFromUrl(url: string | null | undefined): string | null {
@@ -11,7 +17,7 @@ export function contentIdFromUrl(url: string | null | undefined): string | null 
   try {
     const u = new URL(url);
     if (u.protocol !== 'https:' || !/^(www\.)?gofile\.io$/.test(u.hostname)) return null;
-    const m = u.pathname.match(/^\/d\/([A-Za-z0-9]+)\/?$/);
+    const m = u.pathname.match(CONTENT_PATH_RE);
     return m?.[1] ?? null;
   } catch {
     return null;
@@ -20,7 +26,8 @@ export function contentIdFromUrl(url: string | null | undefined): string | null 
 
 // ---- タブのタイトル ----
 // 読み込み中は "Files · Gofile"、不存在は "Content not found · Gofile"、表示後は "<フォルダ名> · Gofile"
-export const isLoadingTitle = (title: string | null | undefined): boolean => /^Files\b/.test(title || '');
+// （「Files 2024」のようなフォルダ名もあるので、全体で比べる）
+export const isLoadingTitle = (title: string | null | undefined): boolean => /^Files\s*(·\s*Gofile\s*)?$/.test(title || '');
 export const isNotFoundTitle = (title: string | null | undefined): boolean => /^Content not found\b/.test(title || '');
 
 // 履歴に表示するための名前。フォルダ名がわからないタイトル（読み込み中・不存在）なら null
@@ -46,7 +53,7 @@ const SCHEME = `${anyCase('http')}[sS]?:\\/\\/`;
 const HOST = `(?:${anyCase('www')}\\.)?${anyCase('gofile')}\\.${anyCase('io')}`;
 const URL_START = `${SCHEME}|${HOST}\\/d\\/`;
 const URL_RE = new RegExp(
-  `(?:${SCHEME}|(?<![\\w./-]))${HOST}\\/d\\/([A-Za-z0-9]+)` +
+  `(?:${SCHEME}|(?<![\\w./-]))${HOST}\\/d\\/(${CONTENT_ID})` +
     `(?:[/?](?:(?!${URL_START})[!-"$-~])*)?` + // 0x21〜0x7E のうち # 以外
     '(#file=[A-Za-z0-9-]+)?',
   'g',
