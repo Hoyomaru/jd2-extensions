@@ -71,7 +71,11 @@ test('JD2 でスキップされた件があっても残りを進め、残りが�
     w.jd.finish(w.jd.downloads[1]);
     await w.until('残りは a だけ', () => titles().includes('残りは、JD2で止められている件だけです'));
     await w.until('待機中になる', () => w.engine().status === 'waiting');
-    assert.match(w.engine().message, /無効・スキップ 1件/);
+    assert.match(w.engine().message, /無効・スキップ 1件.*「止まっている 1件を再開」/);
+    // 知らせにも、続け方（専用ページのボタン）を書く
+    const held = w.notifications.filter((n) => n.id === 'held');
+    assert.equal(held.length, 2);
+    for (const n of held) assert.match(n.message, /「止まっている 1件を再開」/);
     const notices = titles().length;
     await w.advance(MINUTE);
     assert.equal(titles().length, notices);

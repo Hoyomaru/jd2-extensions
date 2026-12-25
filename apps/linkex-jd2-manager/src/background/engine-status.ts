@@ -8,6 +8,9 @@ import { logEvent } from './store';
 /** 転送量の上限で待っているときの文（この文で始まるかで、もう待機に入っているかも見る） */
 export const TRAFFIC_WAIT_MESSAGE = '転送量の上限に達したため待機中';
 
+/** 止まっている件をまとめて再開するボタンの文字（dashboard/queue-view.ts の renderHeld と同じにする） */
+const resumeLabel = (held: number) => `止まっている ${held}件を再開`;
+
 /** 画面上部に出す今の状況。待っているだけ（新しく進められる件がない）なら waiting */
 export function statusMessage(
   items: readonly QueueItem[],
@@ -30,7 +33,7 @@ export function statusMessage(
   const slotsFull = waiting > 0 && downloading >= maxDownloads;
   if (downloading > 0) parts.push(`ダウンロード中 ${downloading}件${slotsFull ? '（空き待ち）' : ''}`);
   const held = items.filter(isHeld).length;
-  if (held > 0) parts.push(`JD2で無効・スキップ ${held}件（JD2で有効に戻すか、キューから外してください）`);
+  if (held > 0) parts.push(`JD2で無効・スキップ ${held}件（専用ページの「${resumeLabel(held)}」で続けられます）`);
   const capacityWait = Date.now() < runtime.capacityWaitUntil;
   if (capacityWait) parts.push('容量の空き待ち');
   if (parts.length === 0) return { status: 'waiting', message: '待機中' };
@@ -66,7 +69,7 @@ export async function noticeHeld(items: readonly QueueItem[]): Promise<void> {
   await notify(
     'held',
     only ? '残りは、JD2で止められている件だけです' : 'JD2で止められている件があります',
-    `${held}件がJD2で無効・スキップにされています。JD2で有効に戻すか、キューから外してください${only ? '' : '（ほかの件は続けます）'}`,
+    `${held}件がJD2で無効・スキップにされています。この通知を押して専用ページを開き、「${resumeLabel(held)}」を押すと続けられます${only ? '' : '（ほかの件はそのまま進めます）'}`,
   );
 }
 
