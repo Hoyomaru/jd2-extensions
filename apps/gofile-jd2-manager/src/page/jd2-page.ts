@@ -418,7 +418,7 @@ function sendOptionsHtml({ withCloseTab }: { withCloseTab: boolean }): string {
     <div>
       <label for="gtc-send-dir" class="mb-1.5 block text-xs font-medium text-slate-400">保存先フォルダ</label>
       <select id="gtc-send-dir" name="dir" class="input">${options}</select>
-      ${dirs.length ? '' : '<p class="mt-1 text-xs text-slate-500">保存先は ⚙ の設定で複数登録できます</p>'}
+      ${dirs.length ? '' : '<p class="mt-1 text-xs text-slate-500">保存先は設定の画面で複数登録できます</p>'}
     </div>
     <label class="flex items-center gap-2 text-sm text-slate-300">
       <input name="autoStart" type="checkbox" ${settings().cnlAutoStart ? 'checked' : ''}>

@@ -42,8 +42,8 @@ export const leftText = (o: Overview) => (o.bytesRemaining > 0 ? formatBytes(o.b
 export const etaText = (o: Overview) => (o.bytesRemaining > 0 && o.speed > 0 ? formatEta(o.bytesRemaining, o.speed) : '-');
 
 /**
- * 状態ごとの件数の札（処理中・待ち・完了・省略・失敗）。0件のものは完了以外出さない。
- * errorLink なら失敗の札をリンクにする（押したときの動きは、置く側で決める）
+ * 状態ごとの件数（処理中・待ち・省略・失敗）。0件のものは出さない。完了の件数は countText で出す。
+ * errorLink なら失敗の件数をリンクにする（押したときの動きは、置く側で決める）
  */
 export function countChips(counts: QueueSummary['counts'], errorLink = false): HTMLElement[] {
   const chip = (cls: string, label: string, n: number, link = false) => {
@@ -61,13 +61,12 @@ export function countChips(counts: QueueSummary['counts'], errorLink = false): H
   return [
     counts.active ? chip('c-active', '処理中', counts.active) : null,
     counts.waiting ? chip('c-waiting', '待ち', counts.waiting) : null,
-    chip('c-done', '完了', counts.done),
     counts.skipped ? chip('c-skipped', '省略', counts.skipped) : null,
     counts.error ? chip('c-error', '失敗', counts.error, errorLink) : null,
   ].filter((c): c is HTMLElement => c !== null);
 }
 
-/** 見積もりの欄（これから落とす量と、転送量の残りで足りるか） */
+/** 見積もりの欄（これから落とす量と、転送量の残りで足りるか）。足りないときだけ目立たせる */
 export function renderEstimate(
   els: { box: HTMLElement; headline: HTMLElement; traffic: HTMLElement },
   items: QueueItem[],
@@ -77,7 +76,7 @@ export function renderEstimate(
   const est = estimateRemaining(items, summary, traffic);
   els.box.hidden = est.files === 0;
   const line = estimateTrafficLine(est);
-  els.box.className = `estimate ${line.kind === 'muted' ? '' : line.kind}`;
+  els.box.className = line.kind === 'warn' ? 'estimate warn' : 'estimate';
   els.headline.textContent = estimateHeadline(est);
   els.traffic.textContent = line.text;
 }
@@ -98,9 +97,13 @@ export function setBar(bar: HTMLElement, pct: number, label?: string): void {
   if (label) meter.setAttribute('aria-label', label);
 }
 
-/** 容量・転送量の使い具合のメーター（8割で注意、使い切りで赤） */
-export function setMeter(bar: HTMLElement, used: number, total: number, label?: string): void {
-  const ratio = total > 0 ? used / total : 0;
-  setBar(bar, ratio * 100, label);
-  bar.parentElement!.className = `meter${ratio >= 1 ? ' ng' : ratio >= 0.8 ? ' warn' : ''}`;
+/** 容量・転送量の使い具合を文字で出す。8割を超えたら残りを、使い切ったらそのことを添えて、色も変える */
+export function showUsage(target: HTMLElement, used: number | null | undefined, total: number): void {
+  // 何も置いていないとき、Linkex は使用量を返さないことがある
+  const u = used ?? 0;
+  const ratio = total > 0 ? u / total : 0;
+  const note = ratio >= 1 ? '（使い切り）' : ratio >= 0.8 ? `（残り ${formatBytes(total - u)}）` : '';
+  target.textContent = `${formatBytes(u)} / ${formatBytes(total)}${note}`;
+  target.className = ratio >= 1 ? 'ng' : ratio >= 0.8 ? 'warn-text' : '';
+  target.title = '';
 }

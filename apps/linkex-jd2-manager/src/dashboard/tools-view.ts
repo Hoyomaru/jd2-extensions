@@ -1,13 +1,18 @@
 /** 専用ページの「設定」タブの、自己診断と、設定・見張りの書き出し・読み込み */
 import { exportConfig, parseConfig } from '../shared/config-io';
-import { DIAG_MARKS, type DiagLine, diagText } from '../shared/diagnose';
+import { type DiagLine, type DiagState, diagText } from '../shared/diagnose';
 import { send } from '../shared/messages';
 import { fileStamp } from '../shared/records-io';
 import { normalizeWatches, WATCHES_KEY } from '../shared/share-watch';
 import { el } from '../ui/dom';
 import { downloadText } from '../ui/download';
+import { icon } from '../ui/icon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const DIAG_ICONS = { ok: 'check', warn: 'triangle-alert', ng: 'x', info: 'info' } as const satisfies Record<DiagState, string>;
+/** 印の意味を、読み上げでも伝える */
+const DIAG_NAMES: Record<DiagState, string> = { ok: '問題なし', warn: '注意', ng: '要対応', info: '' };
 
 /** 報告に添える、拡張機能とブラウザの版 */
 function aboutText(): string {
@@ -40,8 +45,9 @@ export function setupToolsView(opts: {
     status.textContent = problems ? `直したほうがよい所が ${problems}つあります` : '大きな問題は見つかりませんでした';
     $('diagnose-lines').replaceChildren(
       ...lines.map((l) => {
-        const li = el('li', l.state);
-        li.append(el('span', 'mark', DIAG_MARKS[l.state]), el('span', 'diag-label', l.label), el('span', '', l.text));
+        const li = el('li');
+        const mark = icon(DIAG_ICONS[l.state], l.state, DIAG_NAMES[l.state]);
+        li.append(mark, el('span', 'diag-label', l.label), el('span', '', l.text));
         return li;
       }),
     );

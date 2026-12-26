@@ -15,12 +15,13 @@ import {
   visibleNote,
 } from '../shared/queue';
 import type { TrafficInfo } from '../shared/estimate';
-import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate, setBar } from '../ui/summary';
+import { bytesText, countText, etaText, overviewOf, percentHtml, renderEstimate, setBar } from '../ui/summary';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { ArmedKeys, secondPress } from '../ui/confirm';
 import { downloadText } from '../ui/download';
 import { el, meter, reconcile } from '../ui/dom';
 import { createDisclosure, type Disclosure } from '../ui/disclosure';
+import { icon } from '../ui/icon';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
 import { errorText } from '../shared/error-text';
@@ -261,18 +262,10 @@ export function setupQueueView() {
   }
 
   function renderJd(live: JdLive | null, error?: string) {
-    const dot = $('m-jd-dot');
-    if (live) {
-      dot.className = 'dot ok';
-      $('m-jd').textContent = live.active.length ? `接続中・${live.active.length}件実行中` : '接続中';
-      $('m-jd').title = '';
-      $('m-speed').textContent = formatSpeed(live.downloadSpeed);
-    } else {
-      dot.className = 'dot ng';
-      $('m-jd').textContent = '接続できません';
-      $('m-jd').title = error ?? '';
-      $('m-speed').textContent = '-';
-    }
+    const jd = $('m-jd');
+    jd.textContent = !live ? '接続できません' : live.active.length ? `接続中・${live.active.length}件実行中` : '接続中';
+    jd.className = live ? '' : 'ng';
+    jd.title = live ? '' : (error ?? '');
   }
 
   function renderEngine() {
@@ -280,26 +273,23 @@ export function setupQueueView() {
     const view = engineView(engine, items);
     pill.textContent = view.pill;
     pill.className = `pill ${view.tone}`;
-    $('engine-message').textContent = view.message;
+    // 読み上げが繰り返さないよう、変わったときだけ書く
+    if ($('engine-message').textContent !== view.message) $('engine-message').textContent = view.message;
     $('engine-message').classList.toggle('full-text', view.wrap);
     $('engine-message').classList.toggle('ng', view.tone === 'error');
     $('engine-message').title = view.message;
     toggle.textContent = view.paused ? '開始' : '一時停止';
-    toggle.className = view.paused ? 'primary toggle' : 'toggle pause';
-    toggle.dataset.icon = view.paused ? 'play' : 'pause';
+    // 始められる件があるときだけ目立たせる
+    const startable = view.paused && items.some((i) => ['active', 'waiting'].includes(GROUP_OF[i.state]));
+    toggle.className = startable ? 'primary toggle' : 'toggle';
   }
 
   function renderOverview() {
     const s = overviewOf(items, progress);
 
     const empty = s.total === 0;
-    $('ov-tiles').hidden = empty;
-    if (empty) {
-      $('ov-percent').textContent = '-';
-      $('ov-count').textContent = 'キューは空です';
-      $('ov-bytes').textContent = '';
-      setBar($('ov-bar'), 0, '全体の進み具合');
-    } else {
+    $('overview').hidden = empty;
+    if (!empty) {
       const extra = [s.counts.skipped ? `省略 ${s.counts.skipped}` : '', s.counts.error ? `失敗 ${s.counts.error}` : ''].filter(
         Boolean,
       );
@@ -307,9 +297,9 @@ export function setupQueueView() {
       $('ov-count').textContent = `${countText(s)}${extra.length ? `（${extra.join('・')}）` : ''}`;
       $('ov-bytes').textContent = bytesText(s);
       setBar($('ov-bar'), s.pct, '全体の進み具合');
-      // 専用ページは、何件分の速度かも添える
-      $('ov-speed').textContent = s.downloading ? `${s.downloading}件・${formatSpeed(s.speed)}` : '-';
-      $('ov-left').textContent = leftText(s);
+      // 速度と残り時間は、落としている間だけ出す。専用ページは、何件分の速度かも添える
+      $('ov-facts').hidden = s.downloading === 0;
+      $('ov-speed').textContent = `${s.downloading}件・${formatSpeed(s.speed)}`;
       $('ov-eta').textContent = etaText(s);
     }
 
@@ -337,14 +327,15 @@ export function setupQueueView() {
 
   function renderFilters(counts: Record<QueueGroup, number>, total: number) {
     const held = renderHeld();
+    const countOf = (f: Filter) => (f === 'all' ? total : f === 'held' ? held : counts[f]);
     const box = $('filters');
     // 処理中は何度も描き直すので、札を選んでいた（キーボードで動いていた）ら、描き直した後も同じ札に戻す
     const active = document.activeElement as HTMLElement | null;
     const focused = active && box.contains(active) ? active.dataset.focusKey : undefined;
     box.replaceChildren(
-      // 止まっている件は、あるとき（か、選んでいるとき）だけ札を出す
-      ...FILTERS.filter((f) => f !== 'held' || held > 0 || filter === 'held').map((f) => {
-        const n = f === 'all' ? total : f === 'held' ? held : counts[f];
+      // 0件の札は出さない（選んでいるものは残す）
+      ...FILTERS.filter((f) => f === 'all' || filter === f || countOf(f) > 0).map((f) => {
+        const n = countOf(f);
         const label = f === 'all' ? 'すべて' : f === 'held' ? 'JD2で停止中' : GROUP_LABELS[f];
         const chip = el('button', `chip${filter === f ? ' active' : ''}`, label);
         // 選ばれているかを、色だけでなく読み上げでも伝える
@@ -363,6 +354,8 @@ export function setupQueueView() {
 
   function render() {
     const s = renderOverview();
+    // 開始のボタンの見せ方は、キューの中身でも変わる
+    renderEngine();
     // 一覧は件数が多いと作り直しが重いので、見えていないあいだは後回しにし、見えたときに1回描く
     if (pageHidden('queue')) {
       queueStale = true;
@@ -401,10 +394,9 @@ export function setupQueueView() {
 
     const empty = $('queue-empty');
     empty.hidden = visible.length > 0;
-    empty.textContent =
-      items.length === 0
-        ? 'キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。'
-        : '条件に合うファイルはありません。';
+    empty.textContent = items.length === 0 ? 'キューは空です' : '条件に合うファイルはありません';
+    // 空の間は、絞り込みや操作のボタンも出さない（失敗などに絞り込んでいるときは、戻せるように出しておく）
+    $('queue-panel').hidden = items.length === 0 && filter === 'all';
     updateLive();
   }
 
@@ -459,14 +451,14 @@ export function setupQueueView() {
       d.button.dataset.sig = headSig;
       const name = el('span', 'group-name', shareName);
       name.title = `${all[0].shareName}（${token}）`;
-      if (prioritized) name.prepend(el('span', 'group-priority', '優先'));
       const stats = [`完了 ${s.counts.done} / ${doneTarget}`];
+      if (prioritized) stats.unshift('優先');
       if (s.counts.active) stats.push(`処理中 ${s.counts.active}`);
       if (s.counts.error) stats.push(`失敗 ${s.counts.error}`);
       if (s.counts.skipped) stats.push(`省略 ${s.counts.skipped}`);
       stats.push(formatBytes(s.bytesTotal));
       const bar = meter('meter group-meter', percent(s.counts.done, doneTarget), `${shareName} の完了した件数`);
-      d.button.replaceChildren(name, el('span', 'group-stats', stats.join('・')), bar.meter);
+      d.button.replaceChildren(icon('chevron-right', 'chevron'), name, el('span', 'group-stats', stats.join('・')), bar.meter);
     }
 
     // 操作: 見出しのボタンの外に並べる（開閉のボタンの中にボタンを入れない）
@@ -511,7 +503,7 @@ export function setupQueueView() {
         sig: String(watched.has(token)),
         render: () => {
           if (watched.has(token)) {
-            const a = el('a', 'group-watched', '見張り中');
+            const a = el('a', '', '見張り中');
             a.href = '#watch';
             a.title = '新しく足されたファイルを見張っています（「見張り」タブで扱いを変えられます）';
             a.dataset.focusKey = `watch:${token}`;
@@ -679,13 +671,11 @@ export function setupQueueView() {
       return;
     }
     eventsStale = false;
-    const list = $('events');
     const shown = eventLevel === 'all' ? events : events.filter((e) => e.level !== 'info');
-    if (shown.length === 0) {
-      list.replaceChildren(el('li', 'muted', events.length ? '警告・エラーはありません' : 'まだ記録はありません'));
-      return;
-    }
-    list.replaceChildren(
+    $('events-panel').hidden = events.length === 0;
+    $('events-empty').hidden = shown.length > 0;
+    $('events-empty').textContent = events.length ? '警告・エラーはありません' : 'まだ記録はありません';
+    $('events').replaceChildren(
       ...shown.map((ev) => {
         const li = el('li', ev.level);
         const time = el('time');

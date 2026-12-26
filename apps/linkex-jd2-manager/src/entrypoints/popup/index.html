@@ -6,153 +6,126 @@
     <link rel="icon" href="/icons/icon-32.png" />
     <link rel="stylesheet" href="@/ui/style.css" />
     <style>
-      body { width: 380px; padding: 0; font-size: 13px; }
-      .head { padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
-      .head-top { display: flex; align-items: center; gap: 8px; }
-      .head h1 { font-size: var(--fs-l); flex: 1; min-width: 0; }
-      #toggle { min-height: 30px; padding: 3px 12px; font-size: var(--fs-s); }
-      #engine { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      body.popup { width: 380px; background: var(--surface); font-size: 13px; }
+      .head { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+      .head-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .head h1 { font-size: var(--fs-l); }
+      #toggle { min-width: 84px; min-height: 30px; padding: 3px 12px; font-size: var(--fs-s); }
+      .state { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+      #engine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* 止まった理由は対処まで読めるよう、省略せずに折り返す */
       #engine.full-text { white-space: normal; overflow-wrap: anywhere; }
-      /* JD2 につながらないときは、フッターの小さい表示だけでなく上に目立たせる */
       .jd-alert { background: var(--danger-soft); color: var(--danger); border-radius: var(--r-s); padding: 8px 10px; font-size: var(--fs-s); }
-      .wrap { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .wrap { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
 
       /* 進み具合 */
-      .hero { padding: 12px; }
-      .hero-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
-      .percent { font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
-      .percent small { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 1px; }
-      .hero-side { text-align: right; font-variant-numeric: tabular-nums; }
-      .hero-side .count { font-weight: 600; }
-      .hero .meter { height: 8px; border-radius: 4px; margin-top: 10px; }
-      .hero.empty .percent { font-size: 15px; color: var(--muted); font-weight: 600; }
-      .hero.empty .meter { display: none; }
-      /* 速度・残り・残り時間は1行に（高さを抑える） */
-      .hero .tiles { display: flex; gap: 4px 14px; flex-wrap: wrap; margin-top: 8px; }
-      .hero .tile { background: none; padding: 0; flex-direction: row; align-items: baseline; gap: 5px; }
-      .hero .tile .value { font-size: var(--fs-s); }
-
-      .current { list-style: none; margin: 10px 0 0; padding: 0; }
-      .current li { padding: 6px 0; border-top: 1px solid var(--border); }
-      .current .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-      .current .meter { height: 3px; }
-      .current .live { color: var(--muted); font-size: var(--fs-s); }
-      .current .more { color: var(--muted); font-size: var(--fs-s); padding-top: 6px; }
+      .hero { display: grid; gap: 6px; }
+      .hero .meter { margin: 0; }
+      .current { list-style: none; margin: 0; padding: 0; }
+      .current li { padding: 6px 0; border-top: 1px solid var(--border); font-size: var(--fs-s); }
+      .current .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .current .meter { height: 3px; margin: 4px 0; }
+      .current .live { color: var(--muted); }
 
       /* 追加（たたんでおく） */
-      .add { border: 1px solid var(--border); border-radius: var(--r-l); background: var(--surface); }
-      .add > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 36px; cursor: pointer; border-radius: var(--r-l); font-weight: 600; }
+      .add { border: 1px solid var(--border); border-radius: var(--r-m); }
+      .add > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; min-height: 36px; cursor: pointer; border-radius: var(--r-m); font-weight: 600; }
       .add > summary::-webkit-details-marker { display: none; }
       .add > summary:hover { background: var(--soft); }
-      .add > summary .plus { width: 14px; height: 14px; fill: none; stroke: var(--accent-strong); stroke-width: 1.8; stroke-linecap: round; transition: transform .15s ease-out; }
-      @media (prefers-reduced-motion: reduce) { .add > summary .plus { transition: none; } }
-      .add[open] > summary .plus { transform: rotate(45deg); }
-      .add > summary .sub { margin-left: auto; font-weight: 400; font-size: var(--fs-s); color: var(--muted); }
-      .add-body { padding: 0 12px 12px; }
-
-      textarea { font-size: 12px; }
-      .result { font-size: 12px; margin-top: 6px; }
-      .result:empty { display: none; }
-      .add-row { display: flex; gap: 6px; margin-top: 6px; }
+      .add[open] > summary .chevron { transform: rotate(90deg); }
+      .add-body { display: grid; gap: 8px; padding: 2px 12px 12px; }
+      .add-row { display: flex; gap: 6px; }
       .add-row button { flex: 1; }
-      .collected { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
-      #collect-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; }
+      .result { font-size: var(--fs-s); overflow-wrap: anywhere; }
+      .result:empty { display: none; }
+      .collected { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+      #collect-list { list-style: none; margin: 0; padding: 0; }
       #collect-list li { border-top: 1px solid var(--border); }
-      #collect-list label { display: flex; gap: 6px; align-items: flex-start; padding: 5px 0; cursor: pointer; font-size: 12px; }
-      #collect-list .text { flex: 1; min-width: 0; word-break: break-all; }
-      #collect-list .sub { color: var(--muted); font-size: 11px; }
+      #collect-list label { display: flex; gap: 6px; align-items: flex-start; padding: 5px 0; cursor: pointer; font-size: var(--fs-s); }
+      #collect-list label:hover { background: var(--soft); }
+      #collect-list .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      #collect-list .sub { color: var(--muted); font-size: var(--fs-xs); }
       #collect-list li.queued { opacity: .6; }
-      #collect-list li.queued label { cursor: default; }
+      #collect-list li.queued label { cursor: default; background: none; }
 
-      .account { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      .account .label { color: var(--muted); font-size: 11px; }
-      .account .value { font-variant-numeric: tabular-nums; font-size: 12px; }
-      .account .meter { height: 4px; }
-      .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .foot #open { min-height: 30px; padding: 3px 12px; font-size: var(--fs-s); }
+      /* 容量・転送量 */
+      .usage { margin: 0; display: grid; gap: 4px; font-size: var(--fs-s); }
+      .usage > div { display: flex; justify-content: space-between; gap: 12px; }
+      .usage dt { flex: none; color: var(--muted); }
+      .usage dd { margin: 0; min-width: 0; display: flex; gap: 8px; }
+      #traffic-account { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #traffic { flex: none; }
     </style>
   </head>
-  <body>
+  <body class="popup">
     <header class="head">
       <div class="head-top">
         <h1 class="brand"><img src="/icons/icon.svg" alt="" width="20" height="20" />Linkex JD2 Manager</h1>
-        <span id="pill" class="pill">停止中</span>
-        <button id="toggle" class="primary">開始</button>
+        <button id="toggle">開始</button>
       </div>
-      <div id="engine" class="muted small" aria-live="polite"></div>
+      <div class="state small">
+        <span id="pill" class="pill">読み込み中…</span>
+        <span id="engine" class="muted" aria-live="polite"></span>
+      </div>
     </header>
 
     <div class="wrap">
       <div id="jd-alert" class="jd-alert" role="alert" hidden></div>
-      <section id="hero" class="card hero empty">
-        <div class="hero-top">
-          <div id="percent" class="percent">読み込み中…</div>
-          <div class="hero-side small">
-            <div id="count" class="count"></div>
-            <div id="bytes" class="muted"></div>
-          </div>
+      <section id="hero" class="hero" aria-label="進み具合" hidden>
+        <div class="progress-line">
+          <strong id="percent" class="percent"></strong>
+          <span id="count"></span>
+          <span id="bytes" class="muted"></span>
         </div>
-        <div class="meter" id="bar-wrap" role="progressbar" aria-label="全体の進み具合" aria-valuemin="0" aria-valuemax="100"><div id="bar" style="width: 0"></div></div>
-        <div class="tiles" id="tiles" hidden>
-          <div class="tile"><span class="label">速度</span><span class="value" id="speed">-</span></div>
-          <div class="tile"><span class="label">残り</span><span class="value" id="left">-</span></div>
-          <div class="tile"><span class="label">残り時間</span><span class="value" id="eta">-</span></div>
+        <div class="meter"><div id="bar" style="width: 0"></div></div>
+        <div id="facts" class="facts">
+          <span>速度 <b id="speed">-</b></span>
+          <span>残り時間 <b id="eta">-</b></span>
         </div>
-        <div id="counts" class="counts" hidden></div>
+        <div id="counts" class="facts"></div>
+        <div id="estimate" class="estimate" hidden>
+          <div id="est-headline" class="estimate-main"></div>
+          <div id="est-traffic" class="estimate-sub"></div>
+        </div>
         <ul id="current" class="current" hidden></ul>
-      </section>
-
-      <section id="estimate" class="estimate" hidden>
-        <div id="est-headline" class="estimate-main"></div>
-        <div id="est-traffic" class="estimate-sub"></div>
       </section>
 
       <details class="add" id="add-box">
         <summary>
-          <svg class="plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
           共有を追加
-          <span class="sub">URLを貼る・このページから集める</span>
+          <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
         </summary>
         <div class="add-body">
-        <textarea id="input" rows="2" placeholder="共有URLを貼り付け（複数なら1行に1つ）" aria-label="共有URL"></textarea>
-        <div class="add-row">
-          <button id="add">キューに追加</button>
-          <button id="collect" title="今開いているページの中から、Linkexの共有リンクを全部拾います">このページから集める</button>
-        </div>
-        <label class="check small muted" style="margin-top: 8px"><input type="checkbox" id="autostart" checked /> 追加したら開始する</label>
-        <div id="collected" class="collected" hidden>
-          <div class="spread small">
-            <label class="check"><input type="checkbox" id="collect-all" checked /> すべて選択</label>
-            <span id="collect-count" class="muted"></span>
+          <textarea id="input" rows="2" placeholder="共有URL（1行に1つ）" aria-label="共有URL"></textarea>
+          <label class="check small"><input type="checkbox" id="autostart" checked /> 追加したら開始する</label>
+          <div class="add-row">
+            <button id="add" class="primary">キューに追加</button>
+            <button id="collect" title="今開いているページの中から、Linkexの共有リンクを全部拾います">このページから集める</button>
           </div>
-          <ul id="collect-list"></ul>
-          <div class="row">
-            <button id="collect-add" class="primary">選んだリンクを追加</button>
-            <button id="collect-cancel">やめる</button>
+          <div id="collected" class="collected" hidden>
+            <div class="spread small">
+              <label class="check"><input type="checkbox" id="collect-all" checked /> すべて選択</label>
+              <span id="collect-count" class="muted"></span>
+            </div>
+            <div class="add-row">
+              <button id="collect-add" class="primary">選んだリンクを追加</button>
+              <button id="collect-cancel">やめる</button>
+            </div>
+            <ul id="collect-list"></ul>
           </div>
-        </div>
         </div>
       </details>
       <div id="result" class="result" aria-live="polite"></div>
 
-      <section class="card account">
+      <dl class="usage">
+        <div><dt>容量</dt><dd id="usage">-</dd></div>
         <div>
-          <div class="label">容量</div>
-          <div id="usage" class="value">-</div>
-          <div class="meter"><div id="usage-bar" style="width: 0"></div></div>
+          <dt title="今使っているアカウントの、直近24時間の転送量（目安）">転送量（24時間）</dt>
+          <dd><span id="traffic-account" class="muted"></span><span id="traffic">-</span></dd>
         </div>
-        <div>
-          <div class="label" id="traffic-label">転送量（目安）</div>
-          <div id="traffic" class="value">-</div>
-          <div class="meter"><div id="traffic-bar" style="width: 0"></div></div>
-        </div>
-      </section>
+      </dl>
 
-      <div class="foot">
-        <div id="jd" class="small muted"><span id="jd-dot" class="dot"></span><span id="jd-text">JD2 確認中</span></div>
-        <button id="open">専用ページを開く</button>
-      </div>
+      <button id="open">専用ページを開く</button>
     </div>
     <script type="module" src="@/popup/popup.ts"></script>
   </body>

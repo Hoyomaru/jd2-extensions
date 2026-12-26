@@ -14,6 +14,7 @@ export function setupTabsView(onError: (e: unknown) => void) {
   let closed: ClosedTab[] = [];
   const tidyButton = $<HTMLButtonElement>('tabs-tidy');
   const clearButton = $<HTMLButtonElement>('closed-clear');
+  const panel = $('closed-panel');
   const list = $<HTMLUListElement>('closed-list');
 
   // ---------- 今のタブ ----------
@@ -43,13 +44,15 @@ export function setupTabsView(onError: (e: unknown) => void) {
 
   // ---------- 最近閉じたタブ ----------
   function renderRow(e: ClosedTab, now: number): HTMLLIElement {
-    const li = el('li', 'watch');
-    const head = el('div', 'watch-head');
-    const name = el('span', 'watch-name', e.title || e.token);
-    name.title = e.url;
-    const button = el('button', 'small', '開き直す');
+    const li = el('li');
+    // 行全体を押せるようにする
+    const button = el('button', 'row-button');
     button.type = 'button';
-    button.setAttribute('aria-label', `「${e.title || e.token}」を開き直す`);
+    button.title = `開き直す（${e.url}）`;
+    button.append(
+      el('span', 'row-title', e.title || e.token),
+      el('span', 'row-meta', `${CLOSED_REASONS[e.reason]}・${clockText(e.at, now)}・${e.token}`),
+    );
     button.addEventListener('click', async () => {
       button.disabled = true;
       const res = await send({ type: 'tabs.reopen', url: e.url, at: e.at });
@@ -57,8 +60,7 @@ export function setupTabsView(onError: (e: unknown) => void) {
       onError(res.error);
       button.disabled = false;
     });
-    head.append(name, button);
-    li.append(head, el('div', 'watch-meta', `${CLOSED_REASONS[e.reason]}・${clockText(e.at, now)}・${e.token}`));
+    li.append(button);
     return li;
   }
 
@@ -66,8 +68,8 @@ export function setupTabsView(onError: (e: unknown) => void) {
     const now = Date.now();
     closed = normalizeClosedTabs(closed, now);
     $('closed-empty').hidden = closed.length > 0;
-    clearButton.hidden = closed.length === 0;
-    $('closed-title').textContent = closed.length ? `最近閉じたタブ（${closed.length}）` : '最近閉じたタブ';
+    panel.hidden = closed.length === 0;
+    $('closed-title').textContent = `最近閉じたタブ（${closed.length}）`;
     reconcile(
       list,
       closed.map((e) => ({ key: `${e.at}:${e.url}`, sig: clockText(e.at, now), render: () => renderRow(e, now) })),

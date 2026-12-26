@@ -178,8 +178,6 @@ export function setupWatchView(onError: (e: unknown) => void) {
 
   function renderRow(w: WatchedShare, now: number): HTMLLIElement {
     const li = el('li', 'watch');
-    li.classList.toggle('has-new', w.pending.length > 0);
-    li.classList.toggle('has-error', w.error !== undefined);
 
     // 見出し: 名前（共有ページへのリンク）と操作
     const head = el('div', 'watch-head');
@@ -298,13 +296,13 @@ export function setupWatchView(onError: (e: unknown) => void) {
   }
 
   function render() {
-    $('watch-loading').hidden = watches !== null;
     $('watch-interval-text').textContent = `${intervalHours}時間`;
     const all = watches ?? [];
-    $('watch-empty').hidden = watches === null || all.length > 0;
-    checkAll.hidden = all.length === 0;
+    $('watch-panel').hidden = all.length === 0;
+    $('watch-empty').hidden = all.length > 0;
+    if (watches !== null) $('watch-empty').textContent = '見張っている共有はありません';
     checkAll.disabled = all.length > 0 && all.every((w) => checking.has(w.token));
-    $('watch-list-title').textContent = all.length ? `見張っている共有（${all.length}）` : '見張っている共有';
+    $('watch-list-title').textContent = `見張っている共有（${all.length}）`;
 
     // タブの印: 「知らせるだけ」で見つけ、まだ選んでいない新着の数
     const pending = all.reduce((sum, w) => sum + w.pending.length, 0);

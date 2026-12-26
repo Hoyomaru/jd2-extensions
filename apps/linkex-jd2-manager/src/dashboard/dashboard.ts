@@ -1,5 +1,5 @@
 import { send } from '../shared/messages';
-import { formatBytes, linkexPeek } from '../shared/linkex-api';
+import { linkexPeek } from '../shared/linkex-api';
 import { type NumberSettingKey, SETTING_RANGES, type Settings } from '../shared/settings';
 import { setupQueueView } from './queue-view';
 import { setupAccountsView } from './accounts-view';
@@ -7,7 +7,7 @@ import { setupWatchView } from './watch-view';
 import { setupTabsView } from './tabs-view';
 import { setupToolsView } from './tools-view';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
-import { setMeter } from '../ui/summary';
+import { showUsage } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
 import { watchHashes } from '../shared/hash-store';
 import { exportHashes, fileStamp, parseHashExport, searchHashes, type HashRecords } from '../shared/records-io';
@@ -75,193 +75,206 @@ const accountsView = setupAccountsView();
 async function refreshLinkex() {
   try {
     const [usage, traffic] = await Promise.all([linkexPeek.usage(), linkexPeek.traffic()]);
-    $('usage-text').textContent = `${formatBytes(usage.usedSpace)} / ${formatBytes(usage.totalSpace)}`;
-    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace, '容量の使い具合');
-    $('traffic-text').textContent = `${formatBytes(traffic.usedTraffic)} / ${formatBytes(traffic.totalTraffic)}`;
-    setMeter($('traffic-bar'), traffic.usedTraffic, traffic.totalTraffic, '転送量の使い具合');
+    showUsage($('usage-text'), usage.usedSpace, usage.totalSpace);
+    showUsage($('traffic-text'), traffic.usedTraffic, traffic.totalTraffic);
     queueView.setTraffic(traffic);
     const current = { used: traffic.usedTraffic, total: traffic.totalTraffic };
     const view = await accountsView.refresh(current);
     // 見積もりは、切り替えに使うアカウント全部の残りで出す
     if (view) queueView.setTraffic(combinedTraffic(view, current, Date.now()));
-    showAccountName(currentAccountName(view?.snapshot ?? null));
+    // アカウントが2つ以上のときは、どのアカウントの転送量かを添える
+    $('traffic-account').textContent = currentAccountName(view?.snapshot ?? null) ?? '';
   } catch (e) {
     void accountsView.refresh(null);
     $('usage-text').textContent = '取得できません';
+    $('usage-text').className = '';
     $('usage-text').title = errorText(e);
     $('traffic-text').textContent = '-';
-    throw e;
   }
 }
-action($('linkex-refresh'), refreshLinkex);
 
-/** アカウントが2つ以上のときは、上部の転送量に今のアカウント名を添える */
-function showAccountName(name: string | null) {
-  $('traffic-label').textContent = name ? `転送量（${name}・直近24時間）` : '転送量（直近24時間・目安）';
-}
 action($('linkex-open'), async () => {
   const res = await send({ type: 'linkex.openTab' });
   if (!res.ok) throw new Error(res.error);
 });
 
-// ---------- JD2 ----------
-action($('jd-test'), async () => {
-  const statusEl = $('jd-status');
-  statusEl.textContent = '確認中…';
-  statusEl.className = 'muted';
-  // 入力中（未保存）の設定ではなく、保存済みの設定で試す。書き換えて保存していなければ、そう添える
-  const unsaved = formDirty ? '（保存済みの設定で試しました。変えた接続先は「保存」を押すと使われます）' : '';
-  const res = await send({ type: 'jd.info' });
-  if (res.ok) {
-    const j = res.data;
-    const num = (n: number | null) => (n === null ? '?' : String(n));
-    const perHost = j.perHostEnabled === false ? '制限なし' : num(j.perHost);
-    statusEl.textContent = `接続OK（JD2 ビルド ${j.version}）・JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
-    // Linkexのファイルはすべて同じCDNから来るので、同じホストからの数が1だと1件ずつしか落ちない
-    if (j.perHostEnabled !== false && j.perHost === 1) {
-      statusEl.textContent += '。同じホストからの数が1なので、1件ずつ落とします（JD2の「設定 → 一般」で変えられます）';
-    }
-    // 完了した件をすぐ一覧から消されると、受け取った量が足りているかを確かめられず、消えたことで完了とみなすしかない
-    if (cleanupRemovesFinished(j.cleanup)) {
-      statusEl.textContent +=
-        '。JD2が完了したダウンロードを一覧からすぐ消す設定なので、受け取った量が足りているかを確かめられません' +
-        '（JD2の「設定 → 一般 → 完了したダウンロードを削除」を「しない」か「終了時」にするのがおすすめです）';
-    }
-    statusEl.textContent += unsaved;
-    statusEl.className = 'ok';
-  } else {
-    statusEl.textContent = res.error + unsaved;
-    statusEl.className = 'ng';
-  }
-});
-
 // ---------- 設定 ----------
-const form = $<HTMLFormElement>('settings');
-/** 読み込んだ後・保存した後に、書き換えたものがあるか */
-let formDirty = false;
-form.addEventListener('input', () => (formDirty = true));
+// 変えたらすぐ保存する（文字と数は、欄を離れたとき）。結果は、その欄の下に出す
+const settingsPage = document.querySelector<HTMLElement>('[data-page="settings"]')!;
+const TEXT_SETTINGS = ['jdUrl', 'downloadDir', 'inboxUrl'] as const;
+const NUMBER_SETTINGS = Object.keys(SETTING_RANGES) as NumberSettingKey[];
+const SWITCH_SETTINGS = [
+  'forceStart',
+  'fixExtensions',
+  'directDownload',
+  'cleanupLeftovers',
+  'autoStartOnAdd',
+  'autoResumeJd',
+  'tidyJdList',
+  'autoClearShares',
+  'closeDuplicateTabs',
+  'closeTabAfterAdd',
+  'notifications',
+  'notifyEachShare',
+] as const;
+type SettingField = (typeof TEXT_SETTINGS)[number] | NumberSettingKey | (typeof SWITCH_SETTINGS)[number];
 
-/** 範囲の外の数値は丸めて保存するので、丸めたことを知らせる */
-/** 数の欄を範囲（shared/settings.ts の SETTING_RANGES）に丸め、丸めたら欄も書き換えて adjusted に書く */
-function clampField(form: HTMLFormElement, name: NumberSettingKey, label: string, adjusted: string[]): number {
-  const { min, max } = SETTING_RANGES[name];
-  const input = form.elements.namedItem(name) as HTMLInputElement;
-  const raw = Number(input.value);
-  const value = Math.min(max, Math.max(min, Math.floor(Number.isFinite(raw) ? raw : min)));
-  if (String(value) !== input.value.trim()) {
-    adjusted.push(`${label}を${value}に`);
-    input.value = String(value);
-  }
-  return value;
+const fieldOf = (name: SettingField) => settingsPage.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+
+/** 欄の下に結果を出す。うまくいっただけのもの（brief）は、少しで消す */
+function showResult(name: SettingField, text: string, kind: '' | 'ok' | 'ng' | 'muted' = '', brief = false) {
+  const result = fieldOf(name).closest('.setting')!.querySelector<HTMLElement>('.result')!;
+  result.textContent = text;
+  result.className = `result ${kind}`.trim();
+  if (!brief) return;
+  setTimeout(() => {
+    if (result.textContent === text) result.textContent = '';
+  }, 3000);
 }
 
-async function loadSettingsIntoForm() {
+/** 欄ごとの、最後の保存（できれば true）。接続テストは、これを待ってから試す */
+const saves = new Map<SettingField, Promise<boolean>>();
+
+/** 1つの設定を保存する。できなければ理由を出して false */
+function saveSetting<K extends SettingField>(name: K, value: Settings[K], done: (saved: Settings) => void): Promise<boolean> {
+  const saving = send({ type: 'settings.set', patch: { [name]: value } }).then((res) => {
+    if (res.ok) done(res.data);
+    else showResult(name, `保存していません: ${res.error}`, 'ng');
+    return res.ok;
+  });
+  saves.set(name, saving);
+  return saving;
+}
+
+for (const name of TEXT_SETTINGS) {
+  const input = fieldOf(name);
+  input.addEventListener('change', () => {
+    void saveSetting(name, input.value.trim(), (saved) => {
+      // 「http://」を補うなど、そろえた形で保存したものを欄にも出す
+      input.value = saved[name];
+      showResult(name, '保存しました', 'ok', true);
+    });
+  });
+}
+
+for (const name of NUMBER_SETTINGS) {
+  const input = fieldOf(name);
+  input.addEventListener('change', () => {
+    // 範囲の外は丸めて保存し、丸めたことを知らせる
+    const { min, max } = SETTING_RANGES[name];
+    const raw = Number(input.value);
+    const value = Math.min(max, Math.max(min, Math.floor(Number.isFinite(raw) ? raw : min)));
+    const adjusted = String(value) !== input.value.trim();
+    input.value = String(value);
+    void saveSetting(name, value, () => {
+      showResult(name, adjusted ? `範囲の外だったので、${value}にして保存しました` : '保存しました', 'ok', !adjusted);
+    });
+  });
+}
+
+const cleanupConfirm = $('cleanup-confirm');
+async function saveSwitch(name: (typeof SWITCH_SETTINGS)[number]) {
+  const input = fieldOf(name);
+  const ok = await saveSetting(name, input.checked, () => showResult(name, ''));
+  // 保存できなかったら、見た目も元に戻す
+  if (!ok) input.checked = !input.checked;
+  syncSwitches();
+}
+/** ほかの設定がオンのときだけ効く設定を、効かない間は押せなくする */
+function syncSwitches() {
+  fieldOf('notifyEachShare').disabled = !fieldOf('notifications').checked;
+}
+for (const name of SWITCH_SETTINGS) {
+  const input = fieldOf(name);
+  input.addEventListener('change', () => {
+    if (name === 'cleanupLeftovers') {
+      // 元からあったファイルまで消えるので、オンにする前に確かめる
+      cleanupConfirm.hidden = !input.checked;
+      if (input.checked) {
+        input.checked = false;
+        $('cleanup-no').focus();
+        return;
+      }
+    }
+    void saveSwitch(name);
+  });
+}
+$('cleanup-yes').addEventListener('click', () => {
+  cleanupConfirm.hidden = true;
+  fieldOf('cleanupLeftovers').checked = true;
+  fieldOf('cleanupLeftovers').focus();
+  void saveSwitch('cleanupLeftovers');
+});
+$('cleanup-no').addEventListener('click', () => {
+  cleanupConfirm.hidden = true;
+  fieldOf('cleanupLeftovers').focus();
+});
+
+async function loadSettings() {
   const res = await send({ type: 'settings.get' });
   if (!res.ok) {
-    const saved = $('settings-saved');
-    saved.textContent = `設定を読み込めませんでした（このページを読み込み直してください）: ${res.error}`;
-    saved.className = 'ng';
+    showError(`設定を読み込めませんでした（このページを読み込み直してください）: ${res.error}`);
     return;
   }
   const s = res.data;
-  (form.elements.namedItem('jdUrl') as HTMLInputElement).value = s.jdUrl;
-  (form.elements.namedItem('downloadDir') as HTMLInputElement).value = s.downloadDir;
-  (form.elements.namedItem('inboxUrl') as HTMLInputElement).value = s.inboxUrl;
-  (form.elements.namedItem('apiIntervalMs') as HTMLInputElement).value = String(s.apiIntervalMs);
-  (form.elements.namedItem('maxDownloads') as HTMLInputElement).value = String(s.maxDownloads);
-  (form.elements.namedItem('parallelItems') as HTMLInputElement).value = String(s.parallelItems);
-  (form.elements.namedItem('prefetchItems') as HTMLInputElement).value = String(s.prefetchItems);
-  (form.elements.namedItem('watchIntervalHours') as HTMLInputElement).value = String(s.watchIntervalHours);
-  (form.elements.namedItem('directDownload') as HTMLInputElement).checked = s.directDownload;
-  (form.elements.namedItem('forceStart') as HTMLInputElement).checked = s.forceStart;
-  (form.elements.namedItem('cleanupLeftovers') as HTMLInputElement).checked = s.cleanupLeftovers;
-  (form.elements.namedItem('notifications') as HTMLInputElement).checked = s.notifications;
-  (form.elements.namedItem('notifyEachShare') as HTMLInputElement).checked = s.notifyEachShare;
-  (form.elements.namedItem('fixExtensions') as HTMLInputElement).checked = s.fixExtensions;
-  (form.elements.namedItem('autoStartOnAdd') as HTMLInputElement).checked = s.autoStartOnAdd;
-  (form.elements.namedItem('autoResumeJd') as HTMLInputElement).checked = s.autoResumeJd;
-  (form.elements.namedItem('tidyJdList') as HTMLInputElement).checked = s.tidyJdList;
-  (form.elements.namedItem('autoClearShares') as HTMLInputElement).checked = s.autoClearShares;
-  (form.elements.namedItem('closeDuplicateTabs') as HTMLInputElement).checked = s.closeDuplicateTabs;
-  (form.elements.namedItem('closeTabAfterAdd') as HTMLInputElement).checked = s.closeTabAfterAdd;
-  formDirty = false;
+  for (const name of TEXT_SETTINGS) fieldOf(name).value = s[name];
+  for (const name of NUMBER_SETTINGS) fieldOf(name).value = String(s[name]);
+  for (const name of SWITCH_SETTINGS) fieldOf(name).checked = s[name];
+  cleanupConfirm.hidden = true;
+  syncSwitches();
 }
-form.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const v = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
-  const adjusted: string[] = [];
-  const patch: Partial<Settings> = {
-    jdUrl: v('jdUrl').value.trim(),
-    downloadDir: v('downloadDir').value.trim(),
-    inboxUrl: v('inboxUrl').value.trim(),
-    apiIntervalMs: clampField(form, 'apiIntervalMs', 'APIを呼ぶ間隔', adjusted),
-    maxDownloads: clampField(form, 'maxDownloads', 'JD2に渡しておく数', adjusted),
-    parallelItems: clampField(form, 'parallelItems', '同時に処理する数', adjusted),
-    directDownload: v('directDownload').checked,
-    forceStart: v('forceStart').checked,
-    prefetchItems: clampField(form, 'prefetchItems', '先に保存しておく数', adjusted),
-    watchIntervalHours: clampField(form, 'watchIntervalHours', '見張りの間隔', adjusted),
-    cleanupLeftovers: v('cleanupLeftovers').checked,
-    notifications: v('notifications').checked,
-    notifyEachShare: v('notifyEachShare').checked,
-    fixExtensions: v('fixExtensions').checked,
-    autoStartOnAdd: v('autoStartOnAdd').checked,
-    autoResumeJd: v('autoResumeJd').checked,
-    tidyJdList: v('tidyJdList').checked,
-    autoClearShares: v('autoClearShares').checked,
-    closeDuplicateTabs: v('closeDuplicateTabs').checked,
-    closeTabAfterAdd: v('closeTabAfterAdd').checked,
-  };
-  const res = await send({ type: 'settings.set', patch });
-  const saved = $('settings-saved');
-  clearTimeout(savedTimer);
-  if (res.ok) {
-    formDirty = false;
-    // 「http://」を補うなど、そろえた形で保存したので、欄にも出す
-    v('jdUrl').value = res.data.jdUrl;
-    v('inboxUrl').value = res.data.inboxUrl;
-    saved.textContent = adjusted.length ? `保存しました（範囲の外だったので、${adjusted.join('・')}直しました）` : '保存しました';
-    saved.className = 'ok';
-    // 丸めたことは読めるよう残し、うまくいっただけのときは少しで消す
-    if (!adjusted.length) savedTimer = setTimeout(() => (saved.textContent = ''), 3000);
-  } else {
-    // 失敗は、読めるよう消さずに残す
-    saved.textContent = `保存に失敗: ${res.error}`;
-    saved.className = 'ng';
-  }
-});
-let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
-// 受け口は、保存する前の接続先でも確かめられる
-action($('inbox-test'), async () => {
-  const status = $('inbox-status');
-  const checked = checkInboxUrl((form.elements.namedItem('inboxUrl') as HTMLInputElement).value);
-  if (!checked.ok || !checked.url) {
-    status.textContent = checked.ok ? '接続先が空なので、受け取りません' : checked.error;
-    status.className = checked.ok ? 'muted' : 'ng';
+// ---------- 接続テスト ----------
+action($('jd-test'), async () => {
+  // 書き換えた直後に押したときは、保存が済むのを待つ。保存できない接続先なら、その理由が出ている
+  if ((await saves.get('jdUrl')) === false) return;
+  showResult('jdUrl', '確認中…', 'muted');
+  const res = await send({ type: 'jd.info' });
+  if (!res.ok) {
+    showResult('jdUrl', res.error, 'ng');
     return;
   }
-  status.textContent = '確認中…';
-  status.className = 'muted';
-  const ok = await pingInbox(checked.url);
-  status.textContent = ok
-    ? 'つながりました。「保存」を押すと、1分ごとに受け取ります'
-    : 'つながりません。受け口が動いているか確かめてください';
-  status.className = ok ? 'ok' : 'ng';
+  const j = res.data;
+  const num = (n: number | null) => (n === null ? '?' : String(n));
+  const perHost = j.perHostEnabled === false ? '制限なし' : num(j.perHost);
+  let text = `接続できました（JD2 ビルド ${j.version}）。JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
+  // Linkexのファイルはすべて同じCDNから来るので、同じホストからの数が1だと1件ずつしか落ちない
+  if (j.perHostEnabled !== false && j.perHost === 1) {
+    text += '。同じホストからの数が1なので、1件ずつ落とします（JD2の「設定 → 一般」で変えられます）';
+  }
+  // 完了した件をすぐ一覧から消されると、受け取った量が足りているかを確かめられず、消えたことで完了とみなすしかない
+  if (cleanupRemovesFinished(j.cleanup)) {
+    text +=
+      '。JD2が完了したダウンロードを一覧からすぐ消す設定なので、受け取った量が足りているかを確かめられません' +
+      '（JD2の「設定 → 一般 → 完了したダウンロードを削除」を「しない」か「終了時」にするのがおすすめです）';
+  }
+  showResult('jdUrl', text, 'ok');
+});
+
+action($('inbox-test'), async () => {
+  if ((await saves.get('inboxUrl')) === false) return;
+  const checked = checkInboxUrl(fieldOf('inboxUrl').value);
+  if (!checked.ok || !checked.url) {
+    showResult('inboxUrl', checked.ok ? '接続先が空なので、受け取りません' : checked.error, checked.ok ? 'muted' : 'ng');
+    return;
+  }
+  showResult('inboxUrl', '確認中…', 'muted');
+  if (await pingInbox(checked.url)) showResult('inboxUrl', '接続できました。1分ごとに受け取ります', 'ok');
+  else showResult('inboxUrl', '接続できません。受け口が動いているか確かめてください', 'ng');
 });
 
 // ---------- 自己診断・書き出しと読み込み ----------
-setupToolsView({ action, onError: showError, onSettingsReplaced: loadSettingsIntoForm });
+setupToolsView({ action, onError: showError, onSettingsReplaced: loadSettings });
 
 // ---------- 起動時 ----------
-void loadSettingsIntoForm();
-// 取れなかったことは、容量の欄に「取得できません」と出る
-const refreshQuietly = () => refreshLinkex().catch(() => undefined);
-void refreshQuietly();
-// 容量・転送量は1分ごとに取り直す（画面が見えているときだけ）
-setInterval(() => {
-  if (document.visibilityState === 'visible') void refreshQuietly();
-}, 60_000);
+void loadSettings();
+void refreshLinkex();
+// 容量・転送量は1分ごとに取り直す（画面が見えているときだけ）。Linkex でログインし直して戻ってきたときも、すぐ取り直す
+const refreshIfVisible = () => {
+  if (document.visibilityState === 'visible') void refreshLinkex();
+};
+setInterval(refreshIfVisible, 60_000);
+document.addEventListener('visibilitychange', refreshIfVisible);
 
 // ---------- ダウンロード済みの記録 ----------
 let hashRecords: HashRecords = {};
@@ -285,13 +298,12 @@ function renderHashHits() {
   list.textContent = '';
   shownHashes = [];
   if (!query.trim()) {
-    note.hidden = true;
+    note.textContent = '';
     removeShown.hidden = true;
     return;
   }
   const { total, hits } = searchHashes(hashRecords, query, HASH_HITS_LIMIT);
   shownHashes = hits.map((h) => h.hash);
-  note.hidden = false;
   note.textContent =
     total === 0
       ? '当てはまる記録はありません'
@@ -326,25 +338,7 @@ async function removeHashRecords(hashes: string[], button: HTMLButtonElement) {
   }
 }
 
-/** 拡張機能の保存領域の使用量を出す */
-async function showStorageUsage() {
-  try {
-    const bytes = await chrome.storage.local.getBytesInUse(null);
-    $('storage-usage').textContent = formatBytes(bytes);
-  } catch {
-    $('storage-usage').textContent = '取得できません';
-  }
-}
-
 watchHashes(showHashCount);
-void showStorageUsage();
-let usageTimer: ReturnType<typeof setTimeout> | undefined;
-chrome.storage.onChanged.addListener((_changes, area) => {
-  if (area !== 'local') return;
-  // 処理中は何度も変わるので、まとめて数え直す
-  clearTimeout(usageTimer);
-  usageTimer = setTimeout(() => void showStorageUsage(), 2_000);
-});
 $('hashes-search').addEventListener('input', () => renderHashHits());
 $('hashes-remove-shown').addEventListener('click', (ev) => {
   const button = ev.currentTarget as HTMLButtonElement;

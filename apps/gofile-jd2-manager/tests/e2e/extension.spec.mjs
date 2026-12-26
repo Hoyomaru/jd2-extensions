@@ -428,9 +428,9 @@ test('ポップアップ: 対応サイトの URL も送れる。サイトごと�
       'https://bunkr.si/a/Alb111\nhttps://pixeldrain.com/u/Pix1 https://pixeldra.in/u/Pix2\ngofile.io/d/Open1111\nhttps://example.com/',
     );
     await expect(popup.locator('#openCount')).toHaveText('4 件（うち Gofile 1）・読み取れない行 1');
-    await expect(popup.locator('#siteChips .chip')).toHaveText(['bunkr.si 1 ×', 'pixeldrain.com 2 ×', 'gofile.io 1 ×']);
+    await expect(popup.locator('#siteChips .chip')).toHaveText(['bunkr.si 1', 'pixeldrain.com 2', 'gofile.io 1']);
     if (process.env.SHOT_LIST) await popup.screenshot({ path: process.env.SHOT_LIST });
-    await popup.getByRole('button', { name: 'bunkr.si 1 ×' }).click();
+    await popup.getByRole('button', { name: 'bunkr.si 1' }).click();
     await popup.click('#openGo');
     await expect(popup.locator('#openResult')).toHaveText('1 件を待ち行列に入れました');
     await expect(popup.locator('#openText')).toHaveValue('https://pixeldrain.com/u/Pix1\nhttps://pixeldra.in/u/Pix2');
@@ -557,7 +557,7 @@ test('ポップアップ: 履歴は 2 回押すと消える', async ({ context, 
   expect(await logOf(sw)).toEqual([]);
 });
 
-test('ポップアップ: ↻ で開き直すと、タブを開いて履歴から外す', async ({ context, sw, extensionId }) => {
+test('ポップアップ: 履歴の行を押すと、タブを開いて履歴から外す', async ({ context, sw, extensionId }) => {
   await storageSet(sw, 'local', {
     log: [
       {
@@ -629,8 +629,6 @@ test('設定の画面: 済みの記録を書き出し、読み込みで別のプ
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(file)),
   });
-  await expect(options.locator('#preview')).toHaveText('2 件の記録があります');
-  await options.click('#go');
   await expect(options.locator('#result')).toHaveText('1 件を足し、0 件の時刻を新しくしました。記録は全部で 3 件です。');
   await expect(options.locator('#doneDesc')).toHaveText(/^3 件。/);
   expect((await storageGet(sw, 'local', 'done')).done).toEqual({
@@ -639,14 +637,14 @@ test('設定の画面: 済みの記録を書き出し、読み込みで別のプ
     Ccc33333: 1,
   });
 
-  // 違う形のファイルは読み込まない
+  // 違う形のファイルは読み込まない（今の記録はそのまま）
   await options.setInputFiles('#file', {
     name: 'x.json',
     mimeType: 'application/json',
     buffer: Buffer.from('{"format":"other"}'),
   });
-  await expect(options.locator('#preview')).toHaveText(/済みの記録のファイルではありません/);
-  await expect(options.locator('#go')).toBeDisabled();
+  await expect(options.locator('#result')).toHaveText(/済みの記録のファイルではありません/);
+  await expect(options.locator('#doneDesc')).toHaveText(/^3 件。/);
 
   // 記録を消す（2 回押す）
   await options.click('#clearDone');
@@ -700,59 +698,61 @@ test('ポップアップ: たたんだ欄は一度に 1 つだけ開き、開き
   await popup.waitForFunction(() => localStorage.getItem('open:auto') === '0' && localStorage.getItem('open:openBox') === '1');
 });
 
-// Chrome のポップアップは高さ 600px まで。超えると全体にスクロールが出て、下の操作が隠れる
-test('ポップアップ: どの欄を開いても高さが 600px に収まる', async ({ context, sw, extensionId }) => {
+// Chrome のポップアップは高さ 600px まで。たたんだ形ではスクロールせずに全部見え、
+// 欄や履歴を開いて超えた分は、ポップアップ全体がスクロールする（箱の中だけがスクロールする所を作らない）
+test('ポップアップ: たたんだ形は 600px に収まり、開いた分は箱の中でなく全体がスクロールする', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
   await storageSet(sw, 'local', {
     log: Array.from({ length: 30 }, (_, i) => ({
       url: `https://gofile.io/d/Many${i}`,
       contentId: `Many${i}`,
       title: `Many ${i} · Gofile`,
-      reason: 'notFound',
+      reason: i % 2 ? 'notFound' : 'duplicate',
       at: Date.now() - i * 1000,
     })),
   });
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 380, height: 900 });
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.locator('#log li.item')).toHaveCount(30);
+  // 履歴は、初めは最新の 5 件だけ
+  await expect(popup.locator('#log li.item')).toHaveCount(5);
+  await expect(popup.locator('#logMore')).toHaveText('ほか 25 件を表示');
   const height = () => popup.evaluate(() => document.body.scrollHeight);
-  // 自動処理の欄が中でスクロールしているか
-  const autoScrolls = () =>
-    popup.evaluate(() => {
-      const a = document.querySelector('#auto');
-      return a.scrollHeight > a.clientHeight;
-    });
+  // 自分の中だけでスクロールする箱（文字を入れる欄のほかに、あってはいけない）
+  const innerScrolls = () =>
+    popup.evaluate(() =>
+      [...document.querySelectorAll('body *:not(textarea)')]
+        .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight)
+        .map((e) => e.id || e.className),
+    );
   expect(await height()).toBeLessThanOrEqual(600);
-  await popup.click('#auto > summary');
-  expect(await height()).toBeLessThanOrEqual(600);
-  expect(await autoScrolls()).toBe(false); // ふだんは欄の中もスクロールせずに全部見える
-  // 再試行の中止とパスワード待ちのボタン、2 行の結果が出ている時（いちばん高い時）
-  await popup.evaluate(() => {
-    for (const id of ['retryGaveUp', 'gotoPassword']) {
-      const b = document.getElementById(id);
-      b.hidden = false;
-      b.textContent = 'ボタン';
-    }
-    // 待ち行列の行も出ている時
-    document.getElementById('queue').hidden = false;
-    document.getElementById('queueState').textContent = '待っています';
-    document.getElementById('queueText').textContent = '残り 1999 件 · 上限 20 タブ';
-    document.getElementById('queueToggle').textContent = '一時停止';
-    document.getElementById('result').textContent =
-      '前回の整理（たった今）：重複 0 件・不存在 1 件を閉じました。確認できなかった 3 件はそのままです';
+
+  // 対応サイトのページを見ている時は、そのページの欄が出る分だけ履歴を減らして収める
+  const onSite = await context.newPage();
+  await onSite.setViewportSize({ width: 380, height: 900 });
+  await onSite.addInitScript(() => {
+    chrome.tabs.query = async () => [{ id: 1, url: 'https://bunkr.si/a/Alb111', title: '夏の写真 | Bunkr' }];
   });
-  expect(await height()).toBeLessThanOrEqual(600);
-  await popup.click('#openBox > summary');
-  expect(await height()).toBeLessThanOrEqual(600);
-  // 前に送ったものを確かめるボタンが出ている時
-  await popup.evaluate(() => {
-    document.getElementById('openResult').textContent = '2 件のうち 1 件は、前に JD2 へ送っています';
-    document.getElementById('sendAsk').hidden = false;
-  });
-  expect(await height()).toBeLessThanOrEqual(600);
-  await popup.click('#openBox > summary');
-  expect(await height()).toBeLessThanOrEqual(600);
-  // JD2 待ちの一覧と、見届けずに済みにした知らせも出ている時
+  await onSite.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(onSite.locator('#pageCard')).toBeVisible();
+  await expect(onSite.locator('#log li.item')).toHaveCount(3);
+  expect(await onSite.evaluate(() => document.body.scrollHeight)).toBeLessThanOrEqual(600);
+  await onSite.close();
+
+  // 絞り込んでも、続きは押すまで出さない。押すと全部出て、続きの最初の行に移る
+  await popup.locator('#logFilters').getByRole('button', { name: '不存在' }).click();
+  await expect(popup.locator('#logMore')).toHaveText('ほか 10 件を表示');
+  await popup.click('#logMore');
+  await expect(popup.locator('#log li.item')).toHaveCount(15);
+  await expect(popup.locator('#logMore')).toBeHidden();
+  await expect(popup.locator('#log .reopen').nth(5)).toBeFocused();
+  expect(await height()).toBeGreaterThan(600);
+  expect(await innerScrolls()).toEqual([]);
+
+  // JD2 待ちの一覧と、見届けずに済みにした知らせ、サイトごとの札も出ている時
   await storageSet(sw, 'local', {
     unwatched: 12,
     jdPending: Object.fromEntries(
@@ -760,28 +760,15 @@ test('ポップアップ: どの欄を開いても高さが 600px に収まる',
     ),
     jdDropped: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`Drop${i}`, { why: 'notSeen', at: Date.now() - i }])),
   });
-  await expect(popup.locator('#unwatched')).toBeVisible();
-  expect(await height()).toBeLessThanOrEqual(600);
-  await popup.evaluate(() => {
-    document.getElementById('pageCard').hidden = false;
-    document.getElementById('pageName').textContent = 'とても長いアルバムの名前'.repeat(5);
-    document.getElementById('pageMeta').textContent = 'bunkr.si · 送信済み（3 日前）';
-    document.getElementById('pageResult').textContent = '前に JD2 へ送っています。もう一度送る時は、ボタンを押してください';
-    document.getElementById('unsent').hidden = false;
-    document.getElementById('unsentText').textContent = '未送信 12 件（JD2 が受け付けなかった 3 件）';
-  });
-  expect(await height()).toBeLessThanOrEqual(600);
+  await popup.click('#jdBox > summary');
+  await expect(popup.locator('#jdList li.item')).toHaveCount(25);
+  expect(await innerScrolls()).toEqual([]);
   await popup.click('#openBox > summary');
   await popup.fill('#openText', 'https://bunkr.si/a/Alb111\ngofile.io/d/Open1111');
   await expect(popup.locator('#siteChips')).toBeVisible();
-  expect(await height()).toBeLessThanOrEqual(600);
-  await popup.click('#jdPending');
-  await expect(popup.locator('#jdList li.item')).toHaveCount(25);
-  await popup.evaluate(() => {
-    document.getElementById('jdResult').textContent =
-      '送れませんでした: JD2 が応答しません。JD2 の画面に確認が出ていないか見てください';
-  });
-  expect(await height()).toBeLessThanOrEqual(600);
+  expect(await innerScrolls()).toEqual([]);
+  // 横にははみ出さない
+  expect(await popup.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(380);
 });
 
 test('ポップアップ: JD2 待ちの一覧に様子を出し、失敗を上に並べる。見届けずに済みにした数も出す', async ({
@@ -802,10 +789,11 @@ test('ポップアップ: JD2 待ちの一覧に様子を出し、失敗を上�
   await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 3 件（失敗あり 1 件）');
   await expect(popup.locator('#unwatchedText')).toHaveText('JD2 につながらず、2 件を見届けずに「済み」にしました');
   await popup.click('#jdPending');
-  await expect(popup.locator('#jdList .tag')).toHaveText(['失敗あり', '落とし中', '確認中']);
+  // 札にするのは手当てが要るものだけ。ほかの様子は補足の行に書く
+  await expect(popup.locator('#jdList .tag')).toHaveText(['失敗あり']);
+  await expect(popup.locator('#jdList .meta')).toHaveText([/^Fail11 · /, /^Act111 · 落とし中 · /, /^確認中 · /]);
   await expect(popup.locator('#jdList a')).toHaveText(['失敗したフォルダ', '落としているフォルダ', 'Look11']);
   await expect(popup.locator('#jdList a').first()).toHaveAttribute('href', 'https://gofile.io/d/Fail11');
-  await expect(popup.locator('.history')).toBeHidden();
   if (process.env.SHOT) await popup.screenshot({ path: process.env.SHOT });
   // 見届けない設定にしてあれば、出さない
   await storageSet(sw, 'sync', { jdApiUrl: '' });
@@ -833,7 +821,7 @@ test('ポップアップ: 確かめられなかったものを理由つきで出
     const popup = await openPopup(context, extensionId);
     await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 1 件・確かめられなかった 2 件');
     await popup.click('#jdPending');
-    await expect(popup.locator('#jdList .tag')).toHaveText(['未確認', '未確認', '落とし中']);
+    await expect(popup.locator('#jdList .tag')).toHaveText(['未確認', '未確認']);
     await expect(popup.locator('#jdList li').first()).toContainText('10 分たっても');
     if (process.env.SHOT) await popup.screenshot({ path: process.env.SHOT });
 
@@ -857,7 +845,7 @@ test('ポップアップ: 確かめられなかったものを理由つきで出
   }
 });
 
-test('ポップアップ: 「○分前」を書き換えても、↻ にあてたフォーカスが外れない', async ({ context, sw, extensionId }) => {
+test('ポップアップ: 「○分前」を書き換えても、行にあてたフォーカスが外れない', async ({ context, sw, extensionId }) => {
   await storageSet(sw, 'local', {
     log: [
       {
@@ -872,10 +860,10 @@ test('ポップアップ: 「○分前」を書き換えても、↻ にあて�
   const popup = await context.newPage();
   await popup.clock.install();
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.locator('#log .meta')).toHaveText('Time1111 · 2分前');
+  await expect(popup.locator('#log .meta')).toHaveText('Time1111 · 重複 · 2分前');
   await popup.locator('#log .reopen').focus();
   await popup.clock.runFor(61_000);
-  await expect(popup.locator('#log .meta')).toHaveText('Time1111 · 3分前');
+  await expect(popup.locator('#log .meta')).toHaveText('Time1111 · 重複 · 3分前');
   await expect(popup.locator('#log .reopen')).toBeFocused();
 });
 

@@ -5,12 +5,11 @@ import {
   countChips,
   countText,
   etaText,
-  leftText,
   overviewOf,
   percentHtml,
   renderEstimate,
   setBar,
-  setMeter,
+  showUsage,
   speedText,
 } from '../ui/summary';
 import { linkexPeek } from '../shared/linkex-api';
@@ -221,38 +220,35 @@ collectAdd.addEventListener('click', async () => {
 });
 
 // ---------- 表示 ----------
+/** キューを読み終えたか。読む前に描くと、空のキューや「停止中」が一瞬出てしまう */
+let loaded = false;
 function render() {
+  if (!loaded) return;
   const view = engineView(engine, items);
+  const s = overviewOf(items, progress);
+  const empty = s.total === 0;
   $('pill').textContent = view.pill;
   $('pill').className = `pill ${view.tone}`;
-  $('engine').textContent = view.message;
+  // 読み上げが繰り返さないよう、変わったときだけ書く
+  const message = view.message || (empty ? 'キューは空です' : '');
+  if ($('engine').textContent !== message) $('engine').textContent = message;
   $('engine').classList.toggle('full-text', view.wrap);
   $('engine').classList.toggle('ng', view.tone === 'error');
   $('engine').title = view.message;
   $('toggle').textContent = view.paused ? '開始' : '一時停止';
-  $('toggle').dataset.icon = view.paused ? 'play' : 'pause';
-  $('toggle').className = view.paused ? 'primary' : '';
+  // 始められる件があるときだけ目立たせる
+  $('toggle').className = view.paused && s.counts.active + s.counts.waiting > 0 ? 'primary' : '';
 
-  const s = overviewOf(items, progress);
-  const empty = s.total === 0;
-  $('hero').classList.toggle('empty', empty);
-  $('tiles').hidden = empty;
-  $('counts').hidden = empty;
-  if (empty) {
-    $('percent').textContent = 'キューは空です';
-    $('count').textContent = '';
-    $('bytes').textContent = '';
-  } else {
-    $('percent').innerHTML = percentHtml(s);
-    $('count').textContent = countText(s);
-    $('bytes').textContent = bytesText(s);
-  }
-  setBar($('bar'), s.pct);
-
+  $('hero').hidden = empty;
+  $('percent').innerHTML = percentHtml(s);
+  $('count').textContent = countText(s);
+  $('bytes').textContent = bytesText(s);
+  setBar($('bar'), s.pct, '全体の進み具合');
+  // 速度と残り時間は、落としている間だけ出す
+  $('facts').hidden = s.downloading === 0;
   $('speed').textContent = speedText(s);
-  $('left').textContent = leftText(s);
   $('eta').textContent = etaText(s);
-  // 失敗の札は押すと専用ページを開く（#counts へのクリックで受ける）
+  // 失敗の件数は押すと専用ページを開く（#counts へのクリックで受ける）
   $('counts').replaceChildren(...countChips(s.counts, true));
 
   // 見積もり
@@ -292,6 +288,7 @@ async function load() {
   let first = true;
   watchQueue((all) => {
     items = all;
+    loaded = true;
     // キューが空なら、最初にすることは追加なので開いておく
     if (first && all.length === 0) $<HTMLDetailsElement>('add-box').open = true;
     first = false;
@@ -322,10 +319,7 @@ function showJdAlert(message: string | null) {
 
 pollJd((live, error) => {
   progress = toProgressMap(live);
-  $('jd-dot').className = `dot ${live ? 'ok' : 'ng'}`;
-  $('jd-text').textContent = live ? 'JD2 接続中' : 'JD2 に接続できません';
-  $('jd').title = error ?? '';
-  // 原因と対処はツールチップだけでなく、上に出す（拡張機能の裏側が応えないなど、JD2 以外の失敗もそのまま出す）
+  // つながっている間は何も出さない（拡張機能の裏側が応えないなど、JD2 以外の失敗もそのまま出す）
   showJdAlert(live ? null : (error ?? 'JD2 に接続できません'));
   render();
 });
@@ -335,15 +329,14 @@ pollJd((live, error) => {
     const [usage, t] = await Promise.all([linkexPeek.usage(), linkexPeek.traffic()]);
     traffic = t;
     render();
-    $('usage').textContent = `${formatBytes(usage.usedSpace)} / ${formatBytes(usage.totalSpace)}`;
-    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace, '容量の使い具合');
-    $('traffic').textContent = `${formatBytes(t.usedTraffic)} / ${formatBytes(t.totalTraffic)}`;
-    setMeter($('traffic-bar'), t.usedTraffic, t.totalTraffic, '転送量の使い具合');
+    showUsage($('usage'), usage.usedSpace, usage.totalSpace);
+    showUsage($('traffic'), t.usedTraffic, t.totalTraffic);
     // アカウントが2つ以上なら、転送量がどのアカウントのものかを添え、見積もりは切り替えに使うアカウント全部の残りで出す
     const accounts = await send({ type: 'accounts.list' });
     if (accounts.ok) {
       const name = currentAccountName(accounts.data.snapshot);
-      if (name) $('traffic-label').textContent = `転送量（${name}）`;
+      $('traffic-account').textContent = name ?? '';
+      $('traffic-account').title = name ?? '';
       traffic = combinedTraffic(accounts.data, { used: t.usedTraffic, total: t.totalTraffic }, Date.now()) ?? t;
       render();
     }

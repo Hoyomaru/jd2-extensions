@@ -6,7 +6,7 @@ An unofficial Chrome extension that sends links from any site JDownloader 2 supp
 
 [JDownloader 2](https://jdownloader.org/)（JD2）が対応しているサイトのページやリンクを、1 回押すだけで JD2 へ送る Chrome 拡張機能です。Gofile では、専用のツールバーと、タブ（`https://gofile.io/d/<contentId>`）の整理も使えます。v0.17.0 までの名前は「Gofile JD2 Manager」です。
 
-<img src="docs/images/popup-0.18.png" alt="JD2 Link Manager のポップアップ。今見ているページの名前と「JD2 へ送る」ボタン、JD2 で落とし終えるのを待っている数と、最近閉じたタブが「済み」「不存在」「重複」の印つきで並ぶ（中身はすべて作り物）" width="380">
+<img src="docs/images/popup-0.19.png" alt="JD2 Link Manager のポップアップ。今見ているページの名前と「JD2 へ送る」ボタン、JD2 で落とし終えるのを待っている数と、最近閉じたタブが、閉じた理由（済み・不存在・重複）と一緒に並ぶ（中身はすべて作り物）" width="380">
 
 ## 何ができるか
 

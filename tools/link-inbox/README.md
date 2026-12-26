@@ -25,7 +25,7 @@ Edge を閉じている間に届いたリンクは受け口に残り、Edge を�
    pwsh -ExecutionPolicy Bypass -File tools\link-inbox\install.ps1 -Dest E:\Apps\link-inbox
    ```
 
-2. 拡張機能の設定の「受け口の接続先」に `http://127.0.0.1:8750` を入れ、「つながるか確かめる」を押します。Linkex JD2 Manager は、そのあと「保存」も押します
+2. 拡張機能の設定の「受け口の接続先」に `http://127.0.0.1:8750` を入れ、「つながるか確かめる」（Linkex JD2 Manager では「接続テスト」）を押します
 3. iPhone の Safari で、手順 1 の最後に出たアドレスを開きます。リンクを貼って送れるほか、届いたリンクの結果も見られます
 4. 同じ画面の下にある「iPhone のショートカットの作り方」のとおりに作ると、共有ボタンから送れます
 

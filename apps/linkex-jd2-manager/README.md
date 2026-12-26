@@ -6,7 +6,7 @@ An unofficial Edge extension that downloads Linkex shares through JDownloader 2.
 
 [Linkex](https://www.linkex.io/) の共有ファイルを、[JDownloader 2](https://jdownloader.org/)（JD2）でまとめて落とす Edge 拡張機能です。共有リンクを登録しておけば、ダウンロード URL を発行して JD2 に渡し、完了まで見届けます。
 
-![Linkex JD2 Manager の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](docs/images/dashboard-2.14.png)
+![Linkex JD2 Manager の専用ページ。共有ごとのファイルが並び、進み具合・速度・残り時間・転送量の残りが出る（ファイルもアカウントもすべて作り物）](docs/images/dashboard-2.18.png)
 
 ## 何ができるか
 
@@ -39,7 +39,7 @@ An unofficial Edge extension that downloads Linkex shares through JDownloader 2.
 2. ZIP を好きな場所に展開します。このフォルダは消さずに置いておきます
 3. `edge://extensions` で「開発者モード」をオンにし、「展開して読み込み」で展開したフォルダを選びます
 4. Linkex にログインしておきます
-5. ツールバーのアイコン →「専用ページを開く」→「設定」で保存先を入れて「保存」し、「接続テスト」を押します
+5. ツールバーのアイコン →「専用ページを開く」→「設定」で保存先を入れ、「接続テスト」を押します（設定は、変えたらすぐ保存されます）
 6. 「キュー」に共有 URL を貼って「キューに追加」を押すと、ダウンロードが始まります
 
 > [!IMPORTANT]
