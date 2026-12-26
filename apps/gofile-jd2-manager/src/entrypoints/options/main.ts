@@ -19,7 +19,8 @@ const button = (id: string) => $<HTMLButtonElement>(id);
 
 function say(el: HTMLElement, text: string, tone: '' | 'warn' | 'ok' = ''): void {
   el.textContent = text;
-  el.className = `result ${tone}`.trim();
+  el.classList.toggle('warn', tone === 'warn');
+  el.classList.toggle('ok', tone === 'ok');
 }
 
 const getDone = async (): Promise<DoneRecord> => ((await browser.storage.local.get('done')) as { done?: DoneRecord }).done ?? {};
@@ -39,8 +40,13 @@ async function showSites(): Promise<void> {
     jdPluginsAt?: number;
   };
   sites = createSites(jdPlugins ?? {});
-  if (jdPluginsAt) say($('sitesResult'), `${sites.size.toLocaleString()} サイト（${ago(jdPluginsAt)}に取得）`, 'ok');
-  else say($('sitesResult'), 'まだ取れていません。JD2 を起動して「今すぐ取り直す」を押してください', 'warn');
+  if (jdPluginsAt) say($('sitesResult'), `${sites.size.toLocaleString()} サイト（${ago(jdPluginsAt)}に取得）`);
+  else
+    say(
+      $('sitesResult'),
+      'まだ取れていないので、Gofile と Bunkr だけ送れます。JD2 を起動して「今すぐ取り直す」を押してください',
+      'warn',
+    );
   await showButtons();
 }
 
@@ -65,7 +71,7 @@ buttonAll.addEventListener('change', async () => {
   await showButtons();
 });
 
-// 出しているサイト（1 つずつ許可した分）と、出さない設定にしたサイト
+// 出しているサイト（1 つずつ許可した分）と、出さない設定にしたサイト。オン・オフは、ほかの設定と同じスイッチで変える
 async function showButtons(): Promise<void> {
   const [{ origins = [] }, { buttonHidden }, all] = await Promise.all([
     browser.permissions.getAll(),
@@ -84,20 +90,26 @@ async function showButtons(): Promise<void> {
   $('buttonList').replaceChildren(
     ...rows.map(({ site, on }) => {
       const li = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'row';
       const name = document.createElement('span');
-      name.textContent = `${site}：${on ? '出す' : '出さない'}`;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn ghost';
-      btn.textContent = on ? '出さない' : '出す';
-      btn.setAttribute('aria-label', `${site} にボタンを${btn.textContent}`);
-      btn.addEventListener('click', async () => {
-        const saved = browser.runtime.sendMessage({ type: 'setButton', site, on: !on }).catch(() => {});
-        if (!on) await browser.permissions.request({ origins: siteOrigins(sites.domains(site)) }).catch(() => false);
+      name.className = 'text';
+      name.textContent = site;
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'switch';
+      box.setAttribute('role', 'switch');
+      box.setAttribute('aria-label', `${site} に送るボタンを出す`);
+      box.checked = on;
+      box.addEventListener('change', async () => {
+        const next = box.checked;
+        const saved = browser.runtime.sendMessage({ type: 'setButton', site, on: next }).catch(() => {});
+        if (next) await browser.permissions.request({ origins: siteOrigins(sites.domains(site)) }).catch(() => false);
         await saved;
         await showButtons();
       });
-      li.append(name, btn);
+      label.append(name, box);
+      li.append(label);
       return li;
     }),
   );
@@ -220,7 +232,7 @@ button('inboxCheck').addEventListener('click', async () => {
 // ---- ダウンロード済みの記録 ----
 async function showDoneCount(): Promise<void> {
   const n = Object.keys(await getDone()).length;
-  $('doneDesc').textContent = `${n} 件。消すと、前に送ったものも閉じなくなります`;
+  $('doneDesc').textContent = `${n.toLocaleString()} 件。消すと、前に送ったものをまた開いても閉じなくなります`;
   button('clearDone').disabled = !n;
   button('exportDone').disabled = !n;
 }
@@ -239,61 +251,50 @@ confirmTwice(button('clearDone'), () => {
   browser.runtime.sendMessage({ type: 'clearDone' }).catch(() => {});
 });
 
-// 読み込み：選んだファイルの中身を確かめて件数を見せ、「読み込む」で background に合わせてもらう
+// 読み込み：選んだファイルの中身を確かめて、background で今の記録に足してもらう（今の記録は消えない）
 type ImportReply = { added: number; updated: number; total: number; invalid?: number } | { error: string };
 const file = $<HTMLInputElement>('file');
-const go = button('go');
-const preview = $('preview');
+const importBtn = button('importDone');
 const result = $('result');
-let pending: DoneRecord | null = null;
+importBtn.addEventListener('click', () => file.click());
 
 file.addEventListener('change', async () => {
-  pending = null;
-  go.disabled = true;
-  say(result, '');
   const f = file.files?.[0];
-  if (!f) {
-    say(preview, '');
-    return;
-  }
+  if (!f) return;
+  importBtn.disabled = true;
+  say(result, '読み込んでいます…');
+  await importFile(f).catch((e) => say(result, `読み込めませんでした（${e instanceof Error ? e.message : e}）。`, 'warn'));
+  importBtn.disabled = false;
+  file.value = ''; // 同じファイルを選び直しても読み直せるように
+});
+
+async function importFile(f: File): Promise<void> {
   let data: unknown;
   try {
     data = JSON.parse(await f.text());
   } catch {
-    say(preview, 'JSON として読めませんでした。「書き出す」で作ったファイルを選んでください。', 'warn');
+    say(result, 'JSON として読めませんでした。「書き出す」で作ったファイルを選んでください。', 'warn');
     return;
   }
   const parsed = parseDoneExport(data);
   if (!parsed) {
-    say(preview, '済みの記録のファイルではありません。「書き出す」で作ったファイルを選んでください。', 'warn');
+    say(result, '済みの記録のファイルではありません。「書き出す」で作ったファイルを選んでください。', 'warn');
     return;
   }
-  const n = Object.keys(parsed.done).length;
-  let text = `${n} 件の記録があります`;
-  if (parsed.invalid) text += `。形の違う ${parsed.invalid} 件は読み込みません`;
-  say(preview, text, n ? '' : 'warn');
-  if (!n) return;
-  pending = parsed.done;
-  go.disabled = false;
-});
-
-go.addEventListener('click', async () => {
-  if (!pending) return;
-  go.disabled = true;
-  const r = (await browser.runtime.sendMessage({ type: 'importDone', done: pending }).catch(() => null)) as ImportReply | null;
-  if (!r) {
-    say(result, '読み込めませんでした（応答がありません）。拡張機能を再読み込みしてから、もう一度試してください。', 'warn');
-    go.disabled = false;
+  if (!Object.keys(parsed.done).length) {
+    say(result, '読み込める記録がありません。', 'warn');
     return;
   }
-  if ('error' in r) {
-    say(result, `読み込めませんでした（${r.error}）。`, 'warn');
-    go.disabled = false;
-    return;
+  const r = (await browser.runtime
+    .sendMessage({ type: 'importDone', done: parsed.done })
+    .catch(() => null)) as ImportReply | null;
+  if (!r) say(result, '読み込めませんでした（応答がありません）。拡張機能を再読み込みしてから、もう一度試してください。', 'warn');
+  else if ('error' in r) say(result, `読み込めませんでした（${r.error}）。`, 'warn');
+  else {
+    const skipped = parsed.invalid ? `形の違う ${parsed.invalid} 件は読み飛ばしました。` : '';
+    say(result, `${r.added} 件を足し、${r.updated} 件の時刻を新しくしました。${skipped}記録は全部で ${r.total} 件です。`, 'ok');
   }
-  pending = null;
-  say(result, `${r.added} 件を足し、${r.updated} 件の時刻を新しくしました。記録は全部で ${r.total} 件です。`, 'ok');
-});
+}
 
 // ---- 初期化 ----
 // ほかの画面（ポップアップ・別のタブの設定画面）や background が変えた時も、表示を合わせる

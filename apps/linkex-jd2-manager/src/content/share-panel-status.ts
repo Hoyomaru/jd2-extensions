@@ -20,7 +20,6 @@ export function setupStatus(
     pill.className = `pill engine-pill ${view.tone}`;
     pill.title = view.message;
     toggleButton.textContent = view.paused ? '開始' : '一時停止';
-    toggleButton.dataset.icon = view.paused ? 'play' : 'pause';
     toggleButton.className = view.paused ? 'primary' : '';
   };
   toggleButton.addEventListener('click', () =>

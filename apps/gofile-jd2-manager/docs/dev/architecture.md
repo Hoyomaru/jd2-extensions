@@ -26,7 +26,7 @@
 - `src/utils/collect-links.ts`：ページの中のリンクと文字を拾う（右クリックメニューとポップアップから、ページに入れて動かす）
 - `src/entrypoints/page-button.ts`：対応サイトのページの右下に出すボタン（ビルドすると `page-button.js`）。閉じた shadow root に作り、本物の操作（`isTrusted`）だけを受け付けます
 - `src/entrypoints/probe.ts`：手動整理の時にタブへ入れてページを判定する（ビルドすると `probe.js`）
-- `src/entrypoints/popup/`：ポップアップ（高さは 600px までに収める。E2E テストで見張っています）
+- `src/entrypoints/popup/`：ポップアップ（たたんだ形で高さ 600px までに収め、開いて超えた分は全体をスクロールさせる。E2E テストで見張っています）。見た目の決まりごとは `style.css` の先頭にあります
 - `src/entrypoints/options/`：設定の画面（タブで開く。履歴の保存期間・JD2 へ送る設定・JD2 の接続先・済みの記録の書き出し・読み込み・消去）。色と部品はポップアップの `style.css` を使います
 - `src/utils/sites.ts`：JD2 の対応サイトの見分け方。JD2 のプラグインが持っている URL の形（Java の正規表現）を JavaScript のものに直して使います。4,000 以上あるので、形の中に書いてあるドメインで先に絞ります。サイトごとの決まりは書きません（例外は、別のドメインを直す `ALIASES` と、一覧を取れない時の `BUILTIN` だけ。`tests/sites.test.ts`）
 - `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）

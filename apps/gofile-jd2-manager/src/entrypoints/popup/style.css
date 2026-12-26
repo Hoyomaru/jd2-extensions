@@ -10,6 +10,11 @@
    - 結果の文: 「○件を△しました」＋確認できなかった分があればその件数
    - エラーの文: 何が起きたか ＋ 次に何をすればよいか
    - 消す操作: 取り消せないもの・まとめて消すものは、ボタンを2回押して確定する
+   - 札（背景の付いた文字）: 失敗・止まった・手当てが要るときだけ。ふつうの状態は、ただの文字で書く
+   - オン・オフの設定: スイッチ（変えたらすぐ保存する）。チェックボックスは、一覧から選ぶときと、その場の追加のしかたにだけ使う
+   - 飾り: 影・グラデーション・状態を表す点・左端の色の線は使わない。アイコンは Lucide の SVG（絵文字や記号で代わりにしない）
+   - スクロール: 箱の中だけをスクロールさせず、ページ全体でスクロールする
+   - 説明の文: 判断に要る条件と、取り消せない操作の結果だけを書く。くわしい話は docs/ に書く
    - 言葉: 一覧から除く = 外す / 記録を捨てる = 消す / もう一度 = 再試行
    ========================================================================== */
 :root {
@@ -28,6 +33,7 @@
   --danger-soft: #fbe8e6;
   --info: #1f63a8;
   --info-soft: #e5eef8;
+  --track: #7c8793;
   --r-s: 6px;
   --r-m: 8px;
   --r-l: 10px;
@@ -37,7 +43,6 @@
   --fs-l: 15px;
   --font: 'Segoe UI', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --shadow: 0 1px 2px rgba(16, 24, 32, .05), 0 2px 8px rgba(16, 24, 32, .04);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -56,7 +61,7 @@
     --danger-soft: #3d2323;
     --info: #74aef0;
     --info-soft: #1c2c40;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    --track: #66717d;
   }
 }
 
@@ -85,7 +90,7 @@ body {
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-.btn.primary:disabled { opacity: 1; background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
+.btn.primary:disabled { opacity: 1; background: var(--soft); border-color: var(--border); color: var(--muted); }
 .btn.ghost { border-color: transparent; background: none; color: var(--muted); font-weight: 500; padding: 4px 8px; min-height: 28px; }
 .btn.ghost:hover:not(:disabled) { background: var(--soft); color: var(--text); border-color: transparent; }
 .btn.danger-text:hover:not(:disabled) { color: var(--danger); }
@@ -101,11 +106,13 @@ body {
 .chip .n { margin-left: 2px; }
 .chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
 
-.tag { flex: none; font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); }
+/* 手当てが要るものの札（失敗・確かめられなかった・止まっている） */
+.tag { flex: none; font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: 4px; }
 .tag.warn { background: var(--warn-soft); color: var(--warn); }
 .tag.danger { background: var(--danger-soft); color: var(--danger); }
-.tag.ok { background: var(--ok-soft); color: var(--ok); }
-.tag.info { background: var(--info-soft); color: var(--info); }
+
+/* アイコン（Lucide、ISC License。色は文字の色に合わせる） */
+.icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .meter { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; }
 .meter > .fill, .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .25s ease-out; }
@@ -130,44 +137,35 @@ body {
 
 /* ==========================================================================
    ポップアップ
+   たたんだ形で 600px（Chrome のポップアップの上限）に収める。欄や履歴を開いて超えた分は、ポップアップ全体が
+   スクロールする（箱の中だけをスクロールさせない）。どちらも E2E テストで見張っている
    ========================================================================== */
-/* Chrome のポップアップは高さ 600px まで。超える分は、開いている欄の中だけをスクロールさせる（下の .auto[open]） */
-body { width: 380px; max-height: 600px; padding: 14px; background: var(--surface); display: flex; flex-direction: column; }
-body > * { flex: none; }
+body { width: 380px; background: var(--surface); }
+/* 欄は線で区切るだけにして、箱を重ねない */
+body > section, .fold { border-top: 1px solid var(--border); }
+body > section { padding: 12px 14px; }
 
-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
 header h1 { flex: 1; }
-.icon-btn {
-  flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0;
-  border: 0; border-radius: var(--r-s); background: none; color: var(--muted); cursor: pointer;
-}
-.icon-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.icon-btn:hover { background: var(--soft); color: var(--text); }
 h1 { font-size: var(--fs-l); font-weight: 600; margin: 0; }
 h2 { font-size: var(--fs-m); font-weight: 600; margin: 0; }
+.icon-btn {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px;
+  border: 0; border-radius: var(--r-s); background: none; color: var(--muted); cursor: pointer;
+}
+.icon-btn:hover { background: var(--soft); color: var(--text); }
 
-/* 今見ているページ（JD2 の対応サイト）。出ている間は、高さを増やさないよう Gofile のタブの数を隠す */
-.page-card { background: var(--soft); border-radius: var(--r-l); padding: 10px 12px; margin-bottom: 10px; }
-.page-line { display: flex; align-items: center; gap: 10px; }
-.page-line .btn { flex: none; }
-.page-card .name { font-weight: 600; }
-.page-card .result { margin-top: 6px; }
-.page-card .result:empty { display: none; }
-.page-toggle { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-s); color: var(--muted); cursor: pointer; }
+/* 名前と補足を左に、ボタンを右に（今見ているページ・Gofile のタブ） */
+.line { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.line .btn { flex: none; }
+.line .name { font-weight: 600; }
+.info { flex: 1; min-width: 0; }
+.name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { display: block; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-toggle { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-s); cursor: pointer; }
 .page-toggle > span { flex: 1; }
-body:has(#pageCard:not([hidden])) .stats { display: none; }
-/* 知らせが重なって 600px に収まらない時は、整理の欄の中をスクロールする */
-body:has(#pageCard:not([hidden])) .scan { flex: 0 1 auto; min-height: 72px; overflow-y: auto; }
 
-/* 今の状況 */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
-.stat { background: var(--soft); border-radius: var(--r-l); padding: 8px 10px; display: flex; flex-direction: column; }
-.stat .num { font-size: 20px; font-weight: 600; line-height: 1.3; }
-.stat .lbl { font-size: var(--fs-xs); color: var(--muted); }
-.stat.warn .num { color: var(--warn); }
-
-/* 整理 */
-.scan { margin-bottom: 12px; }
+/* 整理の進み具合・結果と、その下に並ぶ知らせ */
 .progress { margin-top: 8px; }
 .fill.indeterminate { width: 30%; animation: slide 1.1s ease-in-out infinite; }
 @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
@@ -177,136 +175,107 @@ body:has(#pageCard:not([hidden])) .scan { flex: 0 1 auto; min-height: 72px; over
 .result:empty { display: none; }
 .retry-again { margin-top: 8px; }
 /* JD2 待ち（たたんで 1 行に。開くと一覧） */
-.jd-box { margin-top: 6px; font-size: var(--fs-s); color: var(--muted); }
-.jd-box > summary { cursor: pointer; }
-.jd-box ul { max-height: 132px; margin-top: 4px; color: var(--text); }
+.jd-box { margin-top: 6px; font-size: var(--fs-s); }
+.jd-box > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+.jd-box > summary::-webkit-details-marker { display: none; }
+.jd-box > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.jd-box ul { margin-top: 4px; }
 .jd-box a { color: inherit; }
 /* 確かめられなかった理由は、最後まで読めるように折り返す */
 .jd-box .meta { white-space: normal; }
 .jd-actions { flex: none; display: flex; flex-wrap: wrap; margin-left: -8px; }
 .item > .jd-actions { margin-left: 0; }
 .jd-actions .btn { min-height: 24px; padding: 2px 8px; font-size: var(--fs-xs); }
-/* 待ち行列やボタンも出ている時は、その分だけ一覧を短くする */
-body:has(#queue:not([hidden])) .jd-box ul, body:has(.retry-again:not([hidden])) .jd-box ul { max-height: 96px; }
-/* 送った結果の文が出ている時も */
-body:has(#jdResult:not(:empty)) .jd-box ul { max-height: 96px; }
-body:has(#jdResult:not(:empty)):has(#queue:not([hidden])) .jd-box ul, body:has(#jdResult:not(:empty)):has(.retry-again:not([hidden])) .jd-box ul { max-height: 56px; }
 .unwatched { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-s); color: var(--warn); }
 .unwatched > span { flex: 1; }
 .unwatched .btn { flex: none; }
-/* 待ち行列（残りがある間だけ出す）。状態は札の色で：開いている = 処理中 / 上限で待つ = 待ち / 一時停止 = それ以外 */
-.queue {
-  display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 4px 4px 10px;
-  border: 1px solid var(--border); border-radius: var(--r-m);
-}
-.queue[hidden] { display: none; }
-.queue-text { flex: 1; min-width: 0; font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.queue-text b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.queue .btn.ghost { flex: none; }
-body:has(#queue:not([hidden])) #log { max-height: 160px; }
-body:has(#queue:not([hidden])):has(.retry-again:not([hidden])) #log { max-height: 116px; }
-body:has(#queue:not([hidden])):has(#retryGaveUp:not([hidden])):has(#gotoPassword:not([hidden])) #log { max-height: 72px; }
-/* ボタンが出ている間は、その分だけ履歴を短くしてポップアップの高さを 600px 以内に保つ */
-body:has(.retry-again:not([hidden])) #log { max-height: 160px; }
-body:has(#retryGaveUp:not([hidden])):has(#gotoPassword:not([hidden])) #log { max-height: 116px; }
+/* 待ち行列（残りがある間だけ出す） */
+.queue { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-s); }
+.queue-state { flex: none; font-weight: 600; }
+.queue-text { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue .btn { flex: none; }
 
-/* 自動処理（たたんで1行に） */
-.auto { border: 1px solid var(--border); border-radius: var(--r-l); margin-bottom: 14px; }
-.auto > summary {
+/* たたんだ欄（自動処理・URL を送る） */
+.fold > summary {
   list-style: none; display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; min-height: 36px; cursor: pointer; border-radius: var(--r-l);
+  padding: 8px 14px; min-height: 40px; cursor: pointer;
 }
-.auto > summary::-webkit-details-marker { display: none; }
-.auto > summary:hover { background: var(--soft); }
-.auto-label { font-weight: 600; flex: none; }
-.auto-summary { flex: 1; min-width: 0; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease-out; }
-.auto[open] .chev { transform: rotate(90deg); }
-.auto[open] > summary { border-bottom: 1px solid var(--border); border-radius: var(--r-l) var(--r-l) 0 0; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:hover { background: var(--soft); }
+.fold > summary:focus-visible { outline-offset: -2px; }
+.fold-label { flex: none; font-weight: 600; }
+.fold-note { flex: 1; min-width: 0; font-size: var(--fs-s); color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chevron { color: var(--muted); transition: transform .15s ease-out; }
+.fold > summary .chevron { margin-left: auto; }
+.fold-note + .chevron { margin-left: 0; }
+details[open] > summary .chevron { transform: rotate(90deg); }
+.fold-body { padding: 0 14px 12px; }
 
-.row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer; }
+/* 1 項目 1 行の設定（ポップアップと設定の画面で共通） */
+.row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+label.row { cursor: pointer; }
 .row + .row { border-top: 1px solid var(--border); }
-.row.static { cursor: default; }
-/* 設定の画面を開く行（自動処理の欄の最後） */
-.link-row {
-  width: 100%; font: inherit; color: inherit; text-align: left;
-  border: 0; border-radius: 0 0 var(--r-l) var(--r-l); background: none; padding-top: 7px; padding-bottom: 7px;
-}
-.link-row:hover { background: var(--soft); }
-.link-row .title { color: var(--muted); font-weight: 400; font-size: var(--fs-s); }
-.link-hint { flex: none; font-size: var(--fs-s); font-weight: 600; color: var(--accent-strong); }
-/* 文の下にボタンを並べる行 */
-.row.stack { flex-wrap: wrap; row-gap: 2px; }
-.row-actions { display: flex; justify-content: flex-end; gap: 2px; width: 100%; margin-right: -8px; }
-.text { flex: 1; display: flex; flex-direction: column; }
+.text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .title { font-weight: 500; }
-.desc { font-size: var(--fs-xs); color: var(--muted); }
+.desc { font-size: var(--fs-s); color: var(--muted); }
 
 .switch {
   appearance: none; flex: none; width: 34px; height: 20px; margin: 0;
-  border-radius: 999px; background: var(--border); position: relative;
-  cursor: pointer; transition: background .15s ease-out;
+  border-radius: 999px; background: var(--track); position: relative;
+  cursor: pointer;
 }
 .switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
-  border-radius: 50%; background: #fff; transition: transform .15s ease-out;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+  border-radius: 50%; background: #fff;
 }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { transform: translateX(14px); }
 
 .select {
   flex: none; font: inherit; font-size: var(--fs-s); color: var(--text);
-  background: var(--soft); border: 1px solid var(--border); border-radius: var(--r-s);
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-s);
   padding: 4px 6px; min-height: 28px; cursor: pointer;
 }
 
-/* URL をまとめて開く */
-.open-body { padding: 10px 12px 12px; }
+/* URL を送る・まとめて開く */
 .textarea {
-  display: block; width: 100%; resize: vertical; min-height: 64px; max-height: 200px;
+  display: block; width: 100%; resize: vertical; min-height: 64px;
   font: var(--fs-s)/1.45 var(--mono); color: var(--text);
-  background: var(--soft); border: 1px solid var(--border); border-radius: var(--r-s); padding: 6px 8px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-s); padding: 6px 8px;
 }
 .open-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
-.open-actions > #collect { margin-left: -8px; }
 .open-buttons { display: flex; gap: 6px; }
-.send-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.send-ask[hidden] { display: none; }
-/* 拾ったリンクのサイト。多い時は中でスクロールする */
-.site-chips { margin-top: 8px; max-height: 62px; overflow-y: auto; }
-.site-chips .chip:hover { color: var(--danger); border-color: var(--danger); }
 .open-count { flex: 1; text-align: right; font-size: var(--fs-s); color: var(--muted); }
 .open-limit { display: flex; align-items: center; gap: 4px; font-size: var(--fs-s); color: var(--muted); }
-/* 自動処理か URL をまとめて開く欄を開いている間は履歴を隠して、ポップアップの高さを 600px 以内に保つ（たためば戻る）。
-   2 つの欄は同時には開かない（main.ts）。高さは E2E テストで見張っている */
-body:has(.auto[open]) .history, body:has(.jd-box[open]:not([hidden])) .history { display: none; }
-/* それでも超える時（再試行・パスワード待ちのボタンが出ている時など）は、開いている欄を縮めて中をスクロールする。
-   見出しは上に残す */
-.auto[open] { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-.auto[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--surface); }
-.auto[open] > summary:hover { background: var(--soft); }
-.open-list { margin-bottom: 14px; }
+.send-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.site-chips { margin-top: 8px; }
+.site-chips .chip { display: inline-flex; align-items: center; gap: 4px; }
+.site-chips .chip .icon { width: 12px; height: 12px; }
+.site-chips .chip:hover { color: var(--danger); border-color: var(--danger); }
 
-/* 履歴。上の欄が多くて 600px に収まらない時は、一覧を縮める */
-.history { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.history > * { flex: none; }
-.history > #log { flex: 0 1 auto; min-height: 20px; }
-.history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.actions { display: flex; gap: 2px; }
-.history .chips { margin-bottom: 6px; }
-
-ul { list-style: none; padding: 0; margin: 0; max-height: 204px; overflow-y: auto; }
-li.item { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-top: 1px solid var(--border); }
+/* 一覧（JD2 待ち・最近閉じたタブ） */
+ul { list-style: none; padding: 0; margin: 0; }
+li.item { border-top: 1px solid var(--border); }
 li.item:first-child { border-top: 0; }
-.info { flex: 1; min-width: 0; }
-.name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.meta { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jd-box li.item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.empty { color: var(--muted); padding: 6px 0; font-size: var(--fs-s); }
+
+.history-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.actions { display: flex; gap: 2px; margin-right: -8px; }
+.history .chips { margin: 4px 0; }
+/* 行全体を押すと開き直す。背景は、ポップアップの端まで付ける */
+.history #log { margin: 0 -14px; }
 .reopen {
-  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
-  border: 0; border-radius: var(--r-s); background: none; color: var(--muted); cursor: pointer;
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 14px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.reopen svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.reopen:hover:not(:disabled) { background: var(--soft); color: var(--accent-strong); }
-.reopen:disabled { opacity: .4; cursor: default; }
-.empty { text-align: center; color: var(--muted); padding: 18px 0; font-size: var(--fs-s); }
+.reopen .icon { color: var(--muted); }
+.reopen:hover { background: var(--soft); }
+.reopen:hover .icon { color: var(--text); }
+.reopen:focus-visible { outline-offset: -2px; }
+.empty { margin: 0 14px; }
+.more { margin-top: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron { transition: none; }
+}

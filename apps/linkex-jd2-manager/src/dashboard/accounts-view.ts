@@ -2,12 +2,20 @@
  * 専用ページの「Linkexのアカウント」の一覧と、概要の上部に出すアカウントの注意。
  * 一覧は Linkex Web版に覚えさせてあるもの（読むだけ）。拡張機能で選べるのは、切り替えに使うかどうかだけ。
  */
-import { expiresAt, type AccountRecord, type AccountWarning, type LinkexAccount } from '../shared/accounts';
+import {
+  combinedTraffic,
+  EXPIRY_WARN_MS,
+  expiresAt,
+  type AccountRecord,
+  type AccountWarning,
+  type LinkexAccount,
+} from '../shared/accounts';
 import { parseAccountCsv } from '../shared/account-import';
 import { formatBytes } from '../shared/files';
 import { send, type AccountsView } from '../shared/messages';
 import { errorText } from '../shared/error-text';
 import { el } from '../ui/dom';
+import { icon } from '../ui/icon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -18,24 +26,29 @@ function when(at: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** 転送量の欄。今のアカウントは /traffic の値、ほかは記録のうち新しいほうを時刻付きで */
-function trafficText(a: LinkexAccount, rec: AccountRecord | undefined, current: { used: number; total: number } | null): string {
-  if (rec?.exhaustedAt !== undefined) return `尽きた（${when(rec.exhaustedAt)}）`;
-  const left = (used: number, total: number) => `残り ${formatBytes(Math.max(0, total - used))} / ${formatBytes(total)}`;
-  if (current) return left(current.used, current.total);
-  if (rec?.lastTraffic) return `${left(rec.lastTraffic.used, rec.lastTraffic.total)}（${when(rec.lastTraffic.at)} 時点）`;
+/** 残り転送量と、それを確かめた日時。今のアカウントは /traffic の値、ほかは記録のうち新しいほう */
+function trafficText(
+  a: LinkexAccount,
+  rec: AccountRecord | undefined,
+  current: { used: number; total: number } | null,
+): { left: string; at: string } {
+  if (rec?.exhaustedAt !== undefined) return { left: '尽きた', at: when(rec.exhaustedAt) };
+  const left = (used: number, total: number) => `${formatBytes(Math.max(0, total - used))} / ${formatBytes(total)}`;
+  if (current) return { left: left(current.used, current.total), at: '今' };
+  if (rec?.lastTraffic) return { left: left(rec.lastTraffic.used, rec.lastTraffic.total), at: when(rec.lastTraffic.at) };
   if (a.cachedTraffic && a.cachedTraffic.total > 0)
-    return `${left(a.cachedTraffic.used, a.cachedTraffic.total)}（Linkexが最後に見た値）`;
-  return '未確認';
+    return { left: left(a.cachedTraffic.used, a.cachedTraffic.total), at: 'Linkexの記録' };
+  return { left: '未確認', at: '' };
 }
 
 function expiryText(a: LinkexAccount): { text: string; warn: boolean } {
   const left = expiresAt(a) - Date.now();
   if (left === -Infinity) return { text: '期限が読めないため使いません', warn: true };
-  if (!Number.isFinite(left)) return { text: '期限 不明', warn: false };
+  if (!Number.isFinite(left)) return { text: '不明', warn: false };
   if (left <= 0) return { text: '期限切れ', warn: true };
   const days = Math.floor(left / (24 * HOUR));
-  return { text: days >= 1 ? `期限まで ${days}日` : `期限まで ${Math.floor(left / HOUR)}時間`, warn: left < 72 * HOUR };
+  const warn = left < EXPIRY_WARN_MS;
+  return { text: `${days >= 1 ? `${days}日` : `${Math.floor(left / HOUR)}時間`}${warn ? '（もうすぐ切れます）' : ''}`, warn };
 }
 
 export function warningText(w: AccountWarning): string {
@@ -53,6 +66,7 @@ export function warningText(w: AccountWarning): string {
 
 export function setupAccountsView() {
   const table = $<HTMLTableElement>('accounts-table');
+  const details = $<HTMLDetailsElement>('accounts');
   const empty = $('accounts-empty');
   const toggle = $<HTMLInputElement>('switch-accounts');
   const warnings = $('account-warnings');
@@ -63,7 +77,6 @@ export function setupAccountsView() {
   const importResult = $('accounts-import-result');
   const showImport = (text: string) => {
     importResult.textContent = text;
-    importResult.hidden = false;
   };
   importButton.addEventListener('click', () => importFile.click());
 
@@ -71,9 +84,10 @@ export function setupAccountsView() {
   const checkAllButton = $<HTMLButtonElement>('accounts-check-traffic');
   /** 確かめて結果を出す。uid が無ければ、今使っていないアカウント全部 */
   async function checkTraffic(button: HTMLButtonElement, uid?: string) {
-    const label = button.textContent;
+    // 一覧の行のボタンは絵だけなので、文字は変えない
+    const label = uid ? null : button.textContent;
     button.disabled = true;
-    button.textContent = '確認中…';
+    if (label !== null) button.textContent = '確認中…';
     try {
       const res = await send({ type: 'accounts.checkTraffic', ...(uid ? { uid } : {}) });
       if (!res.ok) {
@@ -90,7 +104,7 @@ export function setupAccountsView() {
       await refresh();
     } finally {
       button.disabled = false;
-      button.textContent = label;
+      if (label !== null) button.textContent = label;
     }
   }
   checkAllButton.addEventListener('click', () => void checkTraffic(checkAllButton));
@@ -169,20 +183,30 @@ export function setupAccountsView() {
     const tbody = table.tBodies[0];
     if (!s || s.accounts.length === 0) {
       tbody.replaceChildren();
-      table.hidden = true;
+      details.hidden = true;
       empty.hidden = false;
       empty.textContent = s
         ? 'Linkex に覚えさせてあるアカウントがありません'
         : 'Linkexのアカウントを読めませんでした（Linkexにログインしているか確かめてください）';
       return;
     }
-    table.hidden = false;
+    details.hidden = false;
     empty.hidden = true;
+    $('accounts-title').textContent = `アカウントの一覧（${s.accounts.length}件）`;
+    const all = view.switchAccounts ? combinedTraffic(view, currentTraffic, Date.now()) : null;
+    $('accounts-left').textContent = all
+      ? `転送量の残り ${formatBytes(all.totalTraffic - all.usedTraffic)}（確かめた${all.accounts ?? 1}件の合計）`
+      : '';
     const disabled = new Set(view.disabled);
+    // 今使っているアカウントを先頭に出す（ほかは Linkex の並びのまま）
+    const isCurrent = (a: LinkexAccount) => a.uid === s.currentUid;
+    const ordered = [...s.accounts.filter(isCurrent), ...s.accounts.filter((a) => !isCurrent(a))];
     tbody.replaceChildren(
-      ...s.accounts.map((a) => {
+      ...ordered.map((a) => {
         const tr = el('tr');
-        const current = a.uid === s.currentUid;
+        const current = isCurrent(a);
+        // 名前がメールアドレスの前半と同じなら、メールアドレスだけを出す
+        const name = a.email.startsWith(`${a.name}@`) ? a.email : a.name;
 
         const onCell = el('td');
         const label = el('label', 'check');
@@ -197,29 +221,26 @@ export function setupAccountsView() {
             showImport(`${a.name} の設定を保存できませんでした: ${res.error}`);
           }
         });
-        label.append(box, document.createTextNode(a.name));
+        label.append(box, document.createTextNode(name));
+        if (a.email && a.email !== name) label.append(el('span', 'muted', a.email));
+        if (current) label.append(el('span', 'muted', '使用中'));
         onCell.append(label);
-        if (a.email && a.email !== a.name) {
-          onCell.append(el('div', 'muted small-text', a.email));
-        }
 
-        const stateCell = el('td', current ? 'ok' : '', current ? '使用中' : '');
-
-        const trafficCell = el('td', '', trafficText(a, view.records[a.uid], current ? currentTraffic : null));
-        // 今使っているアカウントは画面が自分で /traffic を聞いているので、確認ボタンは出さない
+        const traffic = trafficText(a, view.records[a.uid], current ? currentTraffic : null);
+        const atCell = el('td', 'checked-at muted', traffic.at);
+        // 今使っているアカウントは画面が自分で /traffic を聞いているので、確かめるボタンは出さない
         if (!current) {
-          const check = el('button', 'small', '確認');
+          const check = el('button', 'icon-button');
           check.type = 'button';
+          check.title = '転送量を確かめる';
           check.setAttribute('aria-label', `${a.name} の転送量を確かめる`);
-          check.style.marginLeft = '8px';
+          check.append(icon('refresh-cw'));
           check.addEventListener('click', () => void checkTraffic(check, a.uid));
-          trafficCell.append(check);
+          atCell.append(' ', check);
         }
 
         const expiry = expiryText(a);
-        const expiryCell = el('td', expiry.warn ? 'warn-text' : '', expiry.warn ? `${expiry.text} ⚠` : expiry.text);
-
-        tr.append(onCell, stateCell, trafficCell, expiryCell);
+        tr.append(onCell, el('td', '', traffic.left), atCell, el('td', expiry.warn ? 'warn-text' : '', expiry.text));
         return tr;
       }),
     );

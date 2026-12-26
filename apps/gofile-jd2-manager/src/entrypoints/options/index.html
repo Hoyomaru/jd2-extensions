@@ -8,75 +8,53 @@
 <link rel="stylesheet" href="../popup/style.css">
 <link rel="stylesheet" href="./style.css">
 </head>
-<body>
-  <main class="page">
-    <header>
-      <img src="/icons/icon32.png" alt="" width="20" height="20">
-      <h1>JD2 Link Manager の設定</h1>
-    </header>
-    <p class="lead">自動処理のオン・オフは、ポップアップの「自動処理」で切り替えます。</p>
-
-    <section class="card" aria-labelledby="historyHead">
-      <h2 id="historyHead">最近閉じたタブ</h2>
-      <label class="row">
-        <span class="text">
-          <span class="title">履歴の保存期間</span>
-          <span class="desc">過ぎた「最近閉じたタブ」は自動で消えます</span>
-        </span>
-        <select id="retentionDays" class="select">
-          <option value="1">1日</option>
-          <option value="3">3日</option>
-          <option value="7">7日</option>
-          <option value="30">30日</option>
-          <option value="0">無期限</option>
-        </select>
-      </label>
-    </section>
-
-    <section class="card" aria-labelledby="sitesHead">
-      <h2 id="sitesHead">対応サイトと、ページの中のボタン</h2>
-      <div class="row static import">
-        <span class="text">
-          <span class="title">JD2 の対応サイトの一覧</span>
-          <span class="desc">JD2 のプラグインが対応しているサイトのリンクを送れます。一覧は JD2 から自動で取ります（下の「JD2 のローカル API」を使います）。取れていない間は、Gofile と Bunkr だけ送れます。</span>
-          <span class="import-actions"><button type="button" id="sitesRefresh" class="btn ghost">今すぐ取り直す</button></span>
-          <span class="result" id="sitesResult" aria-live="polite"></span>
-        </span>
+<body class="options">
+  <header>
+    <img src="/icons/icon32.png" alt="" width="20" height="20">
+    <h1>JD2 Link Manager の設定</h1>
+  </header>
+  <main>
+    <section class="group" aria-labelledby="connectHead">
+      <h2 id="connectHead">JD2 との接続</h2>
+      <div class="card">
+      <div class="row field">
+        <label class="title" for="cnlUrl">JD2 の Click'n'Load の接続先</label>
+        <p class="desc">リンクを送るのに使います。ほかの PC の JD2 なら、確かめる時にブラウザが、その PC へのアクセスを聞きます。</p>
+        <div class="input-line">
+          <input type="text" id="cnlUrl" class="select text-input" spellcheck="false" placeholder="http://127.0.0.1:9666">
+          <button type="button" id="cnlCheck" class="btn">つながるか確かめる</button>
+        </div>
+        <p class="result" id="cnlResult" aria-live="polite"></p>
       </div>
-      <label class="row">
-        <span class="text">
-          <span class="title">すべての対応サイトのページに、送るボタンを出す</span>
-          <span class="desc">ページの右下の「JD2 へ送る」を押すだけで、開いているアルバムやファイルを送れます。オンにすると、ブラウザが「すべてのサイト」へのアクセスを聞きます。ボタンを入れるのは、JD2 が中身を読めるページだけです。1 つのサイトだけに出すときは、そのサイトを開いて、ポップアップでオンにしてください</span>
-        </span>
-        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
-        <input type="checkbox" class="switch" role="switch" id="buttonAll">
-      </label>
-      <div class="row static import" id="buttonSites" hidden>
-        <span class="text">
-          <span class="title">サイトごとの設定</span>
-          <ul id="buttonList" class="site-list"></ul>
-        </span>
+      <div class="row field">
+        <label class="title" for="jdApiUrl">JD2 のローカル API の接続先</label>
+        <p class="desc">落とし終えるのを見届けるのに使います。JD2 の詳細設定で「Deprecated Api」をオンにしてください。空にすると見届けず、送れた時点で「済み」にします。</p>
+        <div class="input-line">
+          <input type="text" id="jdApiUrl" class="select text-input" spellcheck="false" placeholder="空なら見届けない（ふつうは http://127.0.0.1:3128）">
+          <button type="button" id="jdCheck" class="btn">つながるか確かめる</button>
+        </div>
+        <p class="result" id="jdResult" aria-live="polite"></p>
+      </div>
+      <div class="row field">
+        <label class="title" for="inboxUrl">リンクの受け口の接続先</label>
+        <p class="desc">iPhone などから送ったリンクを受け取ります。空なら受け取りません（<a href="https://github.com/Hoyomaru/jd2-extensions/tree/main/tools/link-inbox" target="_blank" rel="noopener noreferrer">受け口の入れ方</a>）。</p>
+        <div class="input-line">
+          <input type="text" id="inboxUrl" class="select text-input" spellcheck="false" placeholder="例: http://127.0.0.1:8750">
+          <button type="button" id="inboxCheck" class="btn">つながるか確かめる</button>
+        </div>
+        <p class="result" id="inboxResult" aria-live="polite"></p>
+      </div>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="cnlHead">
+    <section class="group" aria-labelledby="cnlHead">
       <h2 id="cnlHead">JD2 へ送る</h2>
-      <div class="row static import">
-        <span class="text">
-          <span class="title">JD2 の Click'n'Load の接続先</span>
-          <span class="desc">JD2 へ送る時に使います。JD2 の初期値は http://127.0.0.1:9666 です（http:// は省いてもかまいません）。ほかの PC の JD2 のときは「つながるか確かめる」を押すと、その PC へ送る許可を聞きます。</span>
-          <input type="text" id="cnlUrl" class="select text-input" spellcheck="false" placeholder="http://127.0.0.1:9666" aria-label="JD2 の Click'n'Load の接続先">
-          <span class="import-actions"><button type="button" id="cnlCheck" class="btn ghost">つながるか確かめる</button></span>
-          <span class="result" id="cnlResult" aria-live="polite"></span>
-        </span>
-      </div>
-      <div class="row static import">
-        <span class="text">
-          <span class="title">保存先フォルダ</span>
-          <span class="desc">1 行に 1 つ。1 行目が既定です。空なら JD2 の既定の保存先。JD2 が動いている PC 上のフォルダを絶対パスで書きます。中には、Gofile のフォルダ名やアルバム名（JD2 のパッケージ名）ごとにフォルダを作ります。2 つ目からは「保存先などを選んで送る…」で選べます。</span>
-          <textarea id="cnlDirs" class="select text-input dirs" rows="3" spellcheck="false" placeholder="例: D:\Downloads\Gofile" aria-label="保存先フォルダ"></textarea>
-          <span class="result" id="cnlDirsResult" aria-live="polite"></span>
-        </span>
+      <div class="card">
+      <div class="row field">
+        <label class="title" for="cnlDirs">保存先フォルダ</label>
+        <p class="desc">JD2 が動いている PC のフォルダを、1 行に 1 つ、絶対パスで書きます。1 行目が既定で、2 行目からは送る時に選べます。空なら JD2 の既定の保存先です。</p>
+        <textarea id="cnlDirs" class="textarea" rows="2" spellcheck="false" placeholder="例: D:\Downloads\Gofile"></textarea>
+        <p class="result" id="cnlDirsResult" aria-live="polite"></p>
       </div>
       <label class="row">
         <span class="text">
@@ -89,7 +67,7 @@
       <label class="row">
         <span class="text">
           <span class="title">送れたらタブを閉じる</span>
-          <span class="desc">「このフォルダ全体」「このファイル」で送ったとき</span>
+          <span class="desc">「このフォルダ全体」「このファイル」で送った時</span>
         </span>
         <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
         <input type="checkbox" class="switch" role="switch" id="cnlCloseTab">
@@ -97,7 +75,6 @@
       <label class="row">
         <span class="text">
           <span class="title">JD2 が起動したら未送信を自動で送り直す</span>
-          <span class="desc">JD2 につながらなかった送信を取っておき、30 秒ごとに JD2 を確かめます</span>
         </span>
         <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
         <input type="checkbox" class="switch" role="switch" id="cnlAutoResend">
@@ -105,72 +82,73 @@
       <label class="row">
         <span class="text">
           <span class="title">前に送ったものを送るときは確かめる</span>
-          <span class="desc">送信履歴（90 日）に同じ URL・同じフォルダがあるとき</span>
+          <span class="desc">90 日以内に送ったものが対象です</span>
         </span>
         <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
         <input type="checkbox" class="switch" role="switch" id="cnlWarnDup">
       </label>
-    </section>
-
-    <section class="card" aria-labelledby="jdHead">
-      <h2 id="jdHead">JD2 で落とし終えるのを見届ける</h2>
-      <div class="row static import">
-        <span class="text">
-          <span class="title">JD2 のローカル API の接続先</span>
-          <span class="desc">JD2 へ送ったコンテンツは、JD2 で全部落とし終えてから「済み」にします。JD2 の詳細設定で「Deprecated Api」をオンにしてください（ふつうは http://127.0.0.1:3128）。空にするか、JD2 につながらない時は、送れた時にすぐ済みにします。</span>
-          <input type="text" id="jdApiUrl" class="select text-input" spellcheck="false" placeholder="空なら見届けない" aria-label="JD2 のローカル API の接続先">
-          <span class="import-actions"><button type="button" id="jdCheck" class="btn ghost">つながるか確かめる</button></span>
-          <span class="result" id="jdResult" aria-live="polite"></span>
-        </span>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="inboxHead">
-      <h2 id="inboxHead">リンクの受け口（iPhone などから送る）</h2>
-      <div class="row static import">
-        <span class="text">
-          <span class="title">受け口の接続先</span>
-          <span class="desc">この PC で動かす小さなプログラム（受け口）に届いた、Gofile と JD2 の対応サイトのリンクを、1 分ごとに取りに行って JD2 へ送ります。空なら受け取りません。受け口の入れ方は、リポジトリの tools/link-inbox にあります。</span>
-          <input type="text" id="inboxUrl" class="select text-input" spellcheck="false" placeholder="http://127.0.0.1:8750" aria-label="受け口の接続先">
-          <span class="import-actions"><button type="button" id="inboxCheck" class="btn ghost">つながるか確かめる</button></span>
-          <span class="result" id="inboxResult" aria-live="polite"></span>
-        </span>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="notifyHead">
-      <h2 id="notifyHead">通知</h2>
       <label class="row">
         <span class="text">
           <span class="title">JD2 の結果を通知する</span>
-          <span class="desc">JD2 で落とし終えたとき・失敗したとき・落とし終えたのを確かめられなかったとき・未送信を自動で送り直したとき</span>
+          <span class="desc">落とし終えた・失敗した・確かめられなかった・未送信を送り直した時</span>
         </span>
         <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
         <input type="checkbox" class="switch" role="switch" id="notifyJd">
       </label>
+      </div>
     </section>
 
-    <section class="card" aria-labelledby="doneHead">
-      <h2 id="doneHead">ダウンロード済みの記録</h2>
-      <div class="row static stack">
+    <section class="group" aria-labelledby="sitesHead">
+      <h2 id="sitesHead">対応サイトと、ページの中のボタン</h2>
+      <div class="card">
+      <div class="row">
         <span class="text">
-          <span class="title">JD2 で落とし終えたコンテンツ（JD2 へ送ったもの）</span>
-          <span class="desc" id="doneDesc">–</span>
+          <span class="title">JD2 の対応サイトの一覧</span>
+          <span class="desc" id="sitesResult" aria-live="polite">読み込み中…</span>
         </span>
-        <div class="row-actions">
-          <button type="button" id="exportDone" class="btn ghost" title="記録をファイルに保存します（入れ直した時やほかのパソコンで読み込めます）">書き出す</button>
-          <button type="button" id="clearDone" class="btn ghost danger-text" data-confirm="もう一度押すと消します">記録を消す</button>
-        </div>
+        <button type="button" id="sitesRefresh" class="btn">今すぐ取り直す</button>
       </div>
-      <div class="row static import">
+      <label class="row">
         <span class="text">
-          <span class="title">読み込む</span>
-          <span class="desc">「書き出す」で保存したファイル（.json）を選ぶと、今の記録に足します。同じコンテンツは、新しいほうの時刻を残します。</span>
-          <input type="file" id="file" accept=".json,application/json" aria-label="読み込むファイル">
-          <span class="result" id="preview" aria-live="polite"></span>
-          <span class="import-actions"><button type="button" id="go" class="btn primary" disabled>読み込む</button></span>
-          <span class="result" id="result" aria-live="polite"></span>
+          <span class="title">すべての対応サイトのページに、送るボタンを出す</span>
+          <span class="desc">オンにすると、ブラウザが「すべてのサイト」へのアクセスを聞きます。1 つのサイトだけに出すなら、そのサイトでポップアップを開いてオンにします</span>
         </span>
+        <!-- biome-ignore lint/a11y/useAriaPropsForRole: input type="checkbox" はチェックの状態をそのまま switch の状態として伝えるので、aria-checked は書かない -->
+        <input type="checkbox" class="switch" role="switch" id="buttonAll">
+      </label>
+      <div id="buttonSites" hidden>
+        <h3 class="title">サイトごとの設定</h3>
+        <ul id="buttonList"></ul>
+      </div>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="doneHead">
+      <h2 id="doneHead">記録</h2>
+      <div class="card">
+      <label class="row">
+        <span class="text">
+          <span class="title">「最近閉じたタブ」の保存期間</span>
+        </span>
+        <select id="retentionDays" class="select">
+          <option value="1">1日</option>
+          <option value="3">3日</option>
+          <option value="7">7日</option>
+          <option value="30">30日</option>
+          <option value="0">無期限</option>
+        </select>
+      </label>
+      <div class="row field">
+        <span class="title">ダウンロード済みの記録</span>
+        <p class="desc" id="doneDesc">読み込み中…</p>
+        <div class="input-line">
+          <button type="button" id="exportDone" class="btn">書き出す</button>
+          <button type="button" id="importDone" class="btn" title="書き出したファイル（.json）の記録を、今の記録に足します">読み込む</button>
+          <button type="button" id="clearDone" class="btn danger-text" data-confirm="もう一度押すと消します">記録を消す</button>
+          <input type="file" id="file" accept=".json,application/json" aria-label="読み込むファイル" hidden>
+        </div>
+        <p class="result" id="result" aria-live="polite"></p>
+      </div>
       </div>
     </section>
   </main>

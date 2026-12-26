@@ -28,7 +28,7 @@
 | `docs/dev/development.md` | ビルドとテスト |
 | `docs/dev/architecture.md` | しくみ（ファイルごとの役割） |
 | `docs/dev/dependencies.md` | サイトの作りに頼っている所の表と、その点検 |
-| `docs/images/` | 画面の画像。写るデータはすべて作り物にし、名前に版を入れる（`dashboard-2.14.png` なら 2.14 の画面） |
+| `docs/images/` | 画面の画像。写るデータはすべて作り物にし、名前に版を入れる（`dashboard-2.18.png` なら 2.18 の画面） |
 
 ## 準備と確かめ方
 

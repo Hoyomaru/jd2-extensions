@@ -36,7 +36,7 @@
   - メッセージの受け付けは `src/shared/message-guard.ts` で確かめます。共有ページのパネル（Linkexのページの中で動く）からは、パネルが使う種類（追加・開始・一時停止・共有の読み取り・見張りに足すなど）だけを受け、Linkexの呼び出しや設定の書き換えは受けません。裏のページ（`offscreen.html`）は Service Worker からの頼みだけを受けます。ページの通信部品を `import()` で取り出すときは、Linkexの出どころ（https の linkex.io・l2e.click）のスクリプトだけを使います。ログイン切れの判定にページから返すのは、ログイン情報の形と「空かどうか」だけです（値は返しません）
 - **専用ページ**（`dashboard.html`）とポップアップ（`popup.html`）
   - 専用ページは `src/dashboard/`：`dashboard.ts`（タブの切り替え・設定・ダウンロード済みの記録）、`queue-view.ts`（キューと処理ログ）、`watch-view.ts`（見張り）、`tabs-view.ts`（タブ整理）、`accounts-view.ts`（アカウント）、`tools-view.ts`（自己診断と、設定・見張りの書き出し）。ポップアップは `src/popup/popup.ts`
-  - 画面の共通部品は `src/ui/` に置きます。要素の作り方・進み具合のバー・キー付きの一覧の差分描画は `dom.ts`（使い回すかの決め方は `src/shared/reconcile.ts`）、開け閉めできるまとまりは `disclosure.ts`（開閉はボタン（`aria-expanded`）で行い、操作のボタンは見出しのボタンの外に並べます）
+  - 画面の共通部品は `src/ui/` に置きます。要素の作り方・進み具合のバー・キー付きの一覧の差分描画は `dom.ts`（使い回すかの決め方は `src/shared/reconcile.ts`）、開け閉めできるまとまりは `disclosure.ts`（開閉はボタン（`aria-expanded`）で行い、操作のボタンは見出しのボタンの外に並べます）、アイコンは `icon.ts`（Lucide の SVG）。見た目の決まりごとは `style.css` の先頭にあります
   - キューの一覧は、変わった行だけ作り直します（キューは処理中に何度も変わるので、選んでいたボタンやスクロールの位置を保つため）。共有の開閉は、利用者が開け閉めしたものだけ覚えます
 - **共有ページのパネル**（`src/content/share-page.ts`）：Shadow DOM の中に描くので、Linkexの画面を崩しません。このファイルはパネルの組み立てと、URL が変わったときの付け直しだけを持ちます
   - `share-panel-style.ts`：アイコンと CSS。`share-panel-context.ts`：部品どうしで使う共通の道具の形

@@ -11,6 +11,11 @@
    - 結果の文: 「○件を△しました」＋確認できなかった分があればその件数
    - エラーの文: 何が起きたか ＋ 次に何をすればよいか
    - 消す操作: 取り消せないもの・まとめて消すものは、ボタンを2回押して確定する
+   - 札（背景の付いた文字）: 失敗・止まった・手当てが要るときだけ。ふつうの状態は、ただの文字で書く
+   - オン・オフの設定: スイッチ（変えたらすぐ保存する）。チェックボックスは、一覧から選ぶときと、その場の追加のしかたにだけ使う
+   - 飾り: 影・グラデーション・状態を表す点・左端の色の線は使わない。アイコンは Lucide の SVG（絵文字や記号で代わりにしない）
+   - スクロール: 箱の中だけをスクロールさせず、ページ全体でスクロールする
+   - 説明の文: 判断に要る条件と、取り消せない操作の結果だけを書く。くわしい話は docs/ に書く
    - 言葉: 一覧から除く = 外す / 記録を捨てる = 消す / もう一度 = 再試行
    ========================================================================== */
 :root {
@@ -29,6 +34,7 @@
   --danger-soft: #fbe8e6;
   --info: #1f63a8;
   --info-soft: #e5eef8;
+  --track: #7c8793;
   --r-s: 6px;
   --r-m: 8px;
   --r-l: 10px;
@@ -38,7 +44,6 @@
   --fs-l: 15px;
   --font: 'Segoe UI', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --shadow: 0 1px 2px rgba(16, 24, 32, .05), 0 2px 8px rgba(16, 24, 32, .04);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -57,7 +62,7 @@
     --danger-soft: #3d2323;
     --info: #74aef0;
     --info-soft: #1c2c40;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    --track: #66717d;
   }
 }
 
@@ -68,10 +73,6 @@
   --accent-strong: #0a6b51;
   --accent-soft: #e0f2eb;
   --on-accent: #ffffff;
-  /* 前の名前（このリポジトリの中だけで使う） */
-  --panel: var(--surface);
-  --warn-bg: var(--warn-soft);
-  --accent-text: var(--on-accent);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -101,9 +102,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 15px; margin: 0 0 12px; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 15px; margin: 0; }
 
+/* ---------- ボタン ---------- */
 button {
   font: inherit;
   font-weight: 600;
@@ -122,14 +124,31 @@ button {
 button:disabled { opacity: 0.5; cursor: default; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button.primary:disabled { opacity: 1; background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
+button.primary:disabled { opacity: 1; background: var(--soft); border-color: var(--border); color: var(--muted); }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.danger { color: var(--danger); border-color: var(--danger); }
+button.danger { color: var(--danger); }
+button.danger:hover:not(:disabled) { border-color: var(--danger); }
 button.armed, button.armed:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 button.small { min-height: 28px; padding: 3px 10px; font-size: var(--fs-s); }
-input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+/* 絵だけの小さなボタン（aria-label と title を必ず付ける） */
+button.icon-button { width: 28px; min-height: 28px; padding: 0; border-color: transparent; background: none; color: var(--muted); }
+button.icon-button:hover:not(:disabled) { background: var(--soft); border-color: transparent; color: var(--text); }
 
-input[type='text'], input[type='password'], input[type='number'], input[type='search'], textarea {
+/* ---------- 入力 ---------- */
+input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+input[type='checkbox'].switch {
+  appearance: none; flex: none; position: relative; width: 34px; height: 20px;
+  border-radius: 999px; background: var(--track); cursor: pointer;
+}
+input[type='checkbox'].switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #fff;
+}
+input[type='checkbox'].switch:checked { background: var(--accent); }
+input[type='checkbox'].switch:checked::after { transform: translateX(14px); }
+input[type='checkbox'].switch:disabled { opacity: 0.5; cursor: default; }
+
+input[type='text'], input[type='number'], input[type='search'], textarea {
   font: inherit;
   width: 100%;
   padding: 6px 8px;
@@ -138,107 +157,72 @@ input[type='text'], input[type='password'], input[type='number'], input[type='se
   background: var(--bg);
   color: var(--text);
 }
-textarea { resize: vertical; }
+textarea { display: block; resize: vertical; }
 
+/* ---------- 並べ方と文字 ---------- */
 .panel {
-  background: var(--panel);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-l);
   padding: 16px;
-  box-shadow: var(--shadow);
 }
-
-.muted { color: var(--muted); }
-.small { font-size: 12px; }
-.mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.brand { display: inline-flex; align-items: center; gap: 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.hint { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+.muted { color: var(--muted); }
+.small { font-size: var(--fs-s); }
+.hint { color: var(--muted); font-size: var(--fs-s); margin: 0; }
 .ok { color: var(--ok); }
 .ng { color: var(--danger); }
-.note { background: var(--warn-soft); border-radius: var(--r-s); padding: 8px 10px; font-size: 13px; }
+.warn-text { color: var(--warn); }
 
+/* ---------- アイコン（Lucide、ISC License。色は文字の色に合わせる） ---------- */
+.icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chevron { color: var(--muted); transition: transform .15s ease-out; }
+
+/* ---------- 進み具合 ---------- */
 .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-top: 4px; }
 .meter > div { height: 100%; background: var(--accent); transition: width .4s; }
-.meter.big { height: 10px; border-radius: 5px; margin: 10px 0 8px; }
 .meter.info > div { background: var(--info); }
-.meter.warn > div { background: var(--warn); }
-.meter.ng > div { background: var(--danger); }
+.percent { font-size: 20px; font-weight: 700; line-height: 1.2; }
+/* 割合・件数・大きさを1行に並べる */
+.progress-line { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; }
+/* 速度・残り時間や、状態ごとの件数 */
+.facts { display: flex; gap: 2px 16px; flex-wrap: wrap; color: var(--muted); font-size: var(--fs-s); }
+.facts b { color: var(--text); font-weight: 600; }
+.facts .c-error, .facts .c-error b { color: var(--danger); }
+.facts a.c-error { text-decoration: underline; text-underline-offset: 3px; }
 
-/* 状態を表す小さな札 */
-.pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: var(--soft); color: var(--muted); white-space: nowrap;
-}
-.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.pill.running { background: var(--info-soft); color: var(--info); }
-.pill.waiting { background: var(--warn-soft); color: var(--warn); }
-.pill.error { background: var(--danger-soft); color: var(--danger); }
+/* 見積もり。足りないときだけ背景を付ける */
+.estimate { font-size: var(--fs-s); color: var(--muted); }
+.estimate-main { color: var(--text); }
+.estimate.warn { padding: 8px 10px; border-radius: var(--r-s); background: var(--warn-soft); }
+.estimate.warn .estimate-sub { color: var(--warn); }
 
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: 1px; }
-.dot.ok { background: var(--ok); }
-.dot.ng { background: var(--danger); }
+/* 処理の状態。止まった・問題があるときだけ札にする */
+.pill { flex: none; font-size: var(--fs-s); font-weight: 600; white-space: nowrap; }
+.pill.error { padding: 1px 8px; border-radius: 4px; background: var(--danger-soft); color: var(--danger); }
 
+/* 手当てが要るものの数（失敗・まだ選んでいない新着） */
 .badge {
-  display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  min-width: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--danger); color: var(--surface); font-size: 11px; line-height: 18px; text-align: center; font-weight: 600;
 }
+.badge.info { background: var(--info); }
 
+/* ---------- 絞り込み ---------- */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border-radius: 999px; min-height: 28px; padding: 3px 12px; font-size: var(--fs-s); font-weight: 500; color: var(--muted); }
 .chip:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
-.chip .n { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
-.chip.active .n { color: inherit; }
 
+/* ---------- 表 ---------- */
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { font-weight: 600; color: var(--muted); font-size: 12px; }
-td.actions { white-space: nowrap; text-align: right; }
-/* biome-ignore lint/style/noDescendingSpecificity: 表の中のボタンの間隔だけを足す（上の button の規則と同じ性質は書かないので、順番に関係なく効く） */
-td.actions button { margin-left: 4px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { font-weight: 600; color: var(--muted); font-size: var(--fs-s); }
 
-.brand { display: inline-flex; align-items: center; gap: 8px; }
-
-/* ---------- カード・数字の札 ---------- */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-l); padding: 10px 12px; box-shadow: var(--shadow); }
-
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
-.tile { background: var(--soft); border-radius: var(--r-m); padding: 6px 8px; display: flex; flex-direction: column; min-width: 0; }
-.tile .label { color: var(--muted); font-size: var(--fs-xs); }
-.tile .value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* 件数の内訳（処理中・待ち・完了・失敗） */
-.counts { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
-.counts > * { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
-.counts > *::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.counts b { color: var(--text); font-weight: 600; }
-.counts .c-active { color: var(--info); }
-.counts .c-done { color: var(--ok); }
-.counts .c-error { color: var(--danger); }
-.counts a.c-error { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-.counts a.c-error:hover { text-decoration-thickness: 2px; }
-
-/* 見積もり */
-.estimate { border-radius: var(--r-l); padding: 10px 12px; background: var(--info-soft); }
-.estimate.warn { background: var(--warn-soft); }
-.estimate.ok { background: var(--ok-soft); }
-.estimate-main { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
-.estimate-sub { font-size: 12px; margin-top: 2px; }
-.estimate-sub:empty { display: none; }
-.estimate.warn .estimate-sub { color: var(--warn); }
-.estimate.ok .estimate-sub { color: var(--ok); }
-.estimate.ok .estimate-main { color: var(--ok); }
-
-/* 開始・一時停止の印 */
-button.big { padding: 7px 14px; font-weight: 600; }
-button[data-icon]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; vertical-align: -1px; background: currentColor; }
-button[data-icon='play']::before { clip-path: polygon(10% 0, 100% 50%, 10% 100%); }
-button[data-icon='pause']::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 100%, 0 0, 65% 0, 100% 0, 100% 100%, 65% 100%, 65% 0); }
-
-/* 動きを減らす設定のときは、バーの伸び縮みや開閉の動きを止める */
+/* 動きを減らす設定のときは、伸び縮みや開閉の動きを止める */
 @media (prefers-reduced-motion: reduce) {
-  .meter > div { transition: none; }
+  .meter > div, .chevron { transition: none; }
 }

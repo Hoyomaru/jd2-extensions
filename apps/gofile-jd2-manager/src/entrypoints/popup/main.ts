@@ -33,10 +33,10 @@ import { contentKey, createSites, GOFILE_SITE, nameFromPageTitle, type PluginPat
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
 const REASON: Record<string, string> = { notFound: '不存在', duplicate: '重複', done: '済み', sent: '送信' };
-// 理由ごとの札の色（共通の状態色。不存在は注意、重複・済み・送信は目立たせない）
-const REASON_TONE: Record<string, string> = { notFound: 'warn', duplicate: '', done: '', sent: '' };
+// アイコン（Lucide の rotate-cw と x。ISC License）
 const REOPEN_ICON =
-  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5v3h-3"/></svg>';
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+const REMOVE_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 
 // id の要素を取る。HTML にない id を書いたら、すぐ気づけるよう例外にする
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -67,14 +67,19 @@ function relTime(at: number): string {
 }
 
 // ---- 現在の状況 ----
+let gofileTabs = 0;
 async function refreshStatus(): Promise<void> {
   const st = (await browser.runtime.sendMessage({ type: 'status' }).catch(() => null)) as Status | null;
   if (!st) return;
-  $('statTotal').textContent = String(st.total);
-  $('statDup').textContent = String(st.duplicates);
-  $('statSleep').textContent = String(st.sleeping);
-  $('statDup').parentElement?.classList.toggle('warn', st.duplicates > 0);
-  $('statRetry').textContent = String(st.retrying);
+  $('statTotal').textContent = st.total ? `Gofile のタブ ${st.total}` : 'Gofile のタブは開いていません';
+  $('statDetail').textContent = [
+    st.duplicates && `重複 ${st.duplicates}`,
+    st.sleeping && `未読み込み ${st.sleeping}`,
+    st.retrying && `再試行待ち ${st.retrying}`,
+  ]
+    .filter(Boolean)
+    .join('・');
+  gofileTabs = st.total;
   const again = button('retryGaveUp');
   again.hidden = !st.gaveUp;
   again.textContent = `再試行を中止した ${st.gaveUp} タブをもう一度試す`;
@@ -95,18 +100,19 @@ const shortId = (id: string) => id.replace(/^https?:\/\/(www\.)?/, '');
 interface JdRow {
   id: string;
   name?: string;
-  tag: string;
-  tone: string;
+  // JD2 での様子。手当てが要るもの（tone がある）だけ札にし、ほかは補足の行に書く
+  state: string;
+  tone: '' | 'warn' | 'danger';
   meta: string;
   // 手を付けたほうがよいもの（もう一度送る・済みにするを出す）
   trouble: boolean;
 }
-function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
+function jdRow({ id, name, state, tone, meta, trouble }: JdRow): HTMLLIElement {
   const li = document.createElement('li');
   li.className = 'item';
   const label = document.createElement('span');
-  label.className = `tag ${tone}`.trim();
-  label.textContent = tag;
+  label.className = `tag ${tone}`;
+  label.textContent = state;
   const info = document.createElement('div');
   info.className = 'info';
   const nameEl = document.createElement('div');
@@ -119,7 +125,7 @@ function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
   nameEl.append(link);
   const metaEl = document.createElement('div');
   metaEl.className = 'meta';
-  metaEl.textContent = `${name ? `${shortId(id)} · ` : ''}${meta}`;
+  metaEl.textContent = [...(name ? [shortId(id)] : []), ...(tone ? [] : [state]), meta].join(' · ');
   metaEl.title = metaEl.textContent;
   info.append(nameEl, metaEl);
 
@@ -152,7 +158,8 @@ function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
   confirmTwice(forget, () => browser.runtime.sendMessage({ type: 'jdForget', id }).catch(() => {}));
   actions.append(forget);
   if (trouble) info.append(actions);
-  li.append(label, info);
+  if (tone) li.append(label);
+  li.append(info);
   if (!trouble) li.append(actions);
   return li;
 }
@@ -201,7 +208,7 @@ async function renderPending(): Promise<void> {
       jdRow({
         id,
         ...(e.name ? { name: e.name } : {}),
-        tag: '未確認',
+        state: '未確認',
         tone: 'danger',
         meta: `${relTime(e.at)} · ${DROP_TEXT[e.why] ?? ''}`,
         trouble: true,
@@ -211,7 +218,7 @@ async function renderPending(): Promise<void> {
       jdRow({
         id,
         ...(e.name ? { name: e.name } : {}),
-        tag: PENDING_LABELS[e.state ?? 'looking'],
+        state: PENDING_LABELS[e.state ?? 'looking'],
         tone: e.state === 'failed' ? 'danger' : e.state === 'held' ? 'warn' : '',
         meta: `${relTime(e.resentAt ?? e.sentAt)}に送信`,
         trouble: e.state === 'failed',
@@ -251,6 +258,9 @@ async function renderPage(): Promise<void> {
   $('pageName').title = url;
   showMeta(priorSends([url], validHistory(sendHistory), keyOf)[0]?.at);
   $('pageCard').hidden = false;
+  // このページを送るボタンだけを目立たせる
+  button('scan').classList.remove('primary');
+  renderLog(); // 履歴の初めの件数を減らす
 
   const send = button('pageSend');
   let prior: 'ask' | 'send' = 'ask';
@@ -302,7 +312,7 @@ confirmTwice(button('unsentClear'), () => {
 });
 
 // ---- 待ち行列 ----
-// 残りがある間だけ出す。状態の札：開いています（処理中）・待っています（上限に達した）・一時停止中
+// 残りがある間だけ出す。状態：開いています（処理中）・待っています（上限に達した）・一時停止中
 let queuePaused = false;
 // 「開いています」から「待っています」に変わる時は storage が変わらない（タブの数で決まる）ので、
 // 残りがある間は QUEUE_POLL ごとに状況を取り直す
@@ -317,10 +327,7 @@ function showQueue(q: QueueStatus | undefined): void {
   } else queuePoll ??= setInterval(refreshStatus, QUEUE_POLL);
   if (!q?.remaining) return;
   queuePaused = q.paused;
-  const [label, tone] = q.paused ? ['一時停止中', ''] : q.waiting ? ['待っています', 'warn'] : ['開いています', 'info'];
-  const state = $('queueState');
-  state.className = `tag ${tone}`;
-  state.textContent = label;
+  $('queueState').textContent = q.paused ? '一時停止中' : q.waiting ? '待っています' : '開いています';
   const text = $('queueText');
   text.textContent = `残り ${q.remaining} 件${q.limit ? ` · 上限 ${q.limit} タブ` : ''}`;
   text.title = q.paused
@@ -332,8 +339,8 @@ function showQueue(q: QueueStatus | undefined): void {
 }
 
 function showProgress(scan: Progress | null): void {
-  button('scan').disabled = !!scan;
-  button('scan').textContent = scan ? '整理中…' : 'Gofile のタブを今すぐ整理';
+  button('scan').disabled = !!scan || !gofileTabs;
+  button('scan').textContent = scan ? '整理中…' : '今すぐ整理';
   $('progress').hidden = !scan;
   $('result').hidden = !!scan;
   if (!scan) return;
@@ -373,18 +380,34 @@ function showResult(r: ScanResult | undefined): void {
 // ---- 履歴 ----
 // 不存在タブのタイトルは "Content not found · Gofile" なので、意味のある時だけ表示する
 const displayName = (e: LogEntry) => nameFromTitle(e.title);
+// 初めに出す件数。残りは「ほか ○ 件を表示」を押すと出す（ポップアップをたたんだ形で 600px に収めるため。
+// 今見ているページの欄が出ている間は、その分だけ減らす）。残りが 1 件なら、ボタンの代わりにそのまま出す
+let showAllLog = false;
+function firstCount(total: number): number {
+  const first = $('pageCard').hidden ? 5 : 3;
+  return showAllLog || total <= first + 1 ? total : first;
+}
 
 function renderLog(): void {
-  const counts: Record<string, number> = { all: log.length, notFound: 0, duplicate: 0, done: 0 };
-  for (const e of log) counts[e.reason] = (counts[e.reason] || 0) + 1;
-  $('cntAll').textContent = String(counts.all);
-  $('cntNotFound').textContent = String(counts.notFound);
-  $('cntDuplicate').textContent = String(counts.duplicate);
-  $('cntDone').textContent = String(counts.done);
+  const counts: Record<string, number> = { all: log.length };
+  for (const e of log) counts[e.reason] = (counts[e.reason] ?? 0) + 1;
+  // 絞り込みは、理由が 2 つ以上ある時だけ出す。0 件の札は出さない（選んでいるものは残す）
+  $('logFilters').hidden = Object.keys(counts).length <= 2 && filter === 'all';
+  for (const chip of document.querySelectorAll<HTMLButtonElement>('#logFilters .chip')) {
+    const key = chip.dataset.filter ?? 'all';
+    const n = counts[key] ?? 0;
+    chip.hidden = !n && key !== filter && key !== 'all';
+    const label = chip.querySelector('.n');
+    if (label) label.textContent = String(n);
+  }
 
   const items = visibleEntries();
-  button('clear').disabled = !log.length;
+  $('logActions').hidden = !log.length;
   button('reopenAll').disabled = !items.length;
+  const shown = items.slice(0, firstCount(items.length));
+  const more = button('logMore');
+  more.hidden = shown.length === items.length;
+  more.textContent = `ほか ${items.length - shown.length} 件を表示`;
 
   const ul = $('log');
   ul.textContent = '';
@@ -395,46 +418,42 @@ function renderLog(): void {
     ul.append(li);
     return;
   }
-  for (const e of items) {
+  for (const e of shown) {
     const id = e.contentId || contentIdFromUrl(e.url) || e.url;
     const name = displayName(e);
 
     const li = document.createElement('li');
     li.className = 'item';
-    li.title = e.url;
+    // 行全体を押すと開き直す
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'reopen';
+    btn.innerHTML = REOPEN_ICON;
+    btn.title = `開き直す（同じタブが開いていればそこへ移動）\n${e.url}`;
+    btn.addEventListener('click', () => reopen([e], true));
 
-    const tag = document.createElement('span');
-    tag.className = `tag ${REASON_TONE[e.reason] || ''}`;
-    tag.textContent = REASON[e.reason] || e.reason;
-
-    const info = document.createElement('div');
+    const info = document.createElement('span');
     info.className = 'info';
-    const nameEl = document.createElement('div');
+    const nameEl = document.createElement('span');
     nameEl.className = 'name';
     nameEl.textContent = name || id;
-    const meta = document.createElement('div');
+    const meta = document.createElement('span');
     meta.className = 'meta';
     // 30 秒ごとに時刻の文字だけを書き換えられるよう、前に付ける文と時刻を持たせておく（refreshTimes）
-    meta.dataset.prefix = name ? `${id} · ` : '';
+    meta.dataset.prefix = `${name ? `${id} · ` : ''}${REASON[e.reason] || e.reason} · `;
     meta.dataset.at = String(e.at);
     meta.textContent = meta.dataset.prefix + relTime(e.at);
     info.append(nameEl, meta);
 
-    const btn = document.createElement('button');
-    btn.className = 'reopen';
-    btn.innerHTML = REOPEN_ICON;
-    btn.title = '開き直す（同じタブが開いていればそこへ移動）';
-    btn.setAttribute('aria-label', `${name || id} を開き直す`);
-    btn.addEventListener('click', () => reopen([e], true));
-
-    li.append(tag, info, btn);
+    btn.prepend(info);
+    li.append(btn);
     ul.append(li);
   }
 }
 
 const visibleEntries = () => (filter === 'all' ? log : log.filter((e) => e.reason === filter));
 
-// 「○分前」の表示を新しくする。一覧を作り直すと、↻ にあてていたフォーカスやスクロールが外れるので、
+// 「○分前」の表示を新しくする。一覧を作り直すと、行にあてていたフォーカスが外れるので、
 // 保存期間を過ぎて外れる履歴がある時だけ作り直し、それ以外は時刻の文字だけを書き換える
 function refreshTimes(): void {
   const before = log.length;
@@ -448,7 +467,7 @@ function refreshTimes(): void {
   }
 }
 
-// 開き直す。実際の処理は background が行う（↻ はすぐ開いてそのタブへ移る。
+// 開き直す。実際の処理は background が行う（行を押すとすぐ開いてそのタブへ移る。
 // 「すべて開く」は待ち行列に入れ、間隔をあけて後ろで開く。ポップアップを閉じても続く）。
 const reopen = (entries: LogEntry[], focus: boolean) =>
   browser.runtime.sendMessage({ type: 'reopen', entries, focus }).catch(() => {});
@@ -462,13 +481,14 @@ const SWITCH_LABELS: Record<SwitchKey, string> = {
 };
 function renderAutoSummary(): void {
   const on = SWITCHES.filter((k) => $<HTMLInputElement>(k).checked).map((k) => SWITCH_LABELS[k]);
-  $('autoSummary').textContent = on.length ? `${on.join('・')} オン` : 'すべてオフ';
+  $('autoSummary').textContent =
+    on.length === SWITCHES.length ? 'すべてオン' : on.length ? `${on.join('・')}だけオン` : 'すべてオフ';
 }
 
 // ---- 初期化 ----
 async function init(): Promise<void> {
   // 回数は utils/settings.ts の RETRY_MAX に合わせる（HTML の文は読み込み前の仮の表示）
-  $('retryDesc').textContent = `間隔をあけて最大${RETRY_MAX}回まで。タブは閉じません`;
+  $('retryDesc').textContent = `間隔をあけて最大 ${RETRY_MAX} 回まで`;
   const s = (await browser.storage.sync.get(DEFAULTS)) as Settings;
   for (const key of SWITCHES) {
     const sw = $<HTMLInputElement>(key);
@@ -545,8 +565,8 @@ async function init(): Promise<void> {
 }
 
 // ---- たたんだ欄（自動処理・URL を送る・まとめて開く・JD2 待ち）----
-// ポップアップの高さ（最大 600px）に収めるため、開くのは一度に 1 つだけにする（1 つを開くとほかを閉じる）。
-// 開いている間は履歴を隠す（style.css）。開き具合は覚えておき、ポップアップを開き直しても同じ形で出す。
+// 開くのは一度に 1 つだけにする（1 つを開くとほかを閉じる）。長くなった分は、ポップアップ全体がスクロールする。
+// 開き具合は覚えておき、ポップアップを開き直しても同じ形で出す。
 // 覚えておけなくても（プライベートウィンドウなど）動きは変わらないので、失敗は無視する
 const PANELS = ['auto', 'openBox', 'jdBox'];
 for (const id of PANELS) {
@@ -568,10 +588,17 @@ try {
   /* 覚えていない形で出す */
 }
 
-document.querySelectorAll<HTMLButtonElement>('.chip').forEach((chip) => {
+button('logMore').addEventListener('click', () => {
+  // ボタンが消えるので、続きの最初の行へフォーカスを移す
+  const next = firstCount(visibleEntries().length);
+  showAllLog = true;
+  renderLog();
+  document.querySelectorAll<HTMLButtonElement>('#log .reopen')[next]?.focus({ preventScroll: true });
+});
+document.querySelectorAll<HTMLButtonElement>('#logFilters .chip').forEach((chip) => {
   chip.addEventListener('click', () => {
     filter = (chip.dataset.filter ?? 'all') as Filter;
-    document.querySelectorAll('.chip').forEach((c) => {
+    document.querySelectorAll('#logFilters .chip').forEach((c) => {
       c.classList.toggle('active', c === chip);
       c.setAttribute('aria-pressed', String(c === chip));
     });
@@ -635,7 +662,8 @@ function renderSiteChips(urls: string[]): void {
       chip.type = 'button';
       chip.className = 'chip';
       const label = site === 'http links' ? 'ファイル' : site;
-      chip.textContent = `${label} ${n} ×`;
+      chip.textContent = `${label} ${n}`;
+      chip.insertAdjacentHTML('beforeend', REMOVE_ICON);
       chip.title = `${label} の ${n} 件を欄から外す`;
       chip.addEventListener('click', () => {
         openText.value = urls.filter((u) => siteOf(u) !== site).join('\n');
@@ -775,7 +803,6 @@ const openOptions = () => {
   browser.runtime.openOptionsPage().catch(() => {});
 };
 button('openOptions').addEventListener('click', openOptions);
-button('moreSettings').addEventListener('click', openOptions);
 button('unwatchedOptions').addEventListener('click', openOptions);
 
 init();

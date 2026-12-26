@@ -275,7 +275,7 @@ test('JD2 で止まった件・失敗した件だけに絞り込み、止まっ�
     location.hash = 'queue-error';
   });
   await expect(dashboard.locator('#filters .chip.active')).toContainText('失敗');
-  await expect(dashboard.locator('#queue-empty')).toHaveText('条件に合うファイルはありません。');
+  await expect(dashboard.locator('#queue-empty')).toHaveText('条件に合うファイルはありません');
   expect(new URL(dashboard.url()).hash).toBe('#queue');
 });
 
@@ -300,21 +300,69 @@ test('自己診断の結果を出し、設定と見張りを書き出して、�
   await expect(lines).not.toContainText('アカウントA');
   await expect(dashboard.locator('#diagnose-copy')).toBeVisible();
 
+  // 数の欄は、離れたときに保存する
   const max = dashboard.locator('[name="maxDownloads"]');
+  const saved = async () => (await dashboard.evaluate(() => chrome.storage.local.get('settings'))).settings;
   await max.fill('7');
-  await dashboard.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dashboard.locator('#settings-saved')).toHaveText('保存しました');
+  await max.blur();
+  await expect.poll(async () => (await saved()).maxDownloads).toBe(7);
   const [download] = await Promise.all([dashboard.waitForEvent('download'), dashboard.locator('#config-export').click()]);
   const file = await download.path();
 
   await max.fill('2');
-  await dashboard.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dashboard.locator('#settings-saved')).toHaveText('保存しました');
+  await max.blur();
+  await expect.poll(async () => (await saved()).maxDownloads).toBe(2);
   await dashboard.evaluate(() => chrome.storage.local.set({ watches: [] }));
   await dashboard.locator('#config-import-file').setInputFiles(file);
   await expect(dashboard.locator('#config-result')).toContainText('見張りを 1件足しました');
   await expect(max).toHaveValue('7');
   expect(jd2.rejected()).toBe(0);
+});
+
+test('設定は変えたらすぐ保存する。範囲の外の数は丸め、呼べない接続先は保存せず、ファイルを消す設定は確かめてからオンにする', async ({
+  linkex,
+  dashboard,
+}) => {
+  linkex.addAccount('u1', 'アカウントA');
+  await dashboard.locator('[data-tab="settings"]').click();
+  const saved = async (key) => (await dashboard.evaluate(() => chrome.storage.local.get('settings'))).settings[key];
+  const row = (name) => dashboard.locator('.setting', { has: dashboard.locator(`[name="${name}"]`) });
+  const field = (name) => dashboard.locator(`[name="${name}"]`);
+  // 読み込み終わる（保存してある値が入る）まで待つ
+  await expect(field('maxDownloads')).toHaveValue('3');
+
+  await field('maxDownloads').fill('99');
+  await field('maxDownloads').blur();
+  await expect(field('maxDownloads')).toHaveValue('16');
+  await expect(row('maxDownloads')).toContainText('16にして保存しました');
+  expect(await saved('maxDownloads')).toBe(16);
+
+  const before = await saved('jdUrl');
+  await field('jdUrl').fill('http://192.168.0.2:3128');
+  await dashboard.locator('#jd-test').click();
+  await expect(row('jdUrl')).toContainText('保存していません');
+  expect(await saved('jdUrl')).toBe(before);
+  await field('jdUrl').fill(before);
+  await dashboard.locator('#jd-test').click();
+  await expect(row('jdUrl')).toContainText('接続できました（JD2 ビルド 48637）');
+
+  // ほかの設定がオフの間は効かない設定を、押せなくする
+  await field('notifications').click();
+  await expect(field('notifyEachShare')).toBeDisabled();
+  await expect.poll(() => saved('notifications')).toBe(false);
+
+  await field('cleanupLeftovers').click();
+  await expect(field('cleanupLeftovers')).not.toBeChecked();
+  await dashboard.locator('#cleanup-no').click();
+  await expect(dashboard.locator('#cleanup-confirm')).toBeHidden();
+  expect(await saved('cleanupLeftovers')).toBe(false);
+  await field('cleanupLeftovers').click();
+  await dashboard.locator('#cleanup-yes').click();
+  await expect(field('cleanupLeftovers')).toBeChecked();
+  await expect.poll(() => saved('cleanupLeftovers')).toBe(true);
+  // オフにするときは確かめない
+  await field('cleanupLeftovers').click();
+  await expect.poll(() => saved('cleanupLeftovers')).toBe(false);
 });
 
 test('受け口に届いた共有リンクを取りに行き、キューに足して開始し、結果を受け口に返す', async ({ linkex, jd2, dashboard }) => {
@@ -325,9 +373,9 @@ test('受け口に届いた共有リンクを取りに行き、キューに足�
     expect(await inbox.send(`見て ${SHARE_URL}`)).toBe('受け取りました：Linkex 1件');
     await dashboard.locator('[data-tab="settings"]').click();
     await dashboard.locator('[name="inboxUrl"]').fill(inbox.url);
+    // 欄を離れると保存し、そのまま接続を確かめる
     await dashboard.locator('#inbox-test').click();
-    await expect(dashboard.locator('#inbox-status')).toContainText('つながりました');
-    await dashboard.locator('#settings button[type="submit"]').click();
+    await expect(dashboard.locator('.setting', { has: dashboard.locator('[name="inboxUrl"]') })).toContainText('接続できました');
 
     await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort()).toEqual(['a.mp4', 'b.mp4']);
     await expect
