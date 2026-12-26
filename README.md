@@ -13,7 +13,7 @@ Two unofficial browser extensions that hand downloads over to JDownloader 2: one
 - **[Linkex JD2 Manager](apps/linkex-jd2-manager/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
 - **[JD2 Link Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：JD2 が対応しているサイト（Gofile・Bunkr など 4,000 以上）のページやリンクを、ワンクリックで JD2 へ送る。Gofile では、消えたページや重複したタブも片付ける
 
-iPhone などの共有ボタンから PC に送りたいときは、[リンクの受け口](tools/link-inbox/README.md) も使えます（任意）。
+iPhone などの共有ボタンから PC に送りたいときや、iPhone で JD2 の様子を見て動かしたいときは、[リンクの受け口](tools/link-inbox/README.md) も使えます（任意）。
 
 ## 最初に読むこと
 

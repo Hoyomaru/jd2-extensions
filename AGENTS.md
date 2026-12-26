@@ -5,7 +5,7 @@
 - `apps/linkex-jd2-manager/AGENTS.md`
 - `apps/gofile-jd2-manager/AGENTS.md`
 - 共通の部品は `packages/jd2-common/`（下の「共通の部品」）
-- リンクの受け口は `tools/link-inbox/`（Python の標準ライブラリだけ。確かめるコマンドは、その中で `python -m unittest`）。`inbox.py` と拡張機能のやりとりを変えたら、`packages/jd2-common/src/inbox.ts` と `apps/linkex-jd2-manager/tests/support/fake-inbox.ts` もそろえる
+- リンクの受け口は `tools/link-inbox/`（Python の標準ライブラリだけ。確かめるコマンドは、その中で `python -m unittest`）。JD2 の操作とスリープは `jd.py`。ファイルの名前は画面に渡さず、消す操作は足さない。`inbox.py` と拡張機能のやりとりを変えたら、`packages/jd2-common/src/inbox.ts` と `apps/linkex-jd2-manager/tests/support/fake-inbox.ts` もそろえる
 
 ## 進め方
 

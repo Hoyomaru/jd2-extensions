@@ -26,10 +26,46 @@
   code { overflow-wrap: anywhere; }
   ol { padding-left: 1.4em; }
   summary { cursor: pointer; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 0 0 16px; }
+  .card h2 { margin: 0; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .speed { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .line { margin: 4px 0 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1 1 auto; min-height: 44px; }
+  button.plain { background: #8883; color: inherit; }
+  button.armed { background: var(--bad); }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .switch input { width: 24px; height: 24px; flex: none; }
+  .drive { margin-top: 10px; font-size: 14px; }
+  .drive div { display: flex; justify-content: space-between; }
+  meter { width: 100%; height: 10px; }
 </style>
 </head>
 <body>
 <h1>リンクの受け口</h1>
+<section class="card" aria-labelledby="jdHead">
+  <div class="head">
+    <h2 id="jdHead">ダウンロード</h2>
+    <span class="speed" id="jdSpeed"></span>
+  </div>
+  <p class="line" id="jdState" role="status">見ています…</p>
+  <p class="line note" id="jdDetail"></p>
+  <p class="line note bad" id="jdFailed" hidden></p>
+  <div class="actions" id="jdActions" hidden>
+    <button type="button" data-do="start" hidden>始める</button>
+    <button type="button" data-do="pause" class="plain" hidden>一時停止</button>
+    <button type="button" data-do="stop" class="plain" data-confirm="もう一度で停止" hidden>停止</button>
+    <button type="button" data-do="retry" class="plain" hidden>失敗をもう一度</button>
+  </div>
+  <p class="line note" id="jdMessage" role="status"></p>
+  <label class="switch">
+    <span>終わったら PC をスリープ<br><span class="note" id="sleepNote"></span></span>
+    <input type="checkbox" id="sleep">
+  </label>
+  <div id="drives"></div>
+</section>
+
 <form id="form">
   <textarea id="text" aria-label="送るリンク" placeholder="リンクを貼る（文の中にあっても拾います）"></textarea>
   <button id="send">PC へ送る</button>
@@ -120,9 +156,146 @@ $('form').addEventListener('submit', async (ev) => {
   refresh();
 });
 
-refresh();
-setInterval(() => document.visibilityState === 'visible' && refresh(), 10_000);
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+// ---- ダウンロード（JD2）----
+const size = (n) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e11 ? 0 : 1)} GB` : `${Math.round(n / 1e6)} MB`);
+const duration = (s) => {
+  const m = Math.max(1, Math.round(s / 60));
+  return m < 60 ? `${m} 分` : m < 1440 ? `${Math.floor(m / 60)} 時間 ${m % 60} 分` : `${Math.floor(m / 1440)} 日以上`;
+};
+const actions = Object.fromEntries([...document.querySelectorAll('[data-do]')].map((b) => [b.dataset.do, b]));
+let asking = false;
+let messageTimer;
+
+function say(text) {
+  $('jdMessage').textContent = text;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => ($('jdMessage').textContent = ''), 6000);
+}
+
+function showJd(s) {
+  const on = s.jd === 'ok';
+  const c = s.count ?? {};
+  const left = on ? c.running + c.waiting : 0;
+  const active = s.state === 'running' || s.state === 'stopping';
+  $('jdSpeed').textContent = on && s.speed ? `${(s.speed / 1e6).toFixed(1)} MB/s` : '';
+  $('jdState').textContent = !on
+    ? 'JD2 につながりません'
+    : s.state === 'paused'
+      ? `一時停止しています（残り ${left} 件）`
+      : left
+        ? active
+          ? `残り ${left} 件・${size(s.left)}${s.unknown ? ' 以上' : ''}`
+          : `止まっています（残り ${left} 件・${size(s.left)}${s.unknown ? ' 以上' : ''}）`
+        : s.extracting
+          ? '書庫を展開しています'
+          : '落とすものはありません';
+  $('jdDetail').textContent = !on
+    ? 'PC で JD2 が動いているか、詳細設定の「Deprecated Api」がオンかを確かめてください'
+    : [
+        left && active && s.eta && `あと約 ${duration(s.eta)}`,
+        left && `落とし中 ${c.running}・待ち ${c.waiting}`,
+        s.sites.filter((x) => x.left).map((x) => `${x.site} ${x.left}`).join('・'),
+        c.disabled && `無効 ${c.disabled}`,
+        c.done && `完了 ${c.done}`,
+      ]
+        .filter(Boolean)
+        .join(' ／ ');
+  const failed = on ? c.failed + c.cut : 0;
+  $('jdFailed').hidden = !failed;
+  $('jdFailed').textContent = failed
+    ? `失敗・スキップ ${failed} 件（${s.sites.filter((x) => x.failed).map((x) => `${x.site} ${x.failed}`).join('・')}）${c.cut ? `。うち ${c.cut} 件は途中で切れているので、JD2 でリセットしてください` : ''}`
+    : '';
+  $('jdActions').hidden = !on;
+  actions.start.hidden = !(s.state === 'paused' || (s.state === 'stopped' && left));
+  actions.start.textContent = s.state === 'paused' ? '再開' : '始める';
+  actions.pause.hidden = s.state !== 'running' || !left;
+  actions.stop.hidden = !(s.state === 'running' || s.state === 'paused') || !left;
+  actions.retry.hidden = !c.failed;
+  $('sleep').checked = s.sleep.armed;
+  $('sleepNote').textContent = s.sleep.note || 'スリープすると、iPhone からは起こせません';
+  $('drives').replaceChildren(
+    ...s.drives.map((d) => {
+      const box = document.createElement('div');
+      box.className = `drive${d.low ? ' bad' : ''}`;
+      const line = document.createElement('div');
+      const name = document.createElement('span');
+      const free = document.createElement('span');
+      name.textContent = d.name;
+      free.textContent = `空き ${size(d.free)}${d.low ? '（少なくなっています）' : ''}`;
+      line.append(name, free);
+      const bar = document.createElement('meter');
+      bar.max = d.size;
+      bar.value = d.size - d.free;
+      bar.high = d.size * 0.9;
+      bar.optimum = 0;
+      bar.setAttribute('aria-label', `${d.name} の使っている割合`);
+      box.append(line, bar);
+      return box;
+    }),
+  );
+}
+
+async function refreshJd() {
+  if (asking) return;
+  try {
+    const res = await fetch('/jd', { headers, cache: 'no-store' });
+    if (!res.ok) throw new Error(await res.text());
+    const s = await res.json();
+    if (!asking) showJd(s);
+  } catch {
+    if (!asking) $('jdState').textContent = '様子を見られません。PC と Tailscale が動いているか確かめてください';
+  }
+}
+
+async function ask(what) {
+  asking = true;
+  for (const el of [...Object.values(actions), $('sleep')]) el.disabled = true;
+  try {
+    const res = await fetch('/jd', { method: 'POST', headers, body: JSON.stringify({ do: what }) });
+    if (!res.ok) throw new Error(await res.text());
+    const s = await res.json();
+    showJd(s);
+    say(s.message);
+  } catch {
+    say('PC に届きませんでした。もう一度押してください');
+  }
+  for (const el of [...Object.values(actions), $('sleep')]) el.disabled = false;
+  asking = false;
+}
+
+for (const [what, b] of Object.entries(actions)) {
+  // 停止は接続を切るので、2 回押して確かめる
+  let armed;
+  const label = b.textContent;
+  b.addEventListener('click', () => {
+    if (b.dataset.confirm && !armed) {
+      b.textContent = b.dataset.confirm;
+      b.classList.add('armed');
+      say('途中から続けられないサイトでは、最初から落とし直しになります。一時停止なら続きから落とせます');
+      armed = setTimeout(reset, 5000);
+      return;
+    }
+    if (b.dataset.confirm) reset();
+    ask(what);
+  });
+  function reset() {
+    clearTimeout(armed);
+    armed = undefined;
+    b.textContent = label;
+    b.classList.remove('armed');
+  }
+}
+$('sleep').addEventListener('change', () => ask($('sleep').checked ? 'sleep' : 'awake'));
+
+const visible = () => document.visibilityState === 'visible';
+const refreshAll = () => {
+  refresh();
+  refreshJd();
+};
+refreshAll();
+setInterval(() => visible() && refresh(), 10_000);
+setInterval(() => visible() && refreshJd(), 3_000);
+document.addEventListener('visibilitychange', () => visible() && refreshAll());
 </script>
 </body>
 </html>

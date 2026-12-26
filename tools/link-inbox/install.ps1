@@ -3,7 +3,7 @@
   リンクの受け口を入れる（-Remove で外す）。もう一度動かすと、新しいものに入れ替える。
 
 .DESCRIPTION
-  1. inbox.py と page.html を -Dest へ写し、config.json を作る
+  1. inbox.py・jd.py・page.html を -Dest へ写し、config.json を作る
   2. スタートアップにショートカットを置き、ログオンのたびに窓を出さずに動かす（今すぐにも動かす）
   3. tailscale serve で、自分の Tailscale の中の端末からだけ届くようにする（インターネットには出さない）
 
@@ -94,14 +94,14 @@ if (-not $LocalOnly) {
 
 New-Item -ItemType Directory -Force $Dest | Out-Null
 Stop-Inbox
-foreach ($file in 'inbox.py', 'page.html') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $Dest -Force }
+foreach ($file in 'inbox.py', 'jd.py', 'page.html') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $Dest -Force }
 [IO.File]::WriteAllText((Join-Path $Dest 'config.json'), ($config | ConvertTo-Json))
 
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 $link.TargetPath = $pythonw.Source
 $link.Arguments = "`"$script`""
 $link.WorkingDirectory = $Dest
-$link.Description = 'iPhone などから送ったリンクをためて、拡張機能に渡す'
+$link.Description = 'iPhone などから送ったリンクをためて拡張機能に渡し、JD2 の様子を見て動かす'
 $link.Save()
 Start-Process -FilePath $pythonw.Source -ArgumentList "`"$script`"" -WorkingDirectory $Dest
 
