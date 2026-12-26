@@ -26,9 +26,20 @@ GitHub Actions の「GoFile の依存点」（`.github/workflows/gofile-check.ym
 | メニューのアイコンが、Gofile が同梱している lucide（`/assets/vendor/lucide.min.js`）にあること | `buildBar` | 警告なしで、メニューのアイコンが空白になる |
 | Gofile の CSS のクラス（`input` / `panel` / `icon-btn` / `btn-secondary` と Tailwind のクラス）。Tailwind は Gofile 自身が使っているクラスしか CSS に入れないので、Gofile が使っていないクラスは効かない | ツールバー・ポップアップの HTML | 見た目だけが崩れる |
 
+## JD2 の対応サイトへの依存点
+
+Gofile のほかのサイトのページの中身は読みません。頼っているのは JD2 の側だけで、週 1 回の点検には入れていません。
+
+| 依存しているもの | 壊れた時の症状 |
+|---|---|
+| JD2 のローカル API の `plugins/getAllPluginRegex` が、サイトの名前ごとに URL の形（Java の正規表現）を返すこと。ファイルを直接指す URL のプラグインの名前が `http links` であること | 設定の画面の「JD2 の対応サイトの一覧」が取れない。前に取った一覧（なければ Gofile と Bunkr だけ）で動き続ける |
+| JD2 の一覧で、アルバムの中のファイルに、送ったアルバムの URL が付くこと。URL を書き直すサイトでは、中身の言葉が送った URL にも入っていること（`isShortened`） | 落とし終えても通知が来ず、10 分後に「確かめられなかった」になる |
+
+2026-12-26 に、19 サイト（Bunkr・Pixeldrain・Cyberdrop・1fichier・MEGA・KrakenFiles・MediaFire・Rapidgator・Google ドライブ・Dropbox など）で、存在しない ID を本物の JD2 に送り、2 つ目を確かめました。
+
 ## 調べ方の目安
 
 - まず右クリックの「JD2 へ送る」→「自己診断」を開き、✖ の行から上の表の該当する行を探す。手元で `node scripts/check-gofile.mjs` を動かしてもよい（CSS のクラスとアイコンはこちらでしか確かめられない）
 - DevTools の Sources で `/js/ui/menu.js` などを開き、export の名前と引数を確かめる
 - Gofile のスクリプトで `loadSeq` を検索し、FileManager のコンストラクタと `state` の中身を確かめる
-- Console で `[Gofile JD2 Manager]` の出力を見る
+- Console で `[JD2 Link Manager]` の出力を見る

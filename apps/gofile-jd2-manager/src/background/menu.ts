@@ -1,4 +1,5 @@
-// ---- 右クリックメニュー「Gofile のリンクをまとめて開く」「Gofile のリンクを JD2 へ送る」と、Gofile のページの「JD2 へ送る」----
+// ---- 右クリックメニュー「Gofile のリンクをまとめて開く」「リンクを JD2 へ送る」「このページを JD2 へ送る」と、
+//      Gofile のページの「JD2 へ送る」----
 // リンクの上ならそのリンク 1 つ。それ以外は、選択範囲があればその中のリンクと文字、なければページ全体のリンクを拾う。
 // ページの中を読むのは右クリックした時だけ（activeTab）。読めないページ（chrome:// など）では選択した文字だけを使う。
 import { browser, type Browser } from 'wxt/browser';
@@ -7,10 +8,11 @@ import { collectLinks } from '@/utils/collect-links';
 import { openResultText, type OpenListResult } from '@/utils/settings';
 import type { Tab, TabId } from './core';
 import { openList } from './open';
-import { sendList } from './send';
+import { sendList, sendPage } from './send';
 
 const MENU_ID = 'openGofileLinks';
 const SEND_MENU_ID = 'sendGofileLinks';
+const PAGE_MENU_ID = 'sendPage';
 
 // 入れた時・更新した時に作る。更新した時は前の版のメニューが残っているので、作り直して設定を入れ替える
 export function createMenu(): void {
@@ -26,14 +28,24 @@ export function createMenu(): void {
       },
       () => void browser.runtime.lastError,
     );
-    // どのページからでも、タブを開かずに送る。何もないところには出さない（ページ全体のリンクを、確かめずに送らないため。
+    // どのページからでも、タブを開かずに送る。JD2 の対応サイトは 4,000 以上あり、メニューの指定では絞れないので、
+    // どのリンクにも出して、対応しているかは押したあとに見る。何もないところには出さない（ページ全体のリンクを、確かめずに送らないため。
     // ページ全体から送る時は、ポップアップの「このページから集める」で一覧を見てから送る）
     browser.contextMenus.create(
       {
         id: SEND_MENU_ID,
-        title: 'Gofile のリンクを JD2 へ送る',
+        title: 'リンクを JD2 へ送る',
         contexts: ['selection', 'link'],
-        targetUrlPatterns: ['*://*.gofile.io/d/*'],
+      },
+      () => void browser.runtime.lastError,
+    );
+    // 開いているページそのもの（アルバムやフォルダ）を送る。画像や動画で埋まったページでも押せるよう、その上でも出す
+    browser.contextMenus.create(
+      {
+        id: PAGE_MENU_ID,
+        title: 'このページを JD2 へ送る',
+        contexts: ['page', 'image', 'video'],
+        documentUrlPatterns: ['https://*/*', 'http://*/*'],
       },
       () => void browser.runtime.lastError,
     );
@@ -85,6 +97,10 @@ export async function handleMenuClick(info: Browser.contextMenus.OnClickData, ta
     await sendFromMenu(info, tab);
     return undefined;
   }
+  if (info.menuItemId === PAGE_MENU_ID) {
+    await sendPageFromMenu(info, tab);
+    return undefined;
+  }
   if (info.menuItemId !== MENU_ID) return undefined;
   let text = info.linkUrl || '';
   if (!text && tab?.id != null) {
@@ -112,15 +128,16 @@ export async function handleMenuClick(info: Browser.contextMenus.OnClickData, ta
   return r;
 }
 
-// 「Gofile のリンクを JD2 へ送る」。リンクの上ならそのリンク、それ以外は選択範囲の中のリンクと文字を送る。
+// 「リンクを JD2 へ送る」。リンクの上ならそのリンク、それ以外は選択範囲の中のリンクと文字を送る。
 // 前に送ったものは飛ばす（右クリックでは確かめる画面を出せないため。もう一度送る時はポップアップから送る）
 async function sendFromMenu(info: Browser.contextMenus.OnClickData, tab?: Tab): Promise<void> {
   const tabId = tab?.id;
   const say = (message: string) => {
     if (tabId != null) showToast(tabId, message);
   };
-  let text = info.linkUrl || '';
-  if (!text) {
+  const link = info.linkUrl;
+  let text = '';
+  if (!link) {
     const res =
       tabId != null
         ? await browser.scripting
@@ -131,9 +148,19 @@ async function sendFromMenu(info: Browser.contextMenus.OnClickData, tab?: Tab): 
     text = `${res?.[0]?.result || ''}\n${info.selectionText || ''}`;
   }
   say('JD2 へ送っています…');
-  const r = await sendList(text, { bareIds: 'none', prior: 'skip' });
-  // 拾うのはページのリンクと文字なので、Gofile 以外の行を「読み取れなかった行」としては数えない
+  const r = await (link ? sendPage(link, { prior: 'skip' }) : sendList(text, { bareIds: 'none', prior: 'skip' }));
+  // 拾うのはページのリンクと文字なので、ほかの行を「読み取れなかった行」としては数えない
   say(sendListText('unreadable' in r ? { ...r, unreadable: 0 } : r));
+}
+
+// 「このページを JD2 へ送る」。開いているアルバムやフォルダの URL を 1 つ送る（中身は JD2 が読む）
+async function sendPageFromMenu(info: Browser.contextMenus.OnClickData, tab?: Tab): Promise<void> {
+  const tabId = tab?.id;
+  if (tabId != null) showToast(tabId, 'JD2 へ送っています…');
+  const r = await sendPage(info.pageUrl ?? '', { prior: 'skip', ...(tabId == null ? {} : { tabId }) });
+  if (tabId == null) return;
+  const unknown = 'sent' in r && !r.sent && !r.skipped;
+  showToast(tabId, unknown ? 'JD2 が対応していないページです' : sendListText(r));
 }
 
 const NO_LINKS = 'Gofile のリンクは見つかりませんでした';
@@ -151,11 +178,13 @@ function toastInPage(message: string): void {
   document.getElementById(ID)?.remove();
   const host = document.createElement('div');
   host.id = ID;
-  host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;';
+  // 送るボタン（page-button.ts）が出ていれば、その上に出す
+  const bottom = document.getElementById('jd2-link-manager-button') ? 64 : 16;
+  host.style.cssText = `position:fixed;right:16px;bottom:${bottom}px;z-index:2147483647;`;
   const root = host.attachShadow({ mode: 'open' });
   const box = document.createElement('div');
   box.setAttribute('role', 'status');
-  box.textContent = `Gofile JD2 Manager：${message}`;
+  box.textContent = `JD2 Link Manager：${message}`;
   box.style.cssText = [
     'max-width:360px',
     'padding:10px 14px',

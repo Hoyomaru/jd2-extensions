@@ -1,6 +1,7 @@
 # AGENTS.md — gofile-jd2-manager
 
-GoFile のタブを整理する Chrome / Edge 拡張（TypeScript・WXT・MV3）。
+JD2 の対応サイトのリンクを JD2 へ送り、GoFile のタブを整理する Chrome / Edge 拡張（TypeScript・WXT・MV3）。
+画面の名前は「JD2 Link Manager」（v0.17.0 までは Gofile JD2 Manager）。フォルダ・タグ・内部の名前は `gofile-jd2-manager` のまま変えない。
 使い方は `docs/`（目次は `docs/README.md`）、判定のしくみと安全のための決まりは `docs/detection.md`、テストは `docs/dev/development.md`、ファイルの置き場所は `docs/dev/architecture.md` にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -26,6 +27,8 @@ npm run e2e        # ビルドして E2E だけ（初回は npx playwright insta
 
 - background で chrome API を呼ぶ処理とリスナーの登録は、すべて `main()` の中に書く。`src/background/` のモジュールも、読み込んだだけでは chrome API を呼ばない（WXT がビルド中に entrypoint を読み込むため）。
 - GoFile の画面の見分け方（URL・タイトル・見出し・文言・パスワード欄の目印）は `src/utils/gofile.ts` にだけ書く。直す前に `tests/gofile.test.ts` に今の GoFile の形の例を足す。
+- Gofile のほかのサイトは、JD2 のプラグインの一覧（`src/utils/sites.ts`）で見分ける。**サイトごとのコードは書かない**。送って見届けるだけにし、`done` には入れない（`done` は Gofile のタブを閉じるための記録）。サイトの `host_permissions` は足さず、ボタンを出す許可は `optional_host_permissions` から頼む。
+- ページの中のボタン（`page-button.ts`）から届いた中身で、何を送るかを決めない。background がタブの URL で決める。
 - 履歴（`log`）と済み（`done`）の読み書きは background の列（`withLog`）でだけ行い、書くのは `src/background/log.ts` と `done.ts` だけ。ポップアップと設定の画面は storage.local に直接書かず、メッセージで頼む（テストで見張っている）。
 - background が使う chrome API を増やしたら、`tests/fake-chrome.ts` にも足す。
 - 単体テストは作り物の時計（`vi.useFakeTimers`）で進める。fake-chrome の storage は `setImmediate` で非同期なので、それも作り物にしないと時計を進めても処理が追いつかない。

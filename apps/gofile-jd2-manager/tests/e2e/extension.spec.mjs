@@ -1,6 +1,18 @@
 // 拡張機能を本物の Chromium に入れて、作り物の Gofile ページで動きを確かめる。
 // 実行: npm run e2e（読み込むフォルダは EXT_DIR で変えられる）
-import { test, expect, allTabs, gofileTabUrls, storageGet, storageSet, badgeText, openPopup, openGofile } from './fixtures.mjs';
+import {
+  test,
+  expect,
+  allTabs,
+  gofileTabUrls,
+  storageGet,
+  storageSet,
+  badgeText,
+  buttonText,
+  clickButton,
+  openPopup,
+  openGofile,
+} from './fixtures.mjs';
 import { startFakeJd2 } from './fake-jd2.mjs';
 import { startInbox } from '../../../../tools/link-inbox/e2e-server.mjs';
 
@@ -44,7 +56,7 @@ test('パスワード待ち: 数えてバッジとポップアップのボタン
     .toEqual(['Pw111111']);
   await expect.poll(() => badgeText(sw)).toBe('1');
   expect(await sw.evaluate(() => chrome.action.getTitle({}))).toBe(
-    'Gofile JD2 Manager\n手を付けたほうがいいタブ：パスワード待ち 1',
+    'JD2 Link Manager\n手を付けたほうがいいタブ：パスワード待ち 1',
   );
 
   const popup = await openPopup(context, extensionId);
@@ -358,6 +370,174 @@ test('ポップアップ: このページから集めて、JD2 へ送る。も�
   }
 });
 
+test('ポップアップ: 対応サイトのページでは、そのページを 1 回押すだけで JD2 へ送れる', async ({ context, sw, extensionId }) => {
+  const jd2 = await startFakeJd2();
+  try {
+    await storageSet(sw, 'sync', { jdApiUrl: jd2.url, cnlUrl: jd2.url });
+    // アルバムの中のファイルは、JD2 の一覧にアルバムの URL で入る。1 つは JD2 で失敗している
+    const file = { url: 'https://bunkr.si/a/Alb111', bytesTotal: 100, speed: 0 };
+    jd2.downloads = [
+      { ...file, uuid: 1, finished: true, bytesLoaded: 100, statusIconKey: 'true' },
+      { ...file, uuid: 2, finished: false, bytesLoaded: 10, statusIconKey: 'false' },
+    ];
+    const popup = await context.newPage();
+    await popup.addInitScript(() => {
+      chrome.tabs.query = async () => [{ id: 1, url: 'https://bunkr.si/a/Alb111?page=2', title: '夏の写真 | Bunkr' }];
+    });
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await expect(popup.locator('#pageName')).toHaveText('夏の写真');
+    await expect(popup.locator('#pageMeta')).toHaveText('bunkr.si');
+    await expect(popup.locator('#pageButton')).not.toBeChecked();
+    await popup.click('#pageSend');
+    await expect(popup.locator('#pageResult')).toHaveText('1 件を JD2 へ送りました');
+    await expect(popup.locator('#pageMeta')).toHaveText('bunkr.si · 送信済み（1 分以内）');
+    expect(sentUrls(jd2)).toEqual(['https://bunkr.si/a/Alb111?page=2']);
+    await popup.click('#pageSend');
+    await expect(popup.locator('#pageSend')).toHaveText('もう一度送る');
+    expect(jd2.flashgot).toHaveLength(1);
+
+    // JD2 待ちの一覧では、そのページを開ける。失敗しても「済みにする」は出さない（済みがないため）
+    await expect(popup.locator('#jdPending')).toHaveText('JD2 で落とし終えるのを待っている 1 件（失敗あり 1 件）');
+    await popup.click('#jdPending');
+    await expect(popup.locator('#jdList a')).toHaveAttribute('href', 'https://bunkr.si/a/Alb111');
+    await expect(popup.locator('#jdList button')).toHaveText(['もう一度送る', '消す']);
+    if (process.env.SHOT) await popup.screenshot({ path: process.env.SHOT });
+  } finally {
+    await jd2.close();
+  }
+});
+
+test('ポップアップ: 対応サイトの URL も送れる。サイトごとに外せて、「開く」では Gofile だけを開いて残りを欄に残す', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  const jd2 = await startFakeJd2();
+  try {
+    await storageSet(sw, 'sync', { jdApiUrl: jd2.url, cnlUrl: jd2.url });
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    await options.click('#sitesRefresh');
+    await expect(options.locator('#sitesResult')).toHaveText(/^12\d サイト（1 分以内に取得）$/);
+    await options.close();
+
+    const popup = await openPopup(context, extensionId);
+    await popup.click('#openBox > summary');
+    await popup.fill(
+      '#openText',
+      'https://bunkr.si/a/Alb111\nhttps://pixeldrain.com/u/Pix1 https://pixeldra.in/u/Pix2\ngofile.io/d/Open1111\nhttps://example.com/',
+    );
+    await expect(popup.locator('#openCount')).toHaveText('4 件（うち Gofile 1）・読み取れない行 1');
+    await expect(popup.locator('#siteChips .chip')).toHaveText(['bunkr.si 1 ×', 'pixeldrain.com 2 ×', 'gofile.io 1 ×']);
+    if (process.env.SHOT_LIST) await popup.screenshot({ path: process.env.SHOT_LIST });
+    await popup.getByRole('button', { name: 'bunkr.si 1 ×' }).click();
+    await popup.click('#openGo');
+    await expect(popup.locator('#openResult')).toHaveText('1 件を待ち行列に入れました');
+    await expect(popup.locator('#openText')).toHaveValue('https://pixeldrain.com/u/Pix1\nhttps://pixeldra.in/u/Pix2');
+    await popup.click('#sendGo');
+    await expect(popup.locator('#openResult')).toHaveText('2 件を JD2 へ送りました');
+    expect(sentUrls(jd2)).toEqual(['https://pixeldrain.com/u/Pix1\nhttps://pixeldra.in/u/Pix2']);
+  } finally {
+    await jd2.close();
+  }
+});
+
+test('ポップアップ: 未送信を、Gofile のページを開かなくても送り直せる', async ({ context, sw, extensionId }) => {
+  const jd2 = await startFakeJd2();
+  try {
+    await storageSet(sw, 'sync', { jdApiUrl: '', cnlUrl: 'http://127.0.0.1:9', cnlAutoResend: false });
+    const popup = await openPopup(context, extensionId);
+    await popup.click('#openBox > summary');
+    await popup.fill('#openText', 'https://bunkr.si/a/Off111');
+    await popup.click('#sendGo');
+    await expect(popup.locator('#unsentText')).toHaveText('未送信 1 件');
+    await storageSet(sw, 'sync', { cnlUrl: jd2.url });
+    await popup.click('#unsentResend');
+    await expect(popup.locator('#unsent')).toBeHidden();
+    expect(sentUrls(jd2)).toEqual(['https://bunkr.si/a/Off111']);
+  } finally {
+    await jd2.close();
+  }
+});
+
+test.describe('ページの中のボタン', () => {
+  test('許可していないサイトのページには出さない', async ({ context }) => {
+    const page = await context.newPage();
+    await page.goto('https://bunkr.si/a/Alb111');
+    await page.waitForTimeout(1000);
+    expect(await buttonText(page)).toBeNull();
+  });
+
+  test.describe('許可したサイト', () => {
+    test.use({ grant: ['https://*.bunkr.si/*'] });
+
+    test('1 回押すと送る。もう一度送る時は確かめ、ページのスクリプトからは押せない', async ({ context, sw }) => {
+      const jd2 = await startFakeJd2();
+      try {
+        await storageSet(sw, 'sync', { jdApiUrl: '', cnlUrl: jd2.url });
+        const page = await context.newPage();
+        await page.goto('https://bunkr.si/a/Alb111');
+        await expect.poll(() => buttonText(page)).toBe('JD2 へ送る');
+        if (process.env.SHOT_BUTTON) await page.screenshot({ path: process.env.SHOT_BUTTON });
+        await page.evaluate(() => {
+          const host = document.getElementById('jd2-link-manager-button');
+          host.click();
+          host.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+          return host.shadowRoot;
+        });
+        await page.waitForTimeout(300);
+        expect(jd2.flashgot).toHaveLength(0);
+
+        await clickButton(page);
+        await expect.poll(() => buttonText(page)).toBe('1 件を JD2 へ送りました');
+        expect(sentUrls(jd2)).toEqual(['https://bunkr.si/a/Alb111']);
+        await expect.poll(() => buttonText(page), { timeout: 10_000 }).toBe('JD2 へ送信済み（1 分以内）');
+        await clickButton(page);
+        await expect.poll(() => buttonText(page)).toBe('前に送っています。もう一度押すと送ります');
+        expect(jd2.flashgot).toHaveLength(1);
+        await clickButton(page);
+        await expect.poll(() => jd2.flashgot.length).toBe(2);
+      } finally {
+        await jd2.close();
+      }
+    });
+
+    test('ページの中で移ったら合わせて出し消しし、× を 2 回押すと、そのサイトでは出さない', async ({ context, sw }) => {
+      const page = await context.newPage();
+      await page.goto('https://bunkr.si/');
+      await page.waitForTimeout(500);
+      expect(await buttonText(page)).toBeNull();
+      await page.evaluate(() => history.pushState(null, '', '/a/Alb222'));
+      await expect.poll(() => buttonText(page)).toBe('JD2 へ送る');
+      await page.evaluate(() => history.pushState(null, '', '/'));
+      await expect.poll(() => buttonText(page)).toBeNull();
+      await page.evaluate(() => history.pushState(null, '', '/a/Alb333'));
+      await expect.poll(() => buttonText(page)).toBe('JD2 へ送る');
+
+      await clickButton(page, 'hide');
+      await expect.poll(() => buttonText(page)).toBe('もう一度 × を押すと、bunkr.si では出しません');
+      await clickButton(page, 'hide');
+      await expect.poll(() => buttonText(page)).toBeNull();
+      await expect.poll(async () => (await storageGet(sw, 'sync', 'buttonHidden')).buttonHidden).toEqual(['bunkr.si']);
+      await page.goto('https://bunkr.si/a/Alb444');
+      await page.waitForTimeout(700);
+      expect(await buttonText(page)).toBeNull();
+    });
+  });
+});
+
+test('右クリック: メニューがすべて作れている（ブラウザが受け付けない形のページの指定がない）', async ({ sw }) => {
+  const missing = () =>
+    sw.evaluate(async () => {
+      const names = ['openGofileLinks', 'sendGofileLinks', 'sendPage', 'jd2'];
+      const has = (id) => new Promise((r) => chrome.contextMenus.update(id, {}, () => r(!chrome.runtime.lastError)));
+      const found = await Promise.all(names.map(has));
+      return names.filter((_, i) => !found[i]);
+    });
+  // 入れた直後は、まだ作っている途中のことがある
+  await expect.poll(missing).toEqual([]);
+});
+
 test('ポップアップ: 履歴は 2 回押すと消える', async ({ context, sw, extensionId }) => {
   const at = Date.now();
   await storageSet(sw, 'local', {
@@ -421,7 +601,7 @@ test('右クリック: ページの Gofile リンクをまとめて開く（ほ�
   expect(r).toMatchObject({ queued: 2, skipped: { open: 0, queued: 0, notFound: 0, done: 0, full: 0 } });
   // 結果は右クリックしたページの右下に出す
   await expect(page.locator('#gofile-jd2-manager-toast [role=status]')).toHaveText(
-    'Gofile JD2 Manager：2 件を待ち行列に入れました',
+    'JD2 Link Manager：2 件を待ち行列に入れました',
   );
   await expect
     .poll(() => gofileTabUrls(sw), { timeout: 10_000 })
@@ -581,6 +761,19 @@ test('ポップアップ: どの欄を開いても高さが 600px に収まる',
     jdDropped: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`Drop${i}`, { why: 'notSeen', at: Date.now() - i }])),
   });
   await expect(popup.locator('#unwatched')).toBeVisible();
+  expect(await height()).toBeLessThanOrEqual(600);
+  await popup.evaluate(() => {
+    document.getElementById('pageCard').hidden = false;
+    document.getElementById('pageName').textContent = 'とても長いアルバムの名前'.repeat(5);
+    document.getElementById('pageMeta').textContent = 'bunkr.si · 送信済み（3 日前）';
+    document.getElementById('pageResult').textContent = '前に JD2 へ送っています。もう一度送る時は、ボタンを押してください';
+    document.getElementById('unsent').hidden = false;
+    document.getElementById('unsentText').textContent = '未送信 12 件（JD2 が受け付けなかった 3 件）';
+  });
+  expect(await height()).toBeLessThanOrEqual(600);
+  await popup.click('#openBox > summary');
+  await popup.fill('#openText', 'https://bunkr.si/a/Alb111\ngofile.io/d/Open1111');
+  await expect(popup.locator('#siteChips')).toBeVisible();
   expect(await height()).toBeLessThanOrEqual(600);
   await popup.click('#jdPending');
   await expect(popup.locator('#jdList li.item')).toHaveCount(25);
@@ -771,17 +964,22 @@ test('受け口に届いたリンクを取りに行き、ページを開かず�
   const [jd2, inbox] = await Promise.all([startFakeJd2(), startInbox()]);
   try {
     await storageSet(sw, 'sync', { jdApiUrl: '', cnlUrl: jd2.url });
-    expect(await inbox.send('https://gofile.io/d/Inbox111')).toBe('受け取りました：Gofile 1件');
+    expect(await inbox.send('https://gofile.io/d/Inbox111 https://bunkr.si/a/Inbox222')).toBe(
+      '受け取りました：Gofile 1件・bunkr.si 1件',
+    );
     const options = await context.newPage();
     await options.goto(`chrome-extension://${extensionId}/options.html`);
     await options.locator('#inboxUrl').fill(inbox.url);
     await options.locator('#inboxCheck').click();
     await expect(options.locator('#inboxResult')).toHaveText('つながりました');
 
-    await expect.poll(() => sentUrls(jd2)).toEqual(['https://gofile.io/d/Inbox111']);
+    await expect.poll(() => sentUrls(jd2)).toEqual(['https://gofile.io/d/Inbox111', 'https://bunkr.si/a/Inbox222']);
     await expect
       .poll(() => inbox.status())
-      .toMatchObject({ waiting: [], recent: [{ app: 'Gofile', ok: true, note: '1 件を JD2 へ送りました' }] });
+      .toMatchObject({
+        waiting: [],
+        recent: ['bunkr.si', 'Gofile'].map((app) => ({ app, ok: true, note: '1 件を JD2 へ送りました' })),
+      });
     expect(await gofileTabUrls(sw)).toEqual([]);
   } finally {
     await Promise.all([jd2.close(), inbox.close()]);

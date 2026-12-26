@@ -13,6 +13,8 @@ export interface InboxOutcome {
   ok: boolean;
   /** 送った人に見せる文（受け口の画面と通知に出す） */
   note: string;
+  /** 何度試しても変わらない（対応していないリンクなど）ので、受け口にもう待たせない */
+  giveUp?: boolean;
 }
 
 export interface InboxDeps {

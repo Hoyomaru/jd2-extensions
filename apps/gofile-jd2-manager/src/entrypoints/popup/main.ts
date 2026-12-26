@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { contentIdFromUrl, nameFromTitle, parseGofileList } from '@/utils/gofile';
+import { contentIdFromUrl, isContentId, nameFromTitle, parseGofileList } from '@/utils/gofile';
 import {
   DEFAULTS,
   RETRY_MAX,
@@ -14,9 +14,21 @@ import {
   type Status,
 } from '@/utils/settings';
 import { confirmTwice } from '@/utils/confirm-twice';
-import { parseSendList, type SendListReply, type SendReply, sendListText } from '@/utils/cnl';
+import {
+  ago,
+  type Notice,
+  parseSendList,
+  priorSends,
+  type SendListReply,
+  type SendReply,
+  sendListText,
+  unsentUrlCount,
+  validHistory,
+  validUnsent,
+} from '@/utils/cnl';
 import { collectLinks } from '@/utils/collect-links';
-import { DROP_TEXT, type DroppedRecord, PENDING_LABELS, type PendingRecord } from '@/utils/jd2';
+import { DROP_TEXT, type DroppedRecord, PENDING_LABELS, type PendingRecord, watchUrl } from '@/utils/jd2';
+import { contentKey, createSites, GOFILE_SITE, nameFromPageTitle, type PluginPatterns, siteOrigins } from '@/utils/sites';
 
 type SwitchKey = 'autoNotFound' | 'autoDedupe' | 'autoRetry' | 'autoDone';
 const SWITCHES: SwitchKey[] = ['autoNotFound', 'autoDedupe', 'autoRetry', 'autoDone'];
@@ -78,6 +90,8 @@ async function refreshStatus(): Promise<void> {
 // ---- JD2 待ち ----
 // 待っているコンテンツの一覧（確かめられなかったもの・失敗を上、あとは送った順）と、見届けずに済みにした数。
 // 書くのは background の done.ts。1 件ずつの「もう一度送る・済みにする・消す」も background に頼む
+// Gofile は ID のまま、ほかのサイトは https:// を除いた URL で見せる
+const shortId = (id: string) => id.replace(/^https?:\/\/(www\.)?/, '');
 interface JdRow {
   id: string;
   name?: string;
@@ -98,14 +112,14 @@ function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
   const nameEl = document.createElement('div');
   nameEl.className = 'name';
   const link = document.createElement('a');
-  link.href = `https://gofile.io/d/${encodeURIComponent(id)}`;
+  link.href = watchUrl(id);
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.textContent = name ?? id;
+  link.textContent = name ?? shortId(id);
   nameEl.append(link);
   const metaEl = document.createElement('div');
   metaEl.className = 'meta';
-  metaEl.textContent = `${name ? `${id} · ` : ''}${meta}`;
+  metaEl.textContent = `${name ? `${shortId(id)} · ` : ''}${meta}`;
   metaEl.title = metaEl.textContent;
   info.append(nameEl, metaEl);
 
@@ -130,7 +144,8 @@ function jdRow({ id, name, tag, tone, meta, trouble }: JdRow): HTMLLIElement {
       'もう一度で済み',
     );
     confirmTwice(done, () => browser.runtime.sendMessage({ type: 'jdMarkDone', id }).catch(() => {}));
-    actions.append(again, done);
+    // Gofile のほかのタブは閉じないので、「済み」はない
+    actions.append(again, ...(isContentId(id) ? [done] : []));
   }
   const forget = act('消す', '済みにせずに、この一覧から消します（JD2 のダウンロードはそのまま続きます）', 'もう一度で消す');
   forget.classList.add('danger-text');
@@ -205,6 +220,87 @@ async function renderPending(): Promise<void> {
   );
 }
 
+// ---- JD2 の対応サイト ----
+// 一覧は background が JD2 から取って storage に残している。読めるまでは Gofile と Bunkr だけ
+let sites = createSites({});
+async function loadSites(): Promise<void> {
+  const { jdPlugins } = (await browser.storage.local.get('jdPlugins')) as { jdPlugins?: PluginPatterns };
+  sites = createSites(jdPlugins ?? {});
+}
+
+// ---- 今見ているページ（Gofile のほかの対応サイトの時だけ出す）----
+// タブの URL は、ポップアップを開いた時の activeTab で見える
+async function renderPage(): Promise<void> {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const page = sites.match(tab?.url);
+  if (!page || page.direct || page.site === GOFILE_SITE || !tab?.url) return;
+  const { site, url } = page;
+  const [{ sendHistory }, { buttonHidden }, allowed] = await Promise.all([
+    browser.storage.local.get('sendHistory') as Promise<{ sendHistory?: unknown }>,
+    browser.storage.sync.get({ buttonHidden: DEFAULTS.buttonHidden }) as Promise<{ buttonHidden: string[] }>,
+    browser.permissions.contains({ origins: siteOrigins([], tab.url) }).catch(() => false),
+  ]);
+  const keyOf = (u: string) => {
+    const m = sites.match(u);
+    return m ? contentKey(m) : u;
+  };
+  const showMeta = (at?: number) => {
+    $('pageMeta').textContent = at ? `${site} · 送信済み（${ago(at)}）` : site;
+  };
+  $('pageName').textContent = nameFromPageTitle(tab.title, site) ?? shortId(page.id);
+  $('pageName').title = url;
+  showMeta(priorSends([url], validHistory(sendHistory), keyOf)[0]?.at);
+  $('pageCard').hidden = false;
+
+  const send = button('pageSend');
+  let prior: 'ask' | 'send' = 'ask';
+  send.addEventListener('click', async () => {
+    send.disabled = true;
+    $('pageResult').textContent = 'JD2 へ送っています…（初めて送る時は、JD2 に出る確認で「許可」を押してください）';
+    const msg = { type: 'sendPage', url, prior, ...(tab.id == null ? {} : { tabId: tab.id }) };
+    const r = (await browser.runtime.sendMessage(msg).catch(() => null)) as SendListReply | null;
+    send.disabled = false;
+    const ask = !!r && 'ask' in r;
+    prior = ask ? 'send' : 'ask';
+    send.textContent = ask ? 'もう一度送る' : 'JD2 へ送る';
+    $('pageResult').textContent = ask ? '前に JD2 へ送っています。もう一度送る時は、ボタンを押してください' : sendListText(r);
+    if (r && 'sent' in r && r.sent && !r.queued) showMeta(Date.now());
+  });
+
+  const sw = $<HTMLInputElement>('pageButton');
+  sw.checked = allowed && !buttonHidden.includes(site);
+  sw.addEventListener('change', async () => {
+    const on = sw.checked;
+    const saved = browser.runtime.sendMessage({ type: 'setButton', site, on }).catch(() => {});
+    // 許可を聞く画面が出るとポップアップは閉じることがある。続き（ボタンを出す）は、許可されたのを見て background がする
+    if (on && !(await browser.permissions.request({ origins: siteOrigins(sites.domains(site), tab.url) }).catch(() => false))) {
+      sw.checked = false;
+      $('pageResult').textContent = '許可がないので、ボタンは出しません';
+    }
+    await saved;
+  });
+}
+
+// ---- 未送信（JD2 につながらずに取っておいたもの）----
+async function renderUnsent(): Promise<void> {
+  const { unsent } = (await browser.storage.local.get('unsent')) as { unsent?: unknown };
+  const { list } = validUnsent(unsent);
+  const failed = unsentUrlCount(list.filter((e) => e.failed));
+  $('unsent').hidden = !list.length;
+  $('unsentText').textContent = `未送信 ${unsentUrlCount(list)} 件${failed ? `（JD2 が受け付けなかった ${failed} 件）` : ''}`;
+  $('unsentText').title = list.flatMap((e) => (e.failed ? [`${e.failed.message}\n${e.urls.join('\n')}`] : e.urls)).join('\n');
+}
+button('unsentResend').addEventListener('click', async () => {
+  const b = button('unsentResend');
+  b.disabled = true;
+  const r = (await browser.runtime.sendMessage({ type: 'resendUnsent' }).catch(() => null)) as Notice | null;
+  b.disabled = false;
+  $('result').textContent = r?.message ?? '';
+});
+confirmTwice(button('unsentClear'), () => {
+  browser.runtime.sendMessage({ type: 'clearUnsent' }).catch(() => {});
+});
+
 // ---- 待ち行列 ----
 // 残りがある間だけ出す。状態の札：開いています（処理中）・待っています（上限に達した）・一時停止中
 let queuePaused = false;
@@ -237,7 +333,7 @@ function showQueue(q: QueueStatus | undefined): void {
 
 function showProgress(scan: Progress | null): void {
   button('scan').disabled = !!scan;
-  button('scan').textContent = scan ? '整理中…' : '今すぐ全タブを整理';
+  button('scan').textContent = scan ? '整理中…' : 'Gofile のタブを今すぐ整理';
   $('progress').hidden = !scan;
   $('result').hidden = !!scan;
   if (!scan) return;
@@ -399,6 +495,10 @@ async function init(): Promise<void> {
   showResult(data.lastScan);
   refreshStatus();
   renderPending();
+  renderUnsent();
+  await loadSites();
+  await renderPage();
+  renderOpenCount();
 
   // 自動クローズや整理で履歴が変わった時、再試行の状況が変わった時に表示を更新
   browser.storage.onChanged.addListener(async (changes, area) => {
@@ -426,6 +526,8 @@ async function init(): Promise<void> {
     if (changes.lastScan) showResult(changes.lastScan.newValue as ScanResult | undefined);
     if (changes.openQueue) refreshStatus();
     if (changes.jdPending || changes.jdDropped || changes.unwatched) renderPending();
+    if (changes.unsent) renderUnsent();
+    if (changes.jdPlugins) loadSites().then(renderOpenCount);
   });
 
   browser.runtime.onMessage.addListener((msg: { type?: string; scan?: Progress | null }) => {
@@ -519,6 +621,30 @@ const openGo = button('openGo');
 const sendGo = button('sendGo');
 let sending = false;
 let openArmed: ReturnType<typeof setTimeout> | null = null;
+
+// 欄の URL のサイト。2 つ以上ある時だけ、押すとそのサイトの分を外せる札を出す
+const siteOf = (url: string) => (contentIdFromUrl(url) ? GOFILE_SITE : (sites.match(url)?.site ?? ''));
+function renderSiteChips(urls: string[]): void {
+  const counts = new Map<string, number>();
+  for (const u of urls) counts.set(siteOf(u), (counts.get(siteOf(u)) ?? 0) + 1);
+  const box = $('siteChips');
+  box.hidden = counts.size < 2;
+  box.replaceChildren(
+    ...[...counts].map(([site, n]) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      const label = site === 'http links' ? 'ファイル' : site;
+      chip.textContent = `${label} ${n} ×`;
+      chip.title = `${label} の ${n} 件を欄から外す`;
+      chip.addEventListener('click', () => {
+        openText.value = urls.filter((u) => siteOf(u) !== site).join('\n');
+        renderOpenCount();
+      });
+      return chip;
+    }),
+  );
+}
 function disarmOpen(): void {
   if (openArmed) clearTimeout(openArmed);
   openArmed = null;
@@ -527,11 +653,18 @@ function disarmOpen(): void {
 }
 function renderOpenCount(): void {
   disarmOpen();
-  const { urls, skipped } = parseGofileList(openText.value);
-  openGo.disabled = !urls.length || sending;
+  // 開くのは Gofile だけ。ほかのサイトは送るだけなので、数を分けて出す
+  const gofile = parseGofileList(openText.value).urls.length;
+  const { urls, skipped } = parseSendList(openText.value, { bareIds: 'digit', sites });
+  const others = urls.filter((u) => siteOf(u) !== GOFILE_SITE).length;
+  renderSiteChips(urls);
+  openGo.disabled = !gofile || sending;
   sendGo.disabled = !urls.length || sending;
   $('sendAsk').hidden = true;
-  $('openCount').textContent = urls.length || skipped ? `${urls.length} 件${skipped ? `・読み取れない行 ${skipped}` : ''}` : '';
+  $('openCount').textContent =
+    urls.length || skipped
+      ? `${urls.length} 件${others && gofile ? `（うち Gofile ${gofile}）` : ''}${skipped ? `・読み取れない行 ${skipped}` : ''}`
+      : '';
 }
 openText.addEventListener('input', () => {
   $('openResult').textContent = '';
@@ -547,10 +680,19 @@ openGo.addEventListener('click', async () => {
     return;
   }
   disarmOpen();
-  const r = (await browser.runtime.sendMessage({ type: 'openList', text }).catch(() => null)) as OpenListResult | null;
+  // 開くのは Gofile だけ。ほかのサイトの URL は欄に残す（続けて「JD2 へ送る」を押せるように）
+  const isGofile = (line: string) => parseGofileList(line).urls.length > 0;
+  const list = text
+    .split('\n')
+    .filter((line) => isGofile(line) || !sites.find(line).length)
+    .join('\n');
+  const r = (await browser.runtime.sendMessage({ type: 'openList', text: list }).catch(() => null)) as OpenListResult | null;
   $('openResult').textContent = openResultText(r);
   if (r && !('error' in r)) {
-    openText.value = '';
+    openText.value = sites
+      .find(text)
+      .map((f) => f.url)
+      .join('\n');
     renderOpenCount();
   }
   refreshStatus();
@@ -583,7 +725,9 @@ sendGo.addEventListener('click', () => sendUrls('ask'));
 button('sendFresh').addEventListener('click', () => sendUrls('skip'));
 button('sendAll').addEventListener('click', () => sendUrls('send'));
 
-// このページから集める：今見ているページの Gofile のリンクを拾い、欄の後ろに足す（activeTab。ポップアップを開いた時に使える）
+// このページから集める：今見ているページの、Gofile と JD2 の対応サイトのリンクを拾い、欄の後ろに足す（activeTab。ポップアップを開いた時に使える）。
+// 対応サイトのページでは、同じサイトのリンクは拾わない（アルバムの中のファイルや関連ページまで入るため。そのページは上の欄から送る）。
+// ファイルを直接指すリンク（画像など）も、ページの部品まで入るので拾わない
 button('collect').addEventListener('click', async () => {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const res =
@@ -594,13 +738,18 @@ button('collect').addEventListener('click', async () => {
     $('openResult').textContent = 'このページは読み取れません（ブラウザの設定画面などは対象外です）';
     return;
   }
-  const { urls } = parseSendList(res[0]?.result, { bareIds: 'none' });
-  const already = new Set(parseSendList(openText.value, { bareIds: 'digit' }).urls);
+  const own = sites.match(tab?.url)?.site;
+  const urls = parseSendList(res[0]?.result, { bareIds: 'none', sites }).urls.filter((u) => {
+    if (contentIdFromUrl(u)) return true;
+    const m = sites.match(u);
+    return !!m && !m.direct && m.site !== own;
+  });
+  const already = new Set(parseSendList(openText.value, { bareIds: 'digit', sites }).urls);
   const add = urls.filter((u) => !already.has(u));
   if (add.length) openText.value = [openText.value.trim(), ...add].filter(Boolean).join('\n');
   renderOpenCount();
   $('openResult').textContent = !urls.length
-    ? 'このページに Gofile のリンクは見つかりませんでした'
+    ? `このページに、${own && own !== GOFILE_SITE ? 'ほかの' : ''}対応サイトのリンクは見つかりませんでした`
     : add.length
       ? `${add.length} 件のリンクを欄に入れました`
       : 'このページのリンクは、もう欄に入っています';

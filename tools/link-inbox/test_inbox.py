@@ -11,6 +11,7 @@ import inbox
 
 LINKEX = "https://www.linkex.io/f/share1"
 GOFILE = "https://gofile.io/d/Abc123"
+BUNKR = "https://bunkr.si/a/Abc123"
 
 
 class FindLinks(unittest.TestCase):
@@ -24,9 +25,36 @@ class FindLinks(unittest.TestCase):
     def test_ファイルの指定は残す(self):
         self.assertEqual(inbox.find_links(f"{GOFILE}#file=f-1"), [("gofile", f"{GOFILE}#file=f-1")])
 
-    def test_似た名前のサイトは拾わない(self):
-        for text in ["https://notlinkex.io/f/share1", "https://evil.gofile.io/d/Abc123", "https://example.com/", ""]:
-            self.assertEqual(inbox.find_links(text), [], text)
+    def test_ほかのサイトのリンクも拾いJD2へ送る拡張機能に渡す(self):
+        text = f"「{BUNKR}?page=2」とpixeldrain.com/u/Ab1です。(https://mega.nz/folder/Ab#Key),https://example.com/v/clip_(1).\n{BUNKR}?page=2"
+        self.assertEqual(
+            inbox.find_links(text),
+            [
+                ("gofile", f"{BUNKR}?page=2"),
+                ("gofile", "https://pixeldrain.com/u/Ab1"),
+                ("gofile", "https://mega.nz/folder/Ab#Key"),
+                ("gofile", "https://example.com/v/clip_(1)"),
+            ],
+        )
+
+    def test_並べて書いたリンクを分け中に入っているリンクは分けない(self):
+        text = "https://a.example/1,https://b.example/2 https://c.example/?u=https://d.example/3"
+        urls = [url for _, url in inbox.find_links(text)]
+        self.assertEqual(urls, ["https://a.example/1", "https://b.example/2", "https://c.example/?u=https://d.example/3"])
+
+    def test_形の違うLinkexとGofileのリンクやリンクでない文は拾わない(self):
+        for text in [
+            "https://www.linkex.io/about",
+            "https://evil.gofile.io/d/Abc123",
+            "https://gofile.io/",
+            "me@example.com/x",
+            "https://localhost/x",
+            "https://[broken/x",
+            "https://example.com/" + "a" * inbox.URL_MAX,
+            "1/2 と 3.5",
+            "",
+        ]:
+            self.assertEqual(inbox.find_links(text), [], text[:60])
 
 
 class Waiting(unittest.TestCase):
@@ -73,6 +101,22 @@ class Waiting(unittest.TestCase):
         reply = self.box.add(f"{LINKEX} {GOFILE}")
         self.assertIn("Linkex は、PC の Edge が開いたときに入ります", reply)
         self.assertEqual({w["app"]: w["away"] for w in self.box.status()["waiting"]}, {"Linkex": True, "Gofile": False})
+
+    def test_ほかのサイトはドメインごとに数える(self):
+        self.assertEqual(self.box.add(f"{BUNKR} {GOFILE} {BUNKR}2"), "受け取りました：bunkr.si 2件・Gofile 1件")
+        [first, *_] = self.box.take("gofile")
+        self.assertEqual(first["url"], BUNKR)
+        self.box.done(first["id"], True, "ok")
+        self.assertEqual(self.box.status()["recent"][0]["app"], "bunkr.si")
+        self.now += inbox.AWAY_SECONDS + 1
+        self.assertIn("bunkr.si は、PC の Edge が開いたときに入ります", self.box.add("https://bunkr.si/f/Other1"))
+
+    def test_対応していないと返ってきたらもう試さない(self):
+        self.box.add("https://example.com/x")
+        [item] = self.box.take("gofile")
+        self.assertTrue(self.box.done(item["id"], False, "対応していません", True))
+        self.assertEqual(self.box.take("gofile"), [])
+        self.assertFalse(self.box.status()["recent"][0]["ok"])
 
     def test_リンクが無ければためない(self):
         self.assertIn("見つかりませんでした", self.box.add("こんにちは"))

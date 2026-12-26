@@ -20,11 +20,16 @@ export function createFakeInbox() {
       if (new Headers(init?.headers).get('X-Link-Inbox') !== '1') return new Response('', { status: 403 });
       if (pathname === '/ping') return Response.json({ ok: true });
       if (pathname === '/items') return Response.json({ items: inbox.waiting.map(({ id, url }) => ({ id, url })) });
-      const { id, ok, note } = JSON.parse(String(init?.body)) as { id: string; ok: boolean; note: string };
+      const { id, ok, note, giveUp } = JSON.parse(String(init?.body)) as {
+        id: string;
+        ok: boolean;
+        note: string;
+        giveUp?: boolean;
+      };
       const item = inbox.waiting.find((i) => i.id === id);
       if (!item) return Response.json({ final: true });
       item.tries++;
-      const final = ok || item.tries >= inbox.triesMax;
+      const final = ok || giveUp === true || item.tries >= inbox.triesMax;
       if (final) {
         inbox.waiting = inbox.waiting.filter((i) => i !== item);
         inbox.results.push({ url: item.url, ok, note });

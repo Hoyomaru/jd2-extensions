@@ -3,7 +3,8 @@
 // 考え方は linkex-jd2-manager の src/shared/jd2-status.ts・jd-watch.ts・jd-url.ts と同じ（書き写して、この拡張機能に合わせた）
 import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
 import { LOCAL_HOSTS } from '../../../../packages/jd2-common/src/origin-rule.ts';
-import { contentIdFromUrl } from './gofile';
+import { contentIdFromUrl, isContentId } from './gofile';
+import { isShortened, type Sites } from './sites';
 
 // 送ったのに、JD2 の一覧（ダウンロード一覧・リンクグラバー）にこの時間たっても出てこなければ、待ちから外す（済みにしない）
 export const NOT_SEEN_MS = 10 * 60_000;
@@ -55,23 +56,42 @@ export function jdLinkState(link: JdLink): JdLinkState {
   return 'active';
 }
 
-// JD2 のリンクの URL から、送った Gofile のコンテンツの ID を取り出す。
-// Gofile のリンクは、送ったフォルダの URL（https://gofile.io/d/<contentId>）のまま一覧に入る。
-// JD2 は directhttp:// を付けて持つこともあるので、外してから見る
-export const jdContentId = (url: string | undefined): string | null =>
-  url ? contentIdFromUrl(url.replace(/^directhttp:\/\//i, '')) : null;
+// 見届ける時の ID。Gofile は contentId、ほかのサイトは URL（JD2 のプラグインが読み取る部分）。
+// Gofile の ID には記号の : が入らないので、混ざらない
+export const watchIdFromUrl = (url: string | null | undefined, sites?: Pick<Sites, 'match'>): string | null =>
+  contentIdFromUrl(url) ?? sites?.match(url)?.id ?? null;
+export const watchUrl = (id: string): string => (isContentId(id) ? `https://gofile.io/d/${id}` : id);
 
-// JD2 の一覧を、コンテンツの ID ごとにまとめる（Gofile のものでないリンクは入れない）
-export function linksByContent(links: JdLink[]): Map<string, JdLink[]> {
+// JD2 のリンクの URL から、送ったコンテンツの ID を取り出す。
+// Gofile のリンクは、送ったフォルダの URL（https://gofile.io/d/<contentId>）のまま一覧に入る。
+// ほかのサイトも同じで、アルバムやフォルダの中のファイルには、送ったアルバムの URL が付く。
+// JD2 は directhttp:// を付けて持つこともあるので、外してから見る
+export const jdContentId = (url: string | undefined, sites?: Pick<Sites, 'match'>): string | null =>
+  url ? watchIdFromUrl(url.replace(/^directhttp:\/\//i, ''), sites) : null;
+
+// JD2 の一覧を、コンテンツの ID ごとにまとめる（見分けられないリンクは入れない）。
+// sites は、Gofile のほかのサイトを待っている時だけ渡す（一覧が長い時に、余計に調べないため）
+export function linksByContent(links: JdLink[], sites?: Pick<Sites, 'match'>): Map<string, JdLink[]> {
   const map = new Map<string, JdLink[]>();
   for (const l of links) {
-    const id = jdContentId(l.url);
+    const id = jdContentId(l.url, sites);
     if (!id) continue;
     const list = map.get(id);
     if (list) list.push(l);
     else map.set(id, [l]);
   }
   return map;
+}
+
+// 送ったコンテンツのリンク。Gofile のほかのサイトでは、JD2 が URL の後ろ（? や #）を外したり、短く書き直したりすることがあるので、
+// 同じ ID がなければ、その形でも探す
+export function linksOf(map: Map<string, JdLink[]>, id: string, sites?: Pick<Sites, 'match'>): JdLink[] {
+  const exact = map.get(id);
+  const site = exact || isContentId(id) ? undefined : sites?.match(id)?.site;
+  if (exact || !site) return exact ?? [];
+  const cut = map.get(id.replace(/[?#].*$/, ''));
+  if (cut) return cut;
+  return [...map].filter(([key]) => isShortened(id, key) && sites?.match(key)?.site === site).flatMap(([, links]) => links);
 }
 
 // 最後に JD2 の一覧で見た、1 つのリンクの様子（消えた時の判断に使う）

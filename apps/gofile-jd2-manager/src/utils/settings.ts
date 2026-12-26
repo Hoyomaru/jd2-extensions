@@ -18,6 +18,8 @@ export interface Settings extends CnlSettings {
   notifyJd: boolean;
   // リンクの受け口（tools/link-inbox。iPhone などから送ったリンクをためておく、この PC のプログラム）の接続先。空 = 受け取らない
   inboxUrl: string;
+  // ページの中に送るボタンを出さないサイト（JD2 のプラグインの名前。許可していないサイトには、もともと出ない）
+  buttonHidden: string[];
   // 「最近閉じたタブ」を残す日数。0 = 期限なし（件数上限のみ）
   retentionDays: number;
   // 待ち行列から開く時、開いている Gofile のタブ（/d/ のタブ、全ウィンドウ）をこの数より増やさない。0 = 上限なし
@@ -32,6 +34,7 @@ export const DEFAULTS: Settings = {
   jdApiUrl: 'http://127.0.0.1:3128',
   notifyJd: true,
   inboxUrl: '',
+  buttonHidden: [],
   retentionDays: 7,
   openLimit: 0,
   // JD2 へ送る（Click'n'Load）

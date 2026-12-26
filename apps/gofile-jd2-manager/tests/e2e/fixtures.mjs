@@ -5,6 +5,8 @@
 //   名前解決も止めるので、作り物を通らなかった要求も外へは出ない
 // - テストごとに新しいプロファイルで起動する（storage は毎回空）
 import { test as base, chromium, expect } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fakeGofileModule, fakeGofilePage } from './fake-gofile.mjs';
 
@@ -20,18 +22,42 @@ async function routeRequest(route) {
     if (js) return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: js });
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fakeGofilePage(url) });
   }
+  // JD2 の対応サイト（Gofile のほか）の作り物。外のスクリプトや style を断る、きびしい CSP を付ける
+  if (url.protocol === 'https:' && url.hostname === 'bunkr.si') {
+    const album = url.pathname.startsWith('/a/');
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'content-security-policy': "default-src 'none'" },
+      body: `<!doctype html><title>${album ? '夏の写真 | Bunkr' : 'Bunkr'}</title><a href="/f/File1111">1</a>`,
+    });
+  }
   return route.abort('blockedbyclient');
 }
 
+// 許可（optional_host_permissions）をもらった時の形を作る。許可を聞く画面はテストから押せないので、
+// 出力の写しの manifest に、初めから許可するサイトとして書き足す
+function grantedCopy(origins) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jd2-ext-'));
+  fs.cpSync(EXT_DIR, dir, { recursive: true });
+  const file = path.join(dir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  manifest.host_permissions.push(...origins);
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  return dir;
+}
+
 export const test = base.extend({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright は fixture の第 1 引数を分割代入の形で書くことを求める（使うものがなくても {}）
-  context: async ({}, use) => {
+  // 許可したことにするサイト（test.use({ grant: [...] })）
+  grant: [[], { option: true }],
+  context: async ({ grant }, use) => {
+    const dir = grant.length ? grantedCopy(grant) : EXT_DIR;
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       headless: !process.env.HEADED,
       args: [
-        `--disable-extensions-except=${EXT_DIR}`,
-        `--load-extension=${EXT_DIR}`,
+        `--disable-extensions-except=${dir}`,
+        `--load-extension=${dir}`,
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--disable-background-networking',
         '--disable-component-update',
@@ -41,6 +67,7 @@ export const test = base.extend({
     await context.route('**/*', routeRequest);
     await use(context);
     await context.close();
+    if (dir !== EXT_DIR) fs.rmSync(dir, { recursive: true, force: true });
   },
   sw: async ({ context }, use) => {
     const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -69,6 +96,27 @@ export async function openPopup(context, extensionId) {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   return page;
+}
+
+// ---- ページの中の送るボタン ----
+// 中身は閉じた shadow root にあり、ページからもテストの locator からも見えないので、文字は DevTools の口から読む
+export async function buttonText(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  await cdp.detach();
+  const texts = [];
+  const walk = (node, inside) => {
+    const here = inside || (node.attributes ?? []).includes('jd2-link-manager-button');
+    if (here && node.nodeName === '#text') texts.push(node.nodeValue);
+    for (const c of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) walk(c, here);
+  };
+  walk(root, false);
+  return texts.length ? texts[0] : null;
+}
+// 本物のマウスで押す。where: 'send' は左側、'hide' は右端の ×
+export async function clickButton(page, where = 'send') {
+  const box = await page.locator('#jd2-link-manager-button').boundingBox();
+  await page.mouse.click(where === 'send' ? box.x + 20 : box.x + box.width - 12, box.y + box.height / 2);
 }
 
 // Gofile のページを開く。拡張機能がすぐ閉じることがあるので、移動の失敗は無視する

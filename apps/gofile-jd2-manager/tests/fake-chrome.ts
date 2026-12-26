@@ -195,6 +195,13 @@ export function createFakeChrome() {
       },
     },
     permissions: {
+      onAdded: event(),
+      onRemoved: event(),
+      async remove({ origins = [] }: { origins?: string[] }) {
+        await tick();
+        for (const o of origins) state.grantedOrigins.delete(o);
+        return true;
+      },
       async contains({ origins = [] }: { origins?: string[] }) {
         await tick();
         return origins.every((o) => state.grantedOrigins.has(o));
@@ -274,6 +281,8 @@ export function createFakeJd() {
     downloads: [] as Record<string, unknown>[],
     grabbed: [] as Record<string, unknown>[],
     calls: [] as string[],
+    // 対応サイトの一覧（plugins/getAllPluginRegex）
+    plugins: {} as Record<string, string[]>,
     // Click'n'Load（/flashgot）に届いた本文と、その応答（status・本文）。cnlOnline が false なら Click'n'Load だけつながらない
     flashgot: [] as URLSearchParams[],
     flashgotReply: { status: 200, text: 'success\n' },
@@ -287,6 +296,7 @@ export function createFakeJd() {
       jd.downloads = [];
       jd.grabbed = [];
       jd.calls = [];
+      jd.plugins = {};
       jd.flashgot = [];
       jd.flashgotReply = { status: 200, text: 'success\n' };
       jd.cnlOnline = true;
@@ -317,7 +327,9 @@ export function createFakeJd() {
               )
             : url.pathname === '/linkgrabberv2/queryLinks'
               ? jd.grabbed
-              : undefined;
+              : url.pathname === '/plugins/getAllPluginRegex'
+                ? jd.plugins
+                : undefined;
       if (data === undefined) return new Response(JSON.stringify({ type: 'API_COMMAND_NOT_FOUND' }), { status: 404 });
       return new Response(JSON.stringify({ data: clone(data) }));
     },

@@ -15,7 +15,7 @@ body:
       label: どちらの拡張機能か
       options:
         - Linkex JD2 Manager
-        - Gofile JD2 Manager
+        - JD2 Link Manager
         - わからない
     validations:
       required: true
@@ -42,7 +42,7 @@ body:
     id: log
     attributes:
       label: 処理ログ・自己診断の結果（あれば）
-      description: Linkex JD2 Manager は専用ページの「設定」→「自己診断」の「報告用にコピー」と、「処理ログ」、Gofile JD2 Manager は右クリックの「JD2 へ送る」→「自己診断」の「結果をコピー」。URL やファイル名は消してから貼ってください
+      description: Linkex JD2 Manager は専用ページの「設定」→「自己診断」の「報告用にコピー」と、「処理ログ」、JD2 Link Manager は右クリックの「JD2 へ送る」→「自己診断」の「結果をコピー」。URL やファイル名は消してから貼ってください
       render: text
     validations:
       required: false

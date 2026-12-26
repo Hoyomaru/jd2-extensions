@@ -2,6 +2,7 @@
 // content script・ポップアップ・設定の画面から届く形。type ごとに中身を確かめてから、各モジュールへ渡す
 import { browser, type Browser } from 'wxt/browser';
 import type { LogEntry } from '@/utils/settings';
+import { buttonState, sendFromButton, setButton } from './button';
 import { enqueue, errorText } from './core';
 import { clearRecords } from './log';
 import { handleNotFound } from './close';
@@ -16,9 +17,11 @@ import {
   sendAgain,
   sendFromPage,
   sendList,
+  sendPage,
 } from './send';
 import { forgetRetry, handleTooMany, retryGaveUp } from './retry';
 import { setPassword } from './password';
+import { getSites, refreshPlugins } from './plugins';
 import { openList, startReopen } from './open';
 import { clearQueue, pauseQueue, resumeQueue } from './queue';
 import { startScan } from './scan';
@@ -46,6 +49,11 @@ const EXTENSION_ONLY = new Set([
   'reopen',
   'openList',
   'sendList',
+  'sendPage',
+  'resendUnsent',
+  'clearUnsent',
+  'setButton',
+  'refreshPlugins',
   'retryGaveUp',
   'focusTab',
   'queuePause',
@@ -83,6 +91,13 @@ function onPageRequest(msg: Message, sender: Sender): Promise<unknown> | null {
   }
 }
 
+// ページのボタンの ×。そのサイトではもう出さない
+async function hideFromButton(url: string | undefined): Promise<object> {
+  const site = (await getSites()).match(url)?.site;
+  if (site) await setButton(site, false);
+  return {};
+}
+
 // 返事を待たせている頼みの数。0 でない間は、自分を読み込み直さない（self-update.ts）
 let replying = 0;
 export const isReplying = (): boolean => replying > 0;
@@ -112,6 +127,17 @@ function receive(msg: Message, sender: Sender, sendResponse: Respond): true | un
   if (msg?.type === 'scanAll') {
     sendResponse(startScan());
     return;
+  }
+  // ---- 対応サイトのページの中のボタン（src/entrypoints/page-button.ts）----
+  // 使うのは、送り主のタブの URL だけ（ページから届いた中身で、何を送るかは決めない）。いちばん外側のページからだけ受け付ける
+  if (typeof msg?.type === 'string' && msg.type.startsWith('button')) {
+    if (tabId == null || sender.frameId !== 0) return undefined;
+    const tab = { id: tabId, url: sender.tab?.url ?? sender.url };
+    if (msg.type === 'buttonState') reply(buttonState(tab.url), sendResponse);
+    else if (msg.type === 'buttonSend') reply(sendFromButton(tab, msg.again === true), sendResponse);
+    else if (msg.type === 'buttonHide') reply(hideFromButton(tab.url), sendResponse);
+    else return undefined;
+    return true;
   }
   // ---- JD2 へ送る（Gofile のページの中の画面から、ブリッジを通して届く）----
   if (typeof msg?.type === 'string' && msg.type.startsWith('cnl') && fromGofilePage(sender)) {
@@ -189,6 +215,31 @@ function receive(msg: Message, sender: Sender, sendResponse: Respond): true | un
   if (msg?.type === 'sendList') {
     const prior = msg.prior === 'skip' || msg.prior === 'send' ? msg.prior : 'ask';
     reply(sendList(String(msg.text || ''), { bareIds: 'digit', prior }), sendResponse);
+    return true;
+  }
+  // ポップアップの、今見ているページの「JD2 へ送る」
+  if (msg?.type === 'sendPage') {
+    const prior = msg.prior === 'send' ? 'send' : 'ask';
+    const target = Number.isInteger(msg.tabId) ? { tabId: msg.tabId as number } : {};
+    reply(sendPage(String(msg.url || ''), { prior, ...target }), sendResponse);
+    return true;
+  }
+  // ポップアップの「未送信」。送り直す・まとめて捨てる
+  if (msg?.type === 'resendUnsent' || msg?.type === 'clearUnsent') {
+    reply(msg.type === 'resendUnsent' ? resendUnsent() : clearUnsent().then((count) => ({ count })), sendResponse);
+    return true;
+  }
+  // ページの中のボタンを、そのサイトで出す・出さない（ポップアップ・設定の画面）
+  if (msg?.type === 'setButton' && typeof msg.site === 'string') {
+    reply(
+      setButton(msg.site, msg.on === true).then(() => ({})),
+      sendResponse,
+    );
+    return true;
+  }
+  // 対応サイトの一覧を取り直す（設定の画面）
+  if (msg?.type === 'refreshPlugins') {
+    reply(refreshPlugins(), sendResponse);
     return true;
   }
   // JD2 の一覧（待ち・確かめられなかった）の 1 件を片付ける（ポップアップ）

@@ -1,7 +1,10 @@
 // JD2 へ送る（Click'n'Load）ときの決まりごと。chrome API も JD2 も触らない（background・ページの中・テストから使う）。
 // gofile-jd2（ユーザースクリプト）から移したもの。送る URL の形・保存先・送信履歴・未送信の形はここにまとめる。
+//   ここで読み取るのは Gofile の URL だけ。ほかのサイトは src/utils/sites.ts（JD2 のプラグインの一覧）で見分ける。
 //   送る処理は src/background/send.ts（記録を書くのもここだけ）、JD2 を呼ぶのは src/background/cnl.ts、
 //   Gofile のページの中の画面は src/page/jd2-page.ts。
+
+import type { Sites } from './sites';
 
 // ---- Click'n'Load の接続先 ----
 export const DEFAULT_CNL_URL = 'http://127.0.0.1:9666';
@@ -73,8 +76,10 @@ export interface SendOptions {
 //   autostart=1 でリンクグラバーの確認を飛ばしてダウンロードを開始する（"1" 以外は無効扱い）。
 //   パスワードは URL と同じ行数で並べる（dpass: ダウンロード用、apass: 解凍用）。
 //   source: JD2 の許可ダイアログはここからサイト名を取り、一度「許可」すれば覚える（無いと毎回聞かれる）
+//   referer: Gofile の時だけ渡す（ほかのサイトに、関係のない Gofile のページから来たと伝えると、断られることがある）
 export function flashgotBody(urls: string[], { password, dir, autoStart }: SendOptions, pageUrl: string): URLSearchParams {
-  const body = new URLSearchParams({ urls: urls.join('\n'), referer: pageUrl, source: pageUrl });
+  const body = new URLSearchParams({ urls: urls.join('\n'), source: pageUrl });
+  if (urls.every(isSendableUrl)) body.set('referer', pageUrl);
   if (autoStart) body.set('autostart', '1');
   if (dir) body.set('dir', packageDir(dir));
   if (password) {
@@ -103,23 +108,27 @@ export const isSendableUrl = (url: unknown): url is string => typeof url === 'st
 // 1 回に送れる URL の数（ページから届いた頼みを確かめる時の上限）
 export const SEND_MAX = 1_000;
 
-// 貼り付けた文から Gofile の URL を取り出す（gofile-dl の parse_content_id を元にしたもの）。
+// 貼り付けた文から URL を、出てきた順に取り出す（gofile-dl の parse_content_id を元にしたもの）。
 //   個別ファイルの URL（…/d/<フォルダ>#file=<ID>）は #file= を残して、そのファイルだけを送る。
-//   URL を含まない行は、ID だけの行（英数字とハイフンで 5 文字以上）なら ID とみなす。
+//   URL を含まない行は、ID だけの行（英数字とハイフンで 5 文字以上）なら Gofile の ID とみなす。
 //   どちらでもない空でない行は skipped に数える。
 //   bareIds: ID だけの行の扱い。'any' は上のとおり、'digit' は数字を含むものだけ（ポップアップの欄。開く時の読み取りとそろえる）、
 //   'none' は受け付けない（ページから拾った文章）
+//   sites: 渡せば、JD2 が対応しているほかのサイトの URL も読む（Gofile のページの中の画面からは渡さない）
 export function parseSendList(
   text: unknown,
-  { bareIds = 'any' }: { bareIds?: 'any' | 'digit' | 'none' } = {},
+  { bareIds = 'any', sites }: { bareIds?: 'any' | 'digit' | 'none'; sites?: Pick<Sites, 'find'> } = {},
 ): { urls: string[]; skipped: number } {
   const urls: string[] = [];
   let skipped = 0;
   for (const line of String(text ?? '').split(/\r?\n/)) {
     const id = line.trim();
     if (!id) continue;
-    const found = [...line.matchAll(GOFILE_URL_RE)].map((m) => gofileUrl(m[1]!) + (m[2] ?? ''));
-    if (found.length) urls.push(...found);
+    const found = [
+      ...[...line.matchAll(GOFILE_URL_RE)].map((m) => ({ url: gofileUrl(m[1]!) + (m[2] ?? ''), at: m.index })),
+      ...(sites?.find(line) ?? []),
+    ].sort((a, b) => a.at - b.at);
+    if (found.length) urls.push(...found.map((f) => f.url));
     else if (bareIds !== 'none' && id.length >= 5 && CODE_RE.test(id) && (bareIds === 'any' || /[0-9]/.test(id)))
       urls.push(gofileUrl(id));
     else skipped++;
@@ -161,12 +170,16 @@ export interface PriorSend {
   why: 'same' | 'folder' | 'files';
   count?: number;
 }
-export function priorSends(urls: string[], history: HistoryEntry[]): PriorSend[] {
+// keyOf: 同じ中身とみなすためのキー（ドメインがいくつもあるサイトのため。渡さなければ URL そのもの）
+export function priorSends(urls: string[], history: HistoryEntry[], keyOf = (url: string) => url): PriorSend[] {
   const byUrl = new Map<string, HistoryEntry>();
-  for (const e of history) if (!byUrl.has(e.url)) byUrl.set(e.url, e);
+  for (const e of history) {
+    const key = keyOf(e.url);
+    if (!byUrl.has(key)) byUrl.set(key, e);
+  }
   const hits: PriorSend[] = [];
   for (const url of urls) {
-    const same = byUrl.get(url);
+    const same = byUrl.get(keyOf(url));
     if (same) {
       hits.push({ url, at: same.at, why: 'same' });
       continue;
@@ -295,11 +308,13 @@ export interface PageState {
 // 渡すのは有無だけで、送る時に ID（cnlSend の passwordId）から background が引く
 export type PageUnsent = Omit<UnsentEntry, 'password'> & { hasPassword: boolean };
 
-// storage.local の中身から、ページに渡してよい形だけを作る
+// storage.local の中身から、ページに渡してよい形だけを作る。Gofile のページに、ほかのサイトで送ったものは渡さない
 export function pageRecords(local: Record<string, unknown>, now = Date.now()): Omit<PageState, 'settings'> {
   return {
-    history: validHistory(local.sendHistory, now),
-    unsent: validUnsent(local.unsent, now).list.map(({ password, ...rest }) => ({ ...rest, hasPassword: !!password })),
+    history: validHistory(local.sendHistory, now).filter((e) => isSendableUrl(e.url)),
+    unsent: validUnsent(local.unsent, now)
+      .list.filter((e) => e.urls.every(isSendableUrl))
+      .map(({ password, ...rest }) => ({ ...rest, hasPassword: !!password })),
     passwordIds: Object.fromEntries(Object.entries(validPasswords(local.pagePasswords, now)).map(([id, e]) => [id, e.t])),
   };
 }
@@ -319,7 +334,7 @@ export interface CnlSettings {
 
 // cnlSend の応答
 export type SendReply = { ok: true } | { queued: true } | { error: string };
-// sendList（ポップアップの「JD2 へ送る」・右クリックの「Gofile のリンクを JD2 へ送る」）の結果。
+// sendList（ポップアップと、ページの中のボタンの「JD2 へ送る」・右クリックなど）の結果。
 // ask: 前に送ったもの（prior 件）が含まれているので、まだ送っていない。ポップアップで確かめる
 export type SendListReply =
   | { error: string }
@@ -334,7 +349,7 @@ export function sendListText(r: SendListReply | null | undefined): string {
   const parts: string[] = [];
   if (r.queued) parts.push(`JD2 に接続できないため、${r.sent} 件を未送信として取っておきました`);
   else if (r.sent) parts.push(`${r.sent} 件を JD2 へ送りました${r.autoStart ? '' : '（リンクグラバーを確認してください）'}`);
-  else if (!r.skipped) parts.push('Gofile のリンクは見つかりませんでした');
+  else if (!r.skipped) parts.push('JD2 が対応しているリンクは見つかりませんでした');
   if (r.skipped) {
     parts.push(`前に送った ${r.skipped} 件は飛ばしました`);
     if (!r.sent) parts.push('もう一度送るときは、ポップアップから送ってください');

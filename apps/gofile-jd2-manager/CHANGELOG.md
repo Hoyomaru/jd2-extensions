@@ -1,10 +1,31 @@
 # 変わったこと
 
-Gofile JD2 Manager の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。
+JD2 Link Manager（v0.17.0 までは Gofile JD2 Manager）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。
 
 Release の説明は、ここのその版の欄から作ります。出す前の変更は「未リリース」に書きます。v0.12.0 までの変わったことは、[元のリポジトリの Releases](https://github.com/Hoyomaru/gofile-jd2-manager/releases) にあります。
 
 ## [未リリース]
+
+## [0.18.0] - 2026-12-26
+
+- 入れた時に必要な権限は v0.17.0 と同じです。ページの中のボタンを出す時だけ、そのサイト（か、すべてのサイト）へのアクセスを聞きます
+- 名前を「Gofile JD2 Manager」から「JD2 Link Manager」に変えました。同じフォルダの中身を入れ替えれば、設定や記録はそのまま使えます
+
+### 追加
+
+- **JD2 が対応しているサイト（4,000 以上）のリンクを送れるようにしました**（[くわしく](docs/send-to-jd2.md#対応サイトのリンクを送る)）。対応サイトの一覧は JD2 から自動で取るので、JD2 が更新されると、送れるサイトも増えます
+- 対応サイトのページの右下に「JD2 へ送る」ボタンを出せるようにしました。1 回押すと、開いているアルバムやファイルを送ります。出すサイトは、ポップアップか設定の画面で選びます
+- 対応サイトのページでポップアップを開くと、そのページを送るボタンが出るようにしました
+- 右クリックに「このページを JD2 へ送る」を足しました
+- どのサイトのリンクでも、落とし終えたとき・失敗したときに通知し、ポップアップからもう一度送れるようにしました
+- 未送信の数と「送り直す」「破棄」を、ポップアップにも出すようにしました
+- ポップアップの「URL を送る・まとめて開く」で、サイトごとにリンクをまとめて外せるようにしました
+- リンクの受け口（iPhone などから送る）で、対応サイトのリンクも受け取れるようにしました。受け口も、入れ直して新しくしてください
+
+### 変更
+
+- 右クリックの「Gofile のリンクを JD2 へ送る」を「リンクを JD2 へ送る」に変え、どのリンクの上でも出すようにしました。JD2 が対応していないリンクは、押した時に知らせます
+- ポップアップの「今すぐ全タブを整理」を「Gofile のタブを今すぐ整理」に変えました（動きは同じです）
 
 ## [0.17.0] - 2026-12-26
 
@@ -103,7 +124,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - Gofile のページで入れたパスワードを、Gofile のページ側に平文で渡さないようにしました（渡すのは有無だけです）。パスワード付きのフォルダを JD2 へ送る使い方は、これまでと同じです
 - 履歴の消去など、ポップアップと設定の画面だけで使う操作は、ほかの場所から頼まれても受け付けないようにしました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.17.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.18.0...main
+[0.18.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.18.0
 [0.17.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.17.0
 [0.16.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.16.0
 [0.15.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.15.0

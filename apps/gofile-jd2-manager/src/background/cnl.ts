@@ -1,5 +1,5 @@
-// JDownloader 2 の Click'n'Load（既定 http://127.0.0.1:9666）を呼ぶ。Gofile の URL だけを渡し、
-// 中身の取得・フォルダ構造・パスワードは JD2 の Gofile プラグインに任せる。
+// JDownloader 2 の Click'n'Load（既定 http://127.0.0.1:9666）を呼ぶ。URL だけを渡し、
+// 中身の取得・フォルダ構造・パスワードは JD2 のプラグインに任せる。
 // JD2 のローカル API（jd2.ts）と同じく、呼ぶ前に Origin を外す規則を入れる（origin-rule.ts）。
 // 送る（POST）は呼び直さない（JD2 に届いていたら、同じものを二重に足してしまうため）。
 import { flashgotBody, type SendOptions } from '@/utils/cnl';

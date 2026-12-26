@@ -2,6 +2,7 @@
 // 実行: npm test
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { createSites } from '@/utils/sites';
 import {
   capDropped,
   DROPPED_MAX,
@@ -15,8 +16,11 @@ import {
   jdContentId,
   jdLinkState,
   linksByContent,
+  linksOf,
   pendingState,
   startPending,
+  watchIdFromUrl,
+  watchUrl,
   type JdLink,
   type PendingEntry,
 } from '@/utils/jd2';
@@ -84,7 +88,34 @@ test('jdContentId: Gofile のフォルダの URL から ID を取る（directhtt
   assert.equal(jdContentId('https://gofile.io/d/Aaa111'), 'Aaa111');
   assert.equal(jdContentId('directhttp://https://gofile.io/d/Aaa111'), 'Aaa111');
   assert.equal(jdContentId('https://store1.gofile.io/download/x/file.zip'), null);
+  // ほかのサイトは、一覧を渡した時だけ見分ける。アルバムの中のファイルにも、送ったアルバムの URL が付く
+  assert.equal(jdContentId('https://bunkr.si/a/Alb1'), null);
+  assert.equal(jdContentId('https://bunkr.si/a/Alb1?x=1', createSites({})), 'https://bunkr.si/a/Alb1');
   assert.equal(jdContentId(undefined), null);
+});
+
+test('見届ける時の ID から、開く・送り直す URL に戻せる', () => {
+  for (const url of ['https://gofile.io/d/Aaa111', 'https://bunkr.si/a/Alb1']) {
+    assert.equal(watchUrl(watchIdFromUrl(url, createSites({}))!), url);
+  }
+});
+
+test('linksOf: JD2 が URL の後ろを外したり短く書き直したりしていても、送ったものと結び付ける', () => {
+  const sites = createSites({ 'mediafire.com': ['https?://(?:www\\.)?mediafire\\.com/(?:file/)?([A-Za-z0-9]+).*'] });
+  const base = 'https://www.mediafire.com/file';
+  const map = linksByContent(
+    [`${base}/abc123def456/file`, `${base}/zzz999zzz999/file`, 'https://bunkr.si/a/abc123def456'].map((url, uuid) => ({
+      uuid,
+      url,
+    })),
+    sites,
+  );
+  const uuids = (id: string) => linksOf(map, id, sites).map((l) => l.uuid);
+  assert.deepEqual(uuids(`${base}/abc123def456/x.zip/file`), [0]);
+  assert.deepEqual(uuids(`${base}/zzz999zzz999/file?dkey=1`), [1]);
+  assert.deepEqual(uuids(`${base}/other000other/x.zip/file`), []);
+  // Gofile は ID がぴったり同じものだけ
+  assert.deepEqual(uuids('abc123def456'), []);
 });
 
 test('linksByContent: ID ごとにまとめ、Gofile でないリンクは入れない', () => {
