@@ -20,7 +20,7 @@ async function freePort() {
 
 export async function startInbox() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'link-inbox-'));
-  for (const file of ['inbox.py', 'page.html']) await fs.copyFile(path.join(import.meta.dirname, file), path.join(dir, file));
+  for (const file of ['inbox.py', 'jd.py', 'page.html']) await fs.copyFile(path.join(import.meta.dirname, file), path.join(dir, file));
   const port = await freePort();
   await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify({ port }));
   const child = spawn(process.platform === 'win32' ? 'python' : 'python3', [path.join(dir, 'inbox.py')], { stdio: 'ignore' });

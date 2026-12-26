@@ -3,6 +3,7 @@
 - 待ち受けるのは、この PC の中（127.0.0.1）だけ。ほかの端末からは Tailscale の serve を通して届く（install.ps1 が設定する）
 - 拡張機能が 1 分ごとに取りに来る。足せたと返事が来るまでは消さないので、Edge や PC を閉じていても失わない
 - 標準ライブラリだけで動く。記録は、このファイルと同じフォルダの state.json
+- JD2 の様子を見て動かすのと、終わったらスリープするのは jd.py
 
 使い方:  pythonw inbox.py        待ち受ける（install.ps1 がログオンのたびに起動する）
         python -m unittest      テスト（test_inbox.py）
@@ -19,10 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from jd import Control, JdError
+
 HERE = Path(__file__).resolve().parent
 PORT = 8750
 
-# 取りに来る拡張機能。linkex は Linkex JD2 Manager、gofile は JD2 Link Manager（前の名前は JD2 Link Manager）。
+# 取りに来る拡張機能。linkex は Linkex JD2 Manager、gofile は JD2 Link Manager（前の名前は Gofile JD2 Manager）。
 # Linkex でないリンクは、どのサイトのものでも gofile に渡す。JD2 が対応しているかは、拡張機能が見分けて返す（0.18.0 から）
 APPS = ("linkex", "gofile")
 # 待っているリンクの上限・残しておく結果の数・足せないときに試す回数・1 回に受け取る大きさ
@@ -169,6 +172,11 @@ class Inbox:
             self._save()
             return final
 
+    def pending(self):
+        """これから拡張機能が取りに来るリンクがあるか（Edge を閉じていて、取りに来ない分は数えない）"""
+        with self.lock:
+            return any(not self._away(i["app"]) for i in self.waiting)
+
     def status(self):
         """画面に出す様子"""
         with self.lock:
@@ -186,7 +194,7 @@ class Gate:
 
     - この PC の中から：Host が 127.0.0.1・localhost のもの
     - ほかの端末から：Host がこの PC の Tailscale での名前で、Tailscale が付けるログイン名が本人のもの。
-      リンクを送るのと様子を見るのだけできる
+      リンクを送る・様子を見る・JD2 を動かす・終わったらスリープする、だけできる
     Host を決まった名前に限るのは、よそのサイトが名前解決をすり替えてここを呼ぶのを防ぐため
     """
 
@@ -232,7 +240,9 @@ def read_text(body, content_type):
     return text
 
 
-def make_server(inbox, gate, port=PORT):
+def make_server(inbox, gate, port=PORT, control=None):
+    control = control or Control(pending=inbox.pending)
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 20
 
@@ -284,6 +294,11 @@ def make_server(inbox, gate, port=PORT):
                 self.json({"ok": True})
             elif url.path == "/status":
                 self.json(inbox.status())
+            elif url.path == "/jd":
+                try:
+                    self.json(control.status())
+                except JdError as e:
+                    self.reply(502, str(e))
             elif url.path == "/items" and (app := parse_qs(url.query).get("app", [""])[0]) in APPS:
                 self.json({"items": inbox.take(app)})
             else:
@@ -299,6 +314,17 @@ def make_server(inbox, gate, port=PORT):
                 return
             if path == "/add":
                 self.reply(200, inbox.add(read_text(body, self.headers.get("Content-Type", "").lower())))
+            elif path == "/jd":
+                try:
+                    message = control.act(json.loads(body)["do"])
+                    if message is None:
+                        self.reply(400, "知らない頼みです")
+                    else:
+                        self.json({**control.status(), "message": message})
+                except (ValueError, KeyError, TypeError):
+                    self.reply(400, "形が違います")
+                except JdError as e:
+                    self.reply(502, str(e))
             elif path == "/done":
                 try:
                     data = json.loads(body)
