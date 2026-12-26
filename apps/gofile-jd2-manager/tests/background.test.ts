@@ -201,13 +201,13 @@ test('バッジ: ツールチップに数の内訳を出し、0 なら名前だ�
   await sendMessage(chrome, { type: 'password', contentId: 'Pw1111' }, { tab: { id: 7 } });
   await sleep(400);
   assert.equal(chrome.action.badge.text, '2');
-  assert.equal(chrome.action.badge.title, 'Gofile JD2 Manager\n手を付けたほうがいいタブ：重複 1・パスワード待ち 1');
+  assert.equal(chrome.action.badge.title, 'JD2 Link Manager\n手を付けたほうがいいタブ：重複 1・パスワード待ち 1');
 
   chrome._state.tabs.length = 0;
   chrome.tabs.onRemoved.emit(1, {});
   await sleep(400);
   assert.equal(chrome.action.badge.text, '');
-  assert.equal(chrome.action.badge.title, 'Gofile JD2 Manager');
+  assert.equal(chrome.action.badge.title, 'JD2 Link Manager');
 });
 
 // ---- 済みの記録の読み込み ----
@@ -786,6 +786,53 @@ test('JD2 の一覧: 済みにする・消す。どちらも一覧から外れ�
     undefined,
   );
   assert.deepEqual(Object.keys(pendingOf()!), ['Wait22']);
+});
+
+// ---- Gofile のほかの対応サイト（送って見届けるだけで、済みには残さない）----
+test('ほかのサイト: アルバムを落とし終えたら、タブの名前で知らせる。済みには残さない', async () => {
+  chrome._state.notifications.length = 0;
+  jd.online = true;
+  const id = 'https://bunkr.si/a/Alb111';
+  const file = (uuid: number, finished: boolean) => ({ ...jdLink(uuid, '', finished), url: id });
+  jd.downloads = [file(1, true), file(2, false)];
+  chrome._state.tabs.push({ ...gofileTab(5, ''), url: `${id}?page=2`, title: '夏の写真 | Bunkr' });
+  await globalThis.handleMenuClick({ menuItemId: 'sendPage', pageUrl: `${id}?page=2`, frameId: 0, editable: false }, {
+    id: 5,
+  } as Parameters<typeof globalThis.handleMenuClick>[1]);
+  await waitFor(() => !!pendingOf()?.[id]?.seenAt);
+  assert.equal((pendingOf()![id] as { name?: string }).name, '夏の写真');
+  assert.deepEqual(chrome._state.notifications, []);
+
+  jd.downloads = [file(1, true), file(2, true)];
+  await watchOnce();
+  assert.equal(pendingOf(), undefined);
+  assert.deepEqual(doneIds(), []);
+  assert.deepEqual(chrome._state.notifications, [
+    { id: 'done', title: 'JD2 で 1 件を落とし終えました', message: '「夏の写真」' },
+  ]);
+});
+
+test('ほかのサイト: JD2 のローカル API につながらない時は、済みにも「見届けずに済み」の数にも入れない', async () => {
+  chrome._state.notifications.length = 0;
+  jd.apiOnline = false;
+  jd.online = true;
+  await sendMessage(chrome, { type: 'sendList', text: 'https://bunkr.si/a/Alb222 https://gofile.io/d/Both11' }, undefined, {
+    timeout: 20_000,
+  });
+  await waitFor(() => doneIds().length === 1, 8000);
+  assert.deepEqual(doneIds(), ['Both11']);
+  assert.equal(chrome.storage.local.data.unwatched, 1);
+  assert.equal(pendingOf(), undefined);
+});
+
+test('ほかのサイト: 確かめられなかったものを、もう一度送れる', async () => {
+  jd.online = true;
+  const id = 'https://bunkr.si/a/Lost11';
+  chrome.storage.local.data.jdDropped = { [id]: { why: 'notSeen', at: Date.now() } };
+  assert.deepEqual(await sendMessage(chrome, { type: 'jdSendAgain', id }, fromPopup), { ok: true });
+  assert.equal(jd.flashgot.at(-1)?.get('urls'), id);
+  await waitFor(() => !!pendingOf()?.[id] && droppedOf() === undefined);
+  assert.match((await sendMessage(chrome, { type: 'jdSendAgain', id: 'https://evil.example/a/x' }, fromPopup)).error, /送れる/);
 });
 
 test('JD2 の一覧: 保存先がもう設定に無ければ、ふだんの保存先へ送る', async () => {

@@ -4,6 +4,7 @@
 // - Click'n'Load：/jdcheck.js と /flashgot。flashgot に届いた本文（URLSearchParams）を残す
 // calls は呼ばれたパス
 import http from 'node:http';
+import { JD_PLUGINS } from '../jd-plugins.ts';
 
 export async function startFakeJd2() {
   const jd = {
@@ -45,6 +46,7 @@ export async function startFakeJd2() {
     if (path === '/jd/version') return send(200, { data: 48637 });
     if (path === '/downloadsV2/queryLinks') return send(200, { data: jd.downloads });
     if (path === '/linkgrabberv2/queryLinks') return send(200, { data: jd.grabbed });
+    if (path === '/plugins/getAllPluginRegex') return send(200, { data: JD_PLUGINS });
     return send(404, { type: 'API_COMMAND_NOT_FOUND' });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

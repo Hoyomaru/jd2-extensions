@@ -27,11 +27,14 @@ import {
   withoutSent,
 } from '@/utils/cnl';
 import { contentIdFromUrl, isContentId } from '@/utils/gofile';
+import { watchUrl } from '@/utils/jd2';
+import { contentKey, type Sites } from '@/utils/sites';
 import { enqueue, errorText, getSettings, serialQueue, tabUrl, type TabId } from './core';
 import { closeSent } from './close';
 import { CnlOffline, cnlAdd, cnlCheck } from './cnl';
 import { markDone, sentDirOf } from './done';
 import { notify } from './notify';
+import { getSites, refreshForUnknown } from './plugins';
 
 // 未送信の自動の送り直し：30 秒ごとに JD2 を確かめ、起動していれば送り直す。自動で送るものがなくなったら止める
 export const CNL_RESEND_ALARM = 'cnlResend';
@@ -195,68 +198,106 @@ export async function sendFromPage(msg: Record<string, unknown>, tab: { id?: Tab
   const page = tab.url || 'https://gofile.io/';
   // ページは平文を持たないので、覚えているパスワードは ID で頼まれる
   if (!req.opts.password && typeof msg.passwordId === 'string') req.opts.password = await storedPassword(msg.passwordId);
-  const sentAt = Date.now();
-  try {
-    await cnlAdd(await cnlBase(), req.urls, req.opts, page);
-  } catch (e) {
-    if (!(e instanceof CnlOffline)) return { error: errorText(e) };
-    await addUnsent(req.urls, req.opts, page);
-    await scheduleResend();
-    return { queued: true };
-  }
-  await afterSent(req.urls, req.opts.dir, tab.id, sentAt);
-  if (req.closeTab && tab.id != null) {
+  const r = await deliver(req.urls, req.opts, page, tab.id);
+  if ('ok' in r && req.closeTab && tab.id != null) {
     const id = tab.id;
     setTimeout(() => void enqueue(() => closeSent(id, contentIdFromUrl(tab.url))), CLOSE_DELAY);
   }
+  return r;
+}
+
+// JD2 に渡し、記録と見届けにつなげる。JD2 に接続できない時は未送信に取っておく
+async function deliver(urls: string[], opts: SendOptions, page: string, tabId?: TabId): Promise<SendReply> {
+  const sentAt = Date.now();
+  try {
+    await cnlAdd(await cnlBase(), urls, opts, page);
+  } catch (e) {
+    if (!(e instanceof CnlOffline)) return { error: errorText(e) };
+    await addUnsent(urls, opts, page);
+    await scheduleResend();
+    return { queued: true };
+  }
+  await afterSent(urls, opts.dir, tabId, sentAt);
   return { ok: true };
 }
 
-// ポップアップと右クリックメニューからの「送る」。保存先と開始方法は、ふだんの設定（保存先は 1 行目）を使う。
-// prior: 前に送ったものが含まれている時（設定「前に送ったものを送るときは確かめる」がオンの時だけ見る）
-//   'ask' まだ送らずに件数を返す / 'skip' 飛ばして残りを送る / 'send' すべて送る
+// ---- ポップアップ・ページのボタン・右クリック・受け口から送る ----
+// 送れるのは、Gofile と、JD2 が対応しているサイトの URL（見分け方は src/utils/sites.ts）。
+// 保存先と開始方法は、ふだんの設定（保存先は 1 行目）を使う。
+interface SendListOptions {
+  // 前に送ったものが含まれている時（設定「前に送ったものを送るときは確かめる」がオンの時だけ見る）
+  //   'ask' まだ送らずに件数を返す / 'skip' 飛ばして残りを送る / 'send' すべて送る
+  prior: 'ask' | 'skip' | 'send';
+  // 開いているページそのものを送る時の、そのタブ（知らせに出す名前を、タブのタイトルから取る）
+  tabId?: TabId;
+}
+// JD2 の許可ダイアログに出すサイト名は、どのサイトのリンクでも、Gofile のページから送る時と同じにする（もう一度聞かれないように）
+const SOURCE_PAGE = 'https://gofile.io/';
+
+// ドメインがいくつもあるサイトでは、ドメインだけが違うものを、前に送ったものとみなす
+export const contentKeyOf =
+  (sites: Sites) =>
+  (url: string): string => {
+    const m = contentIdFromUrl(url) ? null : sites.match(url);
+    return m ? contentKey(m) : url;
+  };
+
 // 1 本の列に並べる（続けて 2 回頼まれた時、2 回目が 1 回目の送信履歴を見られるように）
 const withSendList: <T>(fn: () => Promise<T>) => Promise<T> = serialQueue();
+
+async function sendUrls(urls: string[], unreadable: number, { prior, tabId }: SendListOptions): Promise<SendListReply> {
+  const { cnlWarnDup, cnlDirs, cnlAutoStart } = await getSettings();
+  const reply = { sent: 0, queued: false, skipped: 0, unreadable, autoStart: cnlAutoStart };
+  if (!urls.length) return reply;
+  let targets = urls;
+  if (cnlWarnDup && prior !== 'send') {
+    const sentBefore = new Set(priorSends(urls, await getHistory(), contentKeyOf(await getSites())).map((x) => x.url));
+    if (sentBefore.size && prior === 'ask') return { ask: { total: urls.length, prior: sentBefore.size } };
+    targets = urls.filter((u) => !sentBefore.has(u));
+    reply.skipped = sentBefore.size;
+    if (!targets.length) return reply;
+  }
+  if (targets.length > SEND_MAX) return { error: tooManyText(targets.length) };
+  // パスワードは渡さない（どのフォルダのものか決められないため。必要なら JD2 のプラグインが聞く）
+  const opts = { password: '', dir: parseDirs(cnlDirs)[0] ?? '', autoStart: cnlAutoStart };
+  const r = await deliver(targets, opts, SOURCE_PAGE, tabId);
+  if ('error' in r) return r;
+  return { ...reply, sent: targets.length, queued: 'queued' in r };
+}
+
+// 文の中の URL をまとめて送る。何も見つからなければ、JD2 の対応サイトの一覧を取り直して、もう一度だけ見る
 export const sendList = (
   text: string,
-  { bareIds, prior }: { bareIds: 'digit' | 'none'; prior: 'ask' | 'skip' | 'send' },
+  { bareIds, ...options }: SendListOptions & { bareIds: 'digit' | 'none' },
 ): Promise<SendListReply> =>
   withSendList(async () => {
-    const { urls, skipped: unreadable } = parseSendList(text, { bareIds });
-    const { cnlWarnDup, cnlDirs, cnlAutoStart } = await getSettings();
-    const reply = { sent: 0, queued: false, skipped: 0, unreadable, autoStart: cnlAutoStart };
-    if (!urls.length) return reply;
-    let targets = urls;
-    if (cnlWarnDup && prior !== 'send') {
-      const sentBefore = new Set(priorSends(urls, await getHistory()).map((x) => x.url));
-      if (sentBefore.size && prior === 'ask') return { ask: { total: urls.length, prior: sentBefore.size } };
-      targets = urls.filter((u) => !sentBefore.has(u));
-      reply.skipped = sentBefore.size;
-      if (!targets.length) return reply;
+    let found = parseSendList(text, { bareIds, sites: await getSites() });
+    if (!found.urls.length && /https?:\/\//i.test(text) && (await refreshForUnknown())) {
+      found = parseSendList(text, { bareIds, sites: await getSites() });
     }
-    if (targets.length > SEND_MAX) return { error: tooManyText(targets.length) };
-    // JD2 の許可ダイアログに出すサイト名は、Gofile のページから送る時と同じにする（もう一度聞かれないように）。
-    // パスワードは渡さない（どのフォルダのものか決められないため。必要なら JD2 の Gofile プラグインが聞く）
-    const r = await sendFromPage(
-      { urls: targets, dir: parseDirs(cnlDirs)[0] ?? '', autoStart: cnlAutoStart },
-      { url: 'https://gofile.io/' },
-    );
-    if ('error' in r) return r;
-    return { ...reply, sent: targets.length, queued: 'queued' in r };
+    return sendUrls(found.urls, found.skipped, options);
+  });
+
+// 1 つの URL をそのまま送る（開いているページ・右クリックしたリンク）
+export const sendPage = (url: string, options: SendListOptions): Promise<SendListReply> =>
+  withSendList(async () => {
+    const read = async () => parseSendList(url, { bareIds: 'none' }).urls[0] ?? (await getSites()).match(url)?.url;
+    const target = (await read()) ?? ((await refreshForUnknown()) ? await read() : undefined);
+    return sendUrls(target ? [target] : [], 0, options);
   });
 
 // ポップアップの JD2 の一覧から、1 つのコンテンツをもう一度送る。保存先は前と同じ所（もう設定に無ければ、ふだんの保存先）
 export const sendAgain = (id: unknown): Promise<SendReply> =>
   withSendList(async () => {
-    if (typeof id !== 'string' || !isContentId(id)) return { error: '送れる Gofile の URL ではありません' };
+    if (typeof id !== 'string' || !(isContentId(id) || (await getSites()).match(id))) {
+      return { error: 'JD2 へ送れる URL ではありません' };
+    }
     const { cnlDirs, cnlAutoStart } = await getSettings();
     const dirs = parseDirs(cnlDirs);
     const before = await sentDirOf(id);
     const dir = before !== undefined && (before === '' || dirs.includes(before)) ? before : (dirs[0] ?? '');
-    return sendFromPage(
-      { urls: [`https://gofile.io/d/${id}`], dir, autoStart: cnlAutoStart, passwordId: id },
-      { url: 'https://gofile.io/' },
-    );
+    const password = isContentId(id) ? await storedPassword(id) : '';
+    return deliver([watchUrl(id)], { password, dir, autoStart: cnlAutoStart }, SOURCE_PAGE);
   });
 
 // ---- 送り直す ----

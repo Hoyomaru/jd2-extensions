@@ -2,7 +2,7 @@
 // storage.local の done に { contentId: 済みにした時刻 } で覚える。期限なし、DONE_MAX を超えたら古いものから消す。
 // JD2 につながる時は、送ったものをいったん jdPending（JD2 待ち）に置き、JD2 で落とし終えたのを見届けてから done に移す。
 import { browser } from 'wxt/browser';
-import { contentIdFromUrl, nameFromTitle } from '@/utils/gofile';
+import { contentIdFromUrl, isContentId, nameFromTitle } from '@/utils/gofile';
 import { capDone, isDone, mergeDone, parseDoneExport } from '@/utils/settings';
 import {
   capDropped,
@@ -12,37 +12,36 @@ import {
   type DroppedRecord,
   type DropReason,
   linksByContent,
+  linksOf,
   type PendingRecord,
   pendingState,
   startPending,
+  watchIdFromUrl,
 } from '@/utils/jd2';
-import { getSettings, tabUrl, withLog, type Tab, type TabId } from './core';
+import { nameFromPageTitle } from '@/utils/sites';
+import { tabUrl, withLog, type Tab, type TabId } from './core';
 import { getDone, getDropped, getPending, getUnwatched } from './log';
 import { closeTab } from './close';
-import { pingJd, queryAll } from './jd2';
+import { jdBase, pingJd, queryAll } from './jd2';
 import { nameList, notify } from './notify';
+import { getSites } from './plugins';
 
 // JD2 待ちの見張り：1 分ごと。待ちがなくなったら止める
 export const JD_WATCH_ALARM = 'jdWatch';
-
-// 設定の JD2 の接続先（空・形が違う時は null = 見届けない）
-async function jdBase(): Promise<string | null> {
-  const { jdApiUrl } = await getSettings();
-  const c = checkJdUrl(jdApiUrl);
-  return c.ok && c.url ? c.url : null;
-}
 
 // JD2 へ送れた時（send.ts から）。
 // JD2 につながれば JD2 待ちにして見張りを始め、つながらなければ（見届けない設定でも）今すぐ済みにする。
 // つながらずに済みにした数は unwatched に残し（ポップアップに出す）、初めての時だけ通知する。次につながったら消す。
 // #file= 付き（フォルダの一部のファイルだけ送った）は覚えない。フォルダ全体を済みにすると、
 // 残りのファイルを取りに戻れなくなるため。
+// Gofile のほかのサイトは、落とし終えたのを知らせるだけで、済みには残さない（タブを閉じないため）。つながらない時は何もしない。
 // sentAt: 送り始めた時刻（JD2 の応答を待つ間に JD2 に入ったリンクも、今回送った分として数えるため）
 // dir: 送った保存先（もう一度送る時に使う）
 export async function markDone(urls: string[], senderTabId: TabId | undefined, sentAt: number, dir?: string): Promise<void> {
+  const sites = await getSites();
   const ids = urls
     .filter((u) => !/#file=/i.test(u))
-    .map(contentIdFromUrl)
+    .map((u) => watchIdFromUrl(u, sites))
     .filter((id): id is string => !!id);
   if (!ids.length) return;
   // 送ったタブ自身は閉じない（そのまま残りの操作を続けられるように）
@@ -50,8 +49,12 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
   const sender = senderTabId != null ? await browser.tabs.get(senderTabId).catch(() => null) : null;
   if (sender) await allowDone(sender.id!);
   // 知らせに出す名前。分かるのは、送ったタブが開いているコンテンツだけ
-  const senderId = contentIdFromUrl(sender?.url);
-  const senderName = nameFromTitle(sender?.title);
+  const senderId = watchIdFromUrl(sender?.url, sites);
+  const senderSite = sites.match(sender?.url)?.site;
+  const senderName =
+    senderId && senderSite && !isContentId(senderId)
+      ? nameFromPageTitle(sender?.title, senderSite)
+      : nameFromTitle(sender?.title);
   const base = await jdBase();
   const watch =
     !!base &&
@@ -64,10 +67,12 @@ export async function markDone(urls: string[], senderTabId: TabId | undefined, s
     const unwatched = await getUnwatched();
     await forgetDropped(ids); // 送り直したので、前の結果は片付ける
     if (!watch) {
+      const gofile = ids.filter(isContentId);
+      if (!gofile.length) return false;
       const done = await getDone();
-      for (const id of ids) done[id] = now;
+      for (const id of gofile) done[id] = now;
       // 見届けない設定（接続先が空）なら、頼まれたとおりなので知らせない
-      await browser.storage.local.set({ done: capDone(done), ...(base ? { unwatched: unwatched + ids.length } : {}) });
+      await browser.storage.local.set({ done: capDone(done), ...(base ? { unwatched: unwatched + gofile.length } : {}) });
       return !!base && !unwatched;
     }
     if (unwatched) await browser.storage.local.remove('unwatched');
@@ -105,7 +110,7 @@ export const settleOne = (id: string, { done }: { done: boolean }): Promise<void
     const pending = await getPending();
     const waiting = Object.hasOwn(pending, id);
     if (!waiting && !Object.hasOwn(await getDropped(), id)) return; // もう片付いている（古い画面から届いた）
-    if (done) {
+    if (done && isContentId(id)) {
       const all = await getDone();
       all[id] = Date.now();
       await browser.storage.local.set({ done: capDone(all) });
@@ -151,20 +156,23 @@ export async function watchPending(): Promise<void> {
       const done = await getDone();
       const now = Date.now();
       const next: PendingRecord = {};
-      const downloads = linksByContent(lists?.downloads ?? []);
-      const grabbed = linksByContent(lists?.grabbed ?? []);
+      const sites = Object.keys(pending).every(isContentId) ? undefined : await getSites();
+      const downloads = linksByContent(lists?.downloads ?? [], sites);
+      const grabbed = linksByContent(lists?.grabbed ?? [], sites);
       let changedDone = false;
       for (const [id, entry] of Object.entries(pending)) {
         const r = lists
-          ? decidePending(entry, downloads.get(id) ?? [], grabbed.get(id)?.length ?? 0, now)
+          ? decidePending(entry, linksOf(downloads, id, sites), linksOf(grabbed, id, sites).length, now)
           : { verdict: 'done' as const, next: entry, why: undefined };
         const name = entry.name ?? id;
         if (r.verdict === 'done') {
-          done[id] = now;
-          changedDone = true;
+          if (isContentId(id)) {
+            done[id] = now;
+            changedDone = true;
+          }
           finished.push(name);
         } else if (r.verdict === 'wait') {
-          const state = pendingState(entry.sentAt, downloads.get(id) ?? [], grabbed.get(id)?.length ?? 0);
+          const state = pendingState(entry.sentAt, linksOf(downloads, id, sites), linksOf(grabbed, id, sites).length);
           if (state === 'failed' && !entry.failNoticed) failed.push(name);
           next[id] = { ...r.next, state, ...(entry.failNoticed || state === 'failed' ? { failNoticed: true } : {}) };
         } else {

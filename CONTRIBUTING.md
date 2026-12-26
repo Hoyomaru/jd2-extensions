@@ -7,7 +7,7 @@
 | ファイル | 内容 |
 | --- | --- |
 | `apps/linkex-jd2-manager/` | Linkex JD2 Manager |
-| `apps/gofile-jd2-manager/` | Gofile JD2 Manager |
+| `apps/gofile-jd2-manager/` | JD2 Link Manager（v0.17.0 までは Gofile JD2 Manager。フォルダとタグの名前は前のまま） |
 | `packages/jd2-common/` | 2 つで動きに差のない部品。両方から相対パスで読み込む |
 | `tools/link-inbox/` | リンクの受け口（Python）。iPhone などから送ったリンクをためて、2 つの拡張機能に渡す |
 | `docs/` | リポジトリ全体の経緯（`history.md`）と、README のバナー |
@@ -43,7 +43,7 @@ npm test
 push の前に通すコマンドは、拡張機能ごとに違います。
 
 - Linkex JD2 Manager：[ビルドとテスト](apps/linkex-jd2-manager/docs/dev/development.md)
-- Gofile JD2 Manager：[ビルドとテスト](apps/gofile-jd2-manager/docs/dev/development.md)
+- JD2 Link Manager：[ビルドとテスト](apps/gofile-jd2-manager/docs/dev/development.md)
 
 > [!WARNING]
 > 開発用に `.output/chrome-mv3` などのフォルダを直接読み込んでいるときは、フォルダの場所を変えないでください。場所が変わると、ブラウザは別の拡張機能として扱い、設定や記録が見えなくなります。

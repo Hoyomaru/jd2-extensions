@@ -22,7 +22,7 @@ import {
 import { connectBridge, getState, isConnected, onMenu, onNotice, onState, patchState, request } from './bridge-client';
 import { gofile, hasFileManager, installCapture, recaptureWasTried } from './gofile-fm';
 
-const LOG = '[Gofile JD2 Manager]';
+const LOG = '[JD2 Link Manager]';
 const NAME = 'Gofile → JD2';
 const BAR_ID = 'gtc-jd-bar';
 const BANNER_ID = 'gtc-jd-banner';

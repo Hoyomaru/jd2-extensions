@@ -12,6 +12,7 @@ import {
   isLocalCnl,
   isSendableUrl,
   normalizeCnlUrl,
+  pageRecords,
   packageDir,
   parseDirs,
   parseSendList,
@@ -22,6 +23,7 @@ import {
   validPasswords,
   validUnsent,
 } from '@/utils/cnl';
+import { createSites } from '@/utils/sites';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -78,6 +80,16 @@ test('ID だけの行の扱い：digit は数字を含むものだけ、none は
   assert.deepEqual(urls('none'), ['Good11']);
 });
 
+test('JD2 の対応サイトの URL も、Gofile の URL と一緒に出てきた順に読む。ID だけの行は Gofile とみなす', () => {
+  const text = 'bunkr.si/a/Alb1 と gofile.io/d/AbC123 と https://bunkr.cr/f/File1\nDef456\nhttps://bunkr.si/faq';
+  assert.deepEqual(parseSendList(text, { sites: createSites({}) }), {
+    urls: ['https://bunkr.si/a/Alb1', 'https://gofile.io/d/AbC123', 'https://bunkr.cr/f/File1', 'https://gofile.io/d/Def456'],
+    skipped: 1,
+  });
+  // 一覧を渡さない所（Gofile のページの中の画面）では、Gofile だけを読む
+  assert.deepEqual(parseSendList(text).urls, ['https://gofile.io/d/AbC123', 'https://gofile.io/d/Def456']);
+});
+
 test('sendListText: 送った数・未送信・飛ばした数を 1 文にする', () => {
   const base = { sent: 0, queued: false, skipped: 0, unreadable: 0, autoStart: true };
   assert.equal(sendListText({ ...base, sent: 2 }), '2 件を JD2 へ送りました');
@@ -87,7 +99,7 @@ test('sendListText: 送った数・未送信・飛ばした数を 1 文にする
   );
   assert.equal(sendListText({ ...base, sent: 3, queued: true }), 'JD2 に接続できないため、3 件を未送信として取っておきました');
   assert.match(sendListText({ ...base, skipped: 1 }), /^前に送った 1 件は飛ばしました。もう一度送るときは/);
-  assert.equal(sendListText(base), 'Gofile のリンクは見つかりませんでした');
+  assert.equal(sendListText(base), 'JD2 が対応しているリンクは見つかりませんでした');
   assert.match(sendListText({ error: 'HTTP 500' }), /HTTP 500/);
   assert.match(sendListText(null), /応答がありません/);
 });
@@ -214,6 +226,15 @@ test('前に送ったもの：同じ URL・ファイルを含むフォルダ全�
 
 // ---- 未送信・パスワード ----
 
+test('前に送ったもの：同じ中身とみなすキーを渡せば、ドメインだけが違うものも見つける', () => {
+  const keyOf = (url: string) => new URL(url).pathname;
+  const history = [{ url: 'https://bunkr.si/a/Alb1', at: NOW - DAY, dir: '' }];
+  assert.deepEqual(
+    priorSends(['https://bunkr.cr/a/Alb1', 'https://bunkr.si/a/Alb2', 'https://bunkr.si/f/Alb1'], history, keyOf),
+    [{ url: 'https://bunkr.cr/a/Alb1', at: NOW - DAY, why: 'same' }],
+  );
+});
+
 test('未送信：取っておいてから 24 時間たった項目はパスワードだけを消し、URL などは残す', () => {
   const fresh = {
     id: 'a',
@@ -236,4 +257,35 @@ test('ページで入れたパスワード：24 時間で忘れ、新しい順�
   const next = addPassword(all, ['code2'], 'pw2', NOW);
   assert.deepEqual(validPasswords(next, NOW), { code2: { p: 'pw2', t: NOW } });
   assert.deepEqual(validPasswords([], NOW), {});
+});
+
+test('Gofile のページには、ほかのサイトで送ったものの記録を渡さない', () => {
+  const entry = (id: string, urls: string[]) => ({ id, at: NOW, urls, password: '', dir: '', autoStart: true, page: '' });
+  const records = pageRecords(
+    {
+      sendHistory: [
+        { url: 'https://gofile.io/d/AbC123', at: NOW, dir: '' },
+        { url: 'https://bunkr.si/a/Alb1', at: NOW, dir: '' },
+      ],
+      unsent: [entry('a', ['https://gofile.io/d/Off111']), entry('b', ['https://gofile.io/d/Off222', 'https://bunkr.si/a/Off3'])],
+    },
+    NOW,
+  );
+  assert.deepEqual(
+    records.history.map((e) => e.url),
+    ['https://gofile.io/d/AbC123'],
+  );
+  assert.deepEqual(
+    records.unsent.map((e) => e.id),
+    ['a'],
+  );
+});
+
+test('/flashgot の本文：Gofile のほかのサイトには、Gofile のページを参照元として渡さない', () => {
+  const opts = { password: '', dir: '', autoStart: false };
+  const page = 'https://gofile.io/';
+  assert.equal(flashgotBody(['https://gofile.io/d/AbC123'], opts, page).get('referer'), page);
+  const other = flashgotBody(['https://bunkr.si/a/Alb1'], opts, page);
+  assert.equal(other.get('referer'), null);
+  assert.equal(other.get('source'), page);
 });

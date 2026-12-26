@@ -73,6 +73,14 @@ test('足せなければ次も試し、受け口がもう試さないと決め�
   assert.equal(w.added.length, 2);
 });
 
+test('何度試しても変わらない（giveUp）と返せば、受け口はもう待たせない', async () => {
+  const { w, check } = world(async () => ({ ok: false, giveUp: true, note: '対応していません' }));
+  w.inbox.put('a');
+  await check();
+  assert.deepEqual(w.inbox.waiting, []);
+  assert.deepEqual(w.finished, [[{ ok: false, giveUp: true, note: '対応していません' }]]);
+});
+
 test('足せたのに受け口へ返せなかったら、次は足さずに返すだけにする', async () => {
   const { w, check } = world(async () => ({ ok: true, note: '追加' }));
   w.inbox.put('a');

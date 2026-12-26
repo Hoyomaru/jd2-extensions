@@ -146,6 +146,19 @@ header h1 { flex: 1; }
 h1 { font-size: var(--fs-l); font-weight: 600; margin: 0; }
 h2 { font-size: var(--fs-m); font-weight: 600; margin: 0; }
 
+/* 今見ているページ（JD2 の対応サイト）。出ている間は、高さを増やさないよう Gofile のタブの数を隠す */
+.page-card { background: var(--soft); border-radius: var(--r-l); padding: 10px 12px; margin-bottom: 10px; }
+.page-line { display: flex; align-items: center; gap: 10px; }
+.page-line .btn { flex: none; }
+.page-card .name { font-weight: 600; }
+.page-card .result { margin-top: 6px; }
+.page-card .result:empty { display: none; }
+.page-toggle { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-s); color: var(--muted); cursor: pointer; }
+.page-toggle > span { flex: 1; }
+body:has(#pageCard:not([hidden])) .stats { display: none; }
+/* 知らせが重なって 600px に収まらない時は、整理の欄の中をスクロールする */
+body:has(#pageCard:not([hidden])) .scan { flex: 0 1 auto; min-height: 72px; overflow-y: auto; }
+
 /* 今の状況 */
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
 .stat { background: var(--soft); border-radius: var(--r-l); padding: 8px 10px; display: flex; flex-direction: column; }
@@ -260,6 +273,9 @@ body:has(#retryGaveUp:not([hidden])):has(#gotoPassword:not([hidden])) #log { max
 .open-buttons { display: flex; gap: 6px; }
 .send-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .send-ask[hidden] { display: none; }
+/* 拾ったリンクのサイト。多い時は中でスクロールする */
+.site-chips { margin-top: 8px; max-height: 62px; overflow-y: auto; }
+.site-chips .chip:hover { color: var(--danger); border-color: var(--danger); }
 .open-count { flex: 1; text-align: right; font-size: var(--fs-s); color: var(--muted); }
 .open-limit { display: flex; align-items: center; gap: 4px; font-size: var(--fs-s); color: var(--muted); }
 /* 自動処理か URL をまとめて開く欄を開いている間は履歴を隠して、ポップアップの高さを 600px 以内に保つ（たためば戻る）。

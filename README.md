@@ -2,7 +2,7 @@
 
 # jd2-extensions
 
-Two unofficial browser extensions that hand Linkex and Gofile downloads over to JDownloader 2.
+Two unofficial browser extensions that hand downloads over to JDownloader 2: one for Linkex, one for Gofile and every other site JDownloader 2 supports.
 
 [JDownloader 2](https://jdownloader.org/)（JD2）と一緒に使う、個人用のブラウザ拡張機能を 2 つ置いています。2 つは別々の拡張機能で、片方だけでも使えます。
 
@@ -11,17 +11,17 @@ Two unofficial browser extensions that hand Linkex and Gofile downloads over to 
 ## 何ができるか
 
 - **[Linkex JD2 Manager](apps/linkex-jd2-manager/README.md)**（Edge）：Linkex の共有リンクを登録しておくと、中のファイルを JD2 に渡し、ダウンロードが終わるまで見届ける
-- **[Gofile JD2 Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：Gofile のページから JD2 へ送り、消えたページや重複したタブを片付ける
+- **[JD2 Link Manager](apps/gofile-jd2-manager/README.md)**（Chrome・Edge など）：JD2 が対応しているサイト（Gofile・Bunkr など 4,000 以上）のページやリンクを、ワンクリックで JD2 へ送る。Gofile では、消えたページや重複したタブも片付ける
 
 iPhone などの共有ボタンから PC に送りたいときは、[リンクの受け口](tools/link-inbox/README.md) も使えます（任意）。
 
 ## 最初に読むこと
 
 > [!IMPORTANT]
-> どちらも非公式のツールです。Linkex・Gofile・JDownloader とは関係ありません。それぞれの利用規約を守り、自己責任で使ってください。サイトの作りが変わると、動かなくなることがあります。
+> どちらも非公式のツールです。JDownloader や、Linkex・Gofile などのサイトとは関係ありません。それぞれの利用規約を守り、自己責任で使ってください。サイトの作りが変わると、動かなくなることがあります。
 
 - 個人用に作ったものです。不具合の報告は歓迎しますが、対応できるとは限りません
-- Gofile JD2 Manager は、条件に合うタブを**自動で閉じます**（[判定のしくみと、閉じないための決まり](apps/gofile-jd2-manager/docs/detection.md)）
+- JD2 Link Manager は、条件に合う Gofile のタブを**自動で閉じます**（[判定のしくみと、閉じないための決まり](apps/gofile-jd2-manager/docs/detection.md)）
 - Linkex JD2 Manager の設定「残ったファイルを片付ける」をオンにすると、**Linkex の自分のストレージに元からあったファイルも消えます**。初期値はオフです（[設定](apps/linkex-jd2-manager/docs/settings.md)）
 
 ## ダウンロード
@@ -29,14 +29,14 @@ iPhone などの共有ボタンから PC に送りたいときは、[リンク�
 | 拡張機能 | ダウンロード | 変わったこと |
 | --- | --- | --- |
 | Linkex JD2 Manager | [Releases（linkex-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2-manager&expanded=true) | [CHANGELOG](apps/linkex-jd2-manager/CHANGELOG.md) |
-| Gofile JD2 Manager | [Releases（gofile-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) | [CHANGELOG](apps/gofile-jd2-manager/CHANGELOG.md) |
+| JD2 Link Manager | [Releases（gofile-jd2-manager）](https://github.com/Hoyomaru/jd2-extensions/releases?q=gofile-jd2-manager&expanded=true) | [CHANGELOG](apps/gofile-jd2-manager/CHANGELOG.md) |
 
 > [!NOTE]
 > 2 つの版が同じ一覧に並ぶので、「Latest」の印ではなく、上の表のリンクから開いてください。GitHub の「Code」→「Download ZIP」は、そのままでは拡張機能として読み込めません。
 
 ## 使い方・困ったとき
 
-| | Linkex JD2 Manager | Gofile JD2 Manager |
+| | Linkex JD2 Manager | JD2 Link Manager |
 | --- | --- | --- |
 | 入れ方・更新 | [install.md](apps/linkex-jd2-manager/docs/install.md) | [install.md](apps/gofile-jd2-manager/docs/install.md) |
 | 使い方の目次 | [docs/](apps/linkex-jd2-manager/docs/README.md) | [docs/](apps/gofile-jd2-manager/docs/README.md) |

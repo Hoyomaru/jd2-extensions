@@ -18,3 +18,7 @@ body { width: auto; padding: 32px 16px; background: var(--bg); font-size: 14px; 
 .result.ok { color: var(--ok); }
 .text-input { cursor: text; font-family: var(--mono); max-width: 280px; margin-top: 4px; }
 .text-input.dirs { max-width: none; width: 100%; height: auto; resize: vertical; }
+
+/* ボタンを出す・出さないサイト */
+.site-list { max-height: 220px; margin-top: 4px; }
+.site-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -1,5 +1,5 @@
 // ビルドした manifest.json（.output/chrome-mv3）を確かめる。CI で npm run build のあとに動かす。
-// - 書いてあるファイルが出力にあるか（手動整理で注入する probe.js、設定の画面も）
+// - 書いてあるファイルが出力にあるか（手動整理で入れる probe.js・ページの中のボタンの page-button.js、設定の画面も）
 // - version の形
 // - gofile-jd2-manager-v で始まるタグの時は、タグと version がそろっているか
 // - 権限と、スクリプトを入れるページが増えていないか（増やす時は、docs/permissions.md の「必要な権限」と一緒にここも直す）
@@ -22,6 +22,7 @@ const files = [
   ...Object.values(m.icons || {}),
   ...Object.values(m.action?.default_icon || {}),
   'probe.js',
+  'page-button.js',
 ].filter(Boolean);
 if (!m.options_ui?.page || !m.options_ui.open_in_tab) fail('設定の画面（options_ui、タブで開く）がありません');
 const missing = files.filter((f) => !fs.existsSync(path.join(dir, f)));
@@ -49,7 +50,7 @@ if (
 if (!same(m.host_permissions, ['https://gofile.io/*', 'https://www.gofile.io/*', 'http://127.0.0.1/*', 'http://localhost/*']))
   fail(`host_permissions が変わっています: ${m.host_permissions}`);
 if (!same(m.optional_permissions, [])) fail(`optional_permissions が変わっています: ${m.optional_permissions}`);
-// ほかの PC の JD2 へ送る時だけ、設定の画面でその PC の分を頼む
+// ほかの PC の JD2 へ送る時と、対応サイトのページの中にボタンを出す時だけ、その分を頼む
 if (!same(m.optional_host_permissions, ['http://*/*', 'https://*/*']))
   fail(`optional_host_permissions が変わっています: ${m.optional_host_permissions}`);
 // JD2 へ送る画面（MAIN world）とブリッジ（ISOLATED world）。どちらも document_start で、ブリッジが先

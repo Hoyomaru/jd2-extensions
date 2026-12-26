@@ -1,4 +1,4 @@
-"""リンクの受け口。iPhone などから送った Linkex・Gofile のリンクをためておき、拡張機能に渡す。
+"""リンクの受け口。iPhone などから送ったリンクをためておき、拡張機能に渡す。
 
 - 待ち受けるのは、この PC の中（127.0.0.1）だけ。ほかの端末からは Tailscale の serve を通して届く（install.ps1 が設定する）
 - 拡張機能が 1 分ごとに取りに来る。足せたと返事が来るまでは消さないので、Edge や PC を閉じていても失わない
@@ -22,7 +22,9 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 PORT = 8750
 
-APPS = {"linkex": "Linkex", "gofile": "Gofile"}
+# 取りに来る拡張機能。linkex は Linkex JD2 Manager、gofile は JD2 Link Manager（前の名前は JD2 Link Manager）。
+# Linkex でないリンクは、どのサイトのものでも gofile に渡す。JD2 が対応しているかは、拡張機能が見分けて返す（0.18.0 から）
+APPS = ("linkex", "gofile")
 # 待っているリンクの上限・残しておく結果の数・足せないときに試す回数・1 回に受け取る大きさ
 WAITING_MAX = 200
 RECENT_MAX = 30
@@ -31,20 +33,58 @@ BODY_MAX = 64 * 1024
 # 拡張機能がこの秒数取りに来なければ、Edge が閉じているとみなす（来るのは 1 分ごと）
 AWAY_SECONDS = 150
 
-# 拡張機能の読み取り方（share-url.ts・cnl.ts）と同じ形だけを受ける
+# 1 つのリンクの長さの上限（これより長いものは拾わない）
+URL_MAX = 2_000
+
+# Linkex と Gofile は、拡張機能の読み取り方（share-url.ts・cnl.ts）と同じ形だけを受ける
 LINKEX_RE = re.compile(
     r"(?<![\w.-])(?:https?://)?((?:www\.)?(?:linkex\.io|l2e\.click)/[fds]/[A-Za-z0-9_-]{4,64})", re.IGNORECASE
 )
 GOFILE_RE = re.compile(
     r"(?<![\w.-])(?:https?://)?(?:www\.)?gofile\.io/d/([A-Za-z0-9-]+)(?:[/?][^#\s]*)?(#file=[A-Za-z0-9-]+)?", re.IGNORECASE
 )
+# ほかのサイト：ASCII の URL の文字が続くところまで。https:// がない時は、前が文字・点・スラッシュなどでない「ドメイン/…」だけ
+# re.ASCII：付けないと、大文字小文字を区別しない比べ方で ASCII の外の文字（ſ・K）が s・k と同じになり、s と k で切れる
+OTHER_RE = re.compile(
+    r"(?:https?://|(?<![\w./:@=%-])(?=(?:[a-z0-9-]+\.)+[a-z]{2,}/))[^\s<>\"'`{}|\\^\u0080-\U0010ffff]+", re.IGNORECASE | re.ASCII
+)
+OWN_HOSTS = re.compile(r"(?:.*\.)?(?:linkex\.io|l2e\.click|gofile\.io)", re.IGNORECASE)
+
+
+def other_links(text):
+    """Linkex・Gofile のほかのサイトのリンクを、(位置, URL) で返す"""
+    for m in OTHER_RE.finditer(text):
+        at = m.start()
+        # カンマなどで並べた次のリンクを分ける
+        for part in re.split(r"(?<=[,;)])(?=https?://)", m[0], flags=re.IGNORECASE):
+            url = part.rstrip(".,;:!?")
+            while url.endswith((")", "]")) and ("(" if url.endswith(")") else "[") not in url:
+                url = url[:-1].rstrip(".,;:!?")
+            if "://" not in url[:8]:
+                url = f"https://{url}"
+            try:
+                host = urlsplit(url).hostname or ""
+            except ValueError:
+                host = ""
+            if "." in host and not OWN_HOSTS.fullmatch(host) and len(url) <= URL_MAX:
+                yield at, url
+            at += len(part)
 
 
 def find_links(text):
     """文の中のリンクを、(アプリ, URL) で出てきた順に返す。同じものは 1 つにする"""
     found = [(m.start(), "linkex", f"https://{m[1]}") for m in LINKEX_RE.finditer(text)]
     found += [(m.start(), "gofile", f"https://gofile.io/d/{m[1]}{m[2] or ''}") for m in GOFILE_RE.finditer(text)]
+    found += [(at, "gofile", url) for at, url in other_links(text)]
     return list(dict.fromkeys((app, url) for _, app, url in sorted(found)))
+
+
+def site_of(app, url):
+    """画面に出すサイトの名前"""
+    if app == "linkex":
+        return "Linkex"
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    return "Gofile" if host == "gofile.io" else host
 
 
 class Inbox:
@@ -81,7 +121,7 @@ class Inbox:
         """リンクを拾ってためる。送った人に見せる文を返す"""
         links = find_links(text)
         if not links:
-            return "Linkex か Gofile のリンクが見つかりませんでした"
+            return "リンクが見つかりませんでした"
         with self.lock:
             have = {item["url"] for item in self.waiting}
             fresh = [(app, url) for app, url in links if url not in have]
@@ -90,11 +130,15 @@ class Inbox:
                 self.waiting.append({"id": secrets.token_hex(8), "app": app, "url": url, "at": self.clock(), "tries": 0})
             if taken:
                 self._save()
-            counts = {app: sum(1 for a, _ in taken if a == app) for app in APPS}
-            away = [name for app, name in APPS.items() if counts[app] and self._away(app)]
+            counts, away = {}, []
+            for app, url in taken:
+                name = site_of(app, url)
+                counts[name] = counts.get(name, 0) + 1
+                if self._away(app) and name not in away:
+                    away.append(name)
         lines = []
         if taken:
-            lines.append("受け取りました：" + "・".join(f"{APPS[a]} {n}件" for a, n in counts.items() if n))
+            lines.append("受け取りました：" + "・".join(f"{name} {n}件" for name, n in counts.items()))
         if len(links) > len(fresh):
             lines.append(f"もう待っている {len(links) - len(fresh)}件はそのままです")
         if len(fresh) > len(taken):
@@ -109,15 +153,15 @@ class Inbox:
             self.polled[app] = self.clock()
             return [{"id": i["id"], "url": i["url"]} for i in self.waiting if i["app"] == app]
 
-    def done(self, item_id, ok, note):
-        """拡張機能からの返事。もう試さないなら True（足せた・回数を使い切った・もう無い）"""
+    def done(self, item_id, ok, note, give_up=False):
+        """拡張機能からの返事。もう試さないなら True（足せた・対応していないリンク・回数を使い切った・もう無い）"""
         with self.lock:
             item = next((i for i in self.waiting if i["id"] == item_id), None)
             if item is None:
                 return True
             item["tries"] += 1
             item["note"] = note
-            final = ok or item["tries"] >= TRIES_MAX
+            final = ok or give_up or item["tries"] >= TRIES_MAX
             if final:
                 self.waiting.remove(item)
                 result = {"app": item["app"], "url": item["url"], "at": self.clock(), "ok": ok, "note": note}
@@ -130,10 +174,10 @@ class Inbox:
         with self.lock:
             return {
                 "waiting": [
-                    {"app": APPS[i["app"]], "url": i["url"], "at": i["at"], "note": i.get("note", ""), "away": self._away(i["app"])}
+                    {"app": site_of(i["app"], i["url"]), "url": i["url"], "at": i["at"], "note": i.get("note", ""), "away": self._away(i["app"])}
                     for i in reversed(self.waiting)
                 ],
-                "recent": [{**r, "app": APPS[r["app"]]} for r in self.recent],
+                "recent": [{**r, "app": site_of(r["app"], r["url"])} for r in self.recent],
             }
 
 
@@ -259,10 +303,11 @@ def make_server(inbox, gate, port=PORT):
                 try:
                     data = json.loads(body)
                     item_id, ok, note = str(data["id"]), data["ok"] is True, str(data.get("note", ""))[:500]
+                    give_up = data.get("giveUp") is True
                 except (ValueError, KeyError, TypeError):
                     self.reply(400, "形が違います")
                     return
-                self.json({"final": inbox.done(item_id, ok, note)})
+                self.json({"final": inbox.done(item_id, ok, note, give_up)})
             else:
                 self.reply(404, "ありません")
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFakeChrome, createFakeJd, sendMessage } from './fake-chrome';
+import { JD_PLUGINS } from './jd-plugins';
 
 const chrome = createFakeChrome();
 (globalThis as { chrome?: unknown }).chrome = chrome;
@@ -259,14 +260,47 @@ test('右クリックから送る：選んだ範囲だけを読み、ID だけ�
   // 入力欄の中の選択は、メニューが渡す文字から読む
   await clickSend({ selectionText: 'gofile.io/d/Inp111' });
   assert.deepEqual(sentUrls().at(-1), ['Inp111']);
-  assert.equal((await clickSend({ selectionText: 'なし' })).toast, 'Gofile のリンクは見つかりませんでした');
+  assert.equal((await clickSend({ selectionText: 'なし' })).toast, 'JD2 が対応しているリンクは見つかりませんでした');
+});
+
+test('右クリックから送る：「このページを JD2 へ送る」で、開いているアルバムを送る。ドメインが違っても、前に送ったものは飛ばす', async () => {
+  const menuItemId = 'sendPage';
+  const r = await clickSend({ menuItemId, pageUrl: 'https://bunkr.si/a/Alb111?page=2' });
+  assert.equal(r.toast, '1 件を JD2 へ送りました');
+  // ページの中身は読まない
+  assert.deepEqual(r.modes, []);
+  assert.deepEqual(sentUrls(), [['https://bunkr.si/a/Alb111?page=2']]);
+  // JD2 の許可をもう一度聞かれないよう、送り元は Gofile のページから送る時と同じにする
+  assert.equal(jd.flashgot[0]!.get('source'), 'https://gofile.io/');
+  assert.match((await clickSend({ menuItemId, pageUrl: 'https://bunkr.cr/a/Alb111' })).toast!, /^前に送った 1 件は飛ばしました/);
+  assert.equal((await clickSend({ menuItemId, pageUrl: 'https://bunkr.si/' })).toast, 'JD2 が対応していないページです');
+  assert.equal(jd.flashgot.length, 1);
+  // Gofile のほかのタブは閉じないので、済みには残さない
+  assert.equal(local().done, undefined);
+});
+
+test('対応サイトのリンクも、Gofile と一緒に送れて、つながらない時は未送信に取っておく', async () => {
+  const text = 'https://bunkr.si/f/File111 gofile.io/d/Mix111';
+  assert.equal((await clickSend({ selectionText: text })).toast, '2 件を JD2 へ送りました');
+  assert.deepEqual(sentUrls(), [['https://bunkr.si/f/File111', 'Mix111']]);
+  jd.cnlOnline = false;
+  assert.equal((await sendList('https://bunkr.si/a/Off111')).queued, true);
+  assert.deepEqual(local().unsent[0].urls, ['https://bunkr.si/a/Off111']);
+  jd.cnlOnline = true;
+  chrome.alarms.onAlarm.emit({ name: 'cnlResend' });
+  await waitFor(() => !local().unsent && jd.flashgot.length === 2, 20_000);
+  assert.deepEqual(sentUrls()[1], ['https://bunkr.si/a/Off111']);
 });
 
 test('ページから届いた頼みは確かめる：Gofile 以外の URL・Gofile 以外のページからは送らない', async () => {
-  assert.deepEqual(await send({ urls: ['https://evil.example/d/AbC123'] }), { error: '送れる Gofile の URL ではありません' });
+  assert.deepEqual(await send({ urls: ['https://evil.example/d/AbC123'] }), {
+    error: '送れる Gofile の URL ではありません',
+  });
   assert.deepEqual(await send({ urls: [] }), { error: '送れる Gofile の URL ではありません' });
   const other = { tab: { id: 9, url: 'https://evil.example/' }, url: 'https://evil.example/' };
   assert.equal(await send({ urls: [PAGE] }, other), undefined);
+  // JD2 の対応サイトの URL でも、Gofile のページからは送らない
+  assert.ok('error' in (await send({ urls: ['https://bunkr.si/a/Alb111'] })));
   assert.equal(jd.flashgot.length, 0);
 });
 
@@ -499,7 +533,7 @@ test('受け口: 接続先を入れるとアラームを置いてすぐ取りに
   inbox.results.length = 0;
   inbox.waiting = [
     { id: 'i1', url: 'https://gofile.io/d/Inbox1' },
-    { id: 'i2', url: 'https://gofile.io/d/Inbox2#file=f1' },
+    { id: 'i2', url: 'https://bunkr.si/a/Inbox2' },
   ];
   const setUrl = async (inboxUrl: string) => {
     await chrome.storage.sync.set({ inboxUrl });
@@ -508,7 +542,7 @@ test('受け口: 接続先を入れるとアラームを置いてすぐ取りに
   await waitFor(() => inbox.results.length === 2 && chrome._state.notifications.length === 1);
   assert.deepEqual(
     jd.flashgot.map((b) => b.get('urls')),
-    ['https://gofile.io/d/Inbox1', 'https://gofile.io/d/Inbox2#file=f1'],
+    ['https://gofile.io/d/Inbox1', 'https://bunkr.si/a/Inbox2'],
   );
   assert.deepEqual(inbox.results[0], { id: 'i1', ok: true, note: '1 件を JD2 へ送りました' });
   assert.equal(chrome._state.notifications[0]!.title, '受け口に届いたリンク 2 件');
@@ -530,4 +564,130 @@ test('受け口: 接続先を入れるとアラームを置いてすぐ取りに
 
   await setUrl('');
   await waitFor(() => !chrome.alarms.names.has('inbox'));
+});
+
+// ---- JD2 の対応サイトの一覧（plugins.ts）----
+// 一覧は service worker が動いている間使い回すので、書き換えたら「取り直す」で読み直させる
+const refresh = () => sendMessage(chrome, { type: 'refreshPlugins' }, undefined, { timeout: 60_000 });
+
+test('対応サイト: JD2 から一覧を取ると、そのサイトのリンクも送れるようになる。中身が同じなら書き直さない', async () => {
+  chrome.storage.sync.data.jdApiUrl = 'http://127.0.0.1:3128';
+  jd.plugins = JD_PLUGINS;
+  const { count } = await refresh();
+  assert.ok(count > 100);
+  assert.deepEqual(local().jdPlugins, JD_PLUGINS);
+  const writes: string[] = [];
+  chrome.storage.onChanged.addListener((changes) => writes.push(...Object.keys(changes as object)));
+  await refresh();
+  assert.ok(writes.includes('jdPluginsAt') && !writes.includes('jdPlugins'));
+
+  const r = await sendList('https://pixeldrain.com/l/AbCd1 と mega.nz/folder/Ab#Key と https://example.com/', 'send');
+  assert.equal(r.sent, 2);
+  assert.deepEqual(sentUrls().at(-1), ['https://pixeldrain.com/l/AbCd1', 'https://mega.nz/folder/Ab#Key']);
+  assert.equal((await clickSend({ linkUrl: 'https://example.com/dl/a.zip' })).toast, '1 件を JD2 へ送りました');
+});
+
+test('対応サイト: 起動の途中のような少なすぎる一覧は使わず、前の一覧を残す', async () => {
+  chrome.storage.sync.data.jdApiUrl = 'http://127.0.0.1:3128';
+  chrome.storage.local.data.jdPlugins = JD_PLUGINS;
+  jd.plugins = { 'gofile.io': ['x'] };
+  assert.match((await refresh()).error, /読めませんでした/);
+  assert.deepEqual(local().jdPlugins, JD_PLUGINS);
+  chrome.storage.sync.data.jdApiUrl = '';
+  assert.match((await refresh()).error, /接続先が空/);
+});
+
+test('対応サイト: 一覧の取り直しは、拡張機能のページからだけ受け付ける', async () => {
+  assert.equal(await sendMessage(chrome, { type: 'refreshPlugins' }, fromPage), undefined);
+  assert.equal(await sendMessage(chrome, { type: 'setButton', site: 'bunkr.si', on: true }, fromPage), undefined);
+});
+
+// ---- ページの中のボタン（button.ts）----
+const ALBUM = 'https://bunkr.si/a/Btn111';
+const fromButton = (url = ALBUM, frameId = 0) => ({ tab: { id: 8, url }, url, frameId, id: 'test-extension-id' });
+const buttonMsg = (msg: Record<string, unknown>, sender = fromButton()) => sendMessage(chrome, msg, sender, { timeout: 60_000 });
+const albumTab = (extra = {}) => ({
+  id: 8,
+  windowId: 1,
+  url: ALBUM,
+  title: '夏の写真 | Bunkr',
+  active: true,
+  pinned: false,
+  status: 'complete',
+  ...extra,
+});
+
+test('ボタン: 1 回押すと、開いているページを送る。前に送っていれば、もう一度押すまで送らない', async () => {
+  chrome._state.tabs.push(albumTab());
+  assert.deepEqual(await buttonMsg({ type: 'buttonState' }), { site: 'bunkr.si', sent: null });
+  // ページから届いた URL は使わず、タブの URL だけを送る
+  assert.equal((await buttonMsg({ type: 'buttonSend', url: 'https://evil.example/x.zip' })).sent, 1);
+  assert.deepEqual(sentUrls(), [[ALBUM]]);
+  assert.equal((await buttonMsg({ type: 'buttonState' })).sent, '1 分以内');
+  assert.deepEqual(await buttonMsg({ type: 'buttonSend' }), { ask: { total: 1, prior: 1 } });
+  assert.equal(jd.flashgot.length, 1);
+  assert.equal((await buttonMsg({ type: 'buttonSend', again: true })).sent, 1);
+  assert.equal(jd.flashgot.length, 2);
+});
+
+test('ボタン: 対応していないページ・Gofile のページ・ページの中の枠からは受け付けない', async () => {
+  for (const url of ['https://bunkr.si/', 'https://example.com/a.zip', PAGE]) {
+    assert.equal(await buttonMsg({ type: 'buttonState' }, fromButton(url)), null, url);
+    assert.ok('error' in (await buttonMsg({ type: 'buttonSend' }, fromButton(url))), url);
+  }
+  assert.equal(await buttonMsg({ type: 'buttonSend' }, fromButton(ALBUM, 3)), undefined);
+  assert.equal(jd.flashgot.length, 0);
+});
+
+test('ボタン: タブの URL が見える（許可した）対応ページにだけ入れる', async () => {
+  const injected: unknown[] = [];
+  chrome._state.executeScript = async (o) => {
+    injected.push(o);
+    return [{ result: null }];
+  };
+  const updated = (t: Record<string, unknown>) => chrome.tabs.onUpdated.emit(t.id, { status: 'complete' }, t);
+  updated({ ...albumTab(), url: undefined }); // 許可していないサイトは、URL が見えない
+  updated(albumTab({ id: 9, url: 'https://bunkr.si/' }));
+  updated(albumTab({ id: 10, url: PAGE }));
+  await sleep(100);
+  assert.deepEqual(injected, []);
+  updated(albumTab());
+  await waitFor(() => injected.length === 1);
+  assert.deepEqual(injected[0], { target: { tabId: 8 }, files: ['/page-button.js'] });
+});
+
+test('ボタン: × で、そのサイトでは出さなくなり、そのサイトの許可も返す。ポップアップからまた出せる', async () => {
+  chrome._state.tabs.push(albumTab());
+  chrome._state.grantedOrigins.add('https://*.bunkr.si/*');
+  await buttonMsg({ type: 'buttonHide' });
+  assert.deepEqual(chrome.storage.sync.data.buttonHidden, ['bunkr.si']);
+  assert.equal(chrome._state.grantedOrigins.size, 0);
+  assert.equal(await buttonMsg({ type: 'buttonState' }), null);
+
+  await sendMessage(chrome, { type: 'setButton', site: 'bunkr.si', on: true });
+  assert.deepEqual(chrome.storage.sync.data.buttonHidden, []);
+  assert.equal((await buttonMsg({ type: 'buttonState' })).site, 'bunkr.si');
+
+  // すべてのサイトを許可している時は、許可はそのまま
+  for (const o of ['https://*/*', 'http://*/*']) chrome._state.grantedOrigins.add(o);
+  await buttonMsg({ type: 'buttonHide' });
+  assert.equal(chrome._state.grantedOrigins.size, 2);
+});
+
+// ---- 受け口：対応していないリンク ----
+test('受け口: 対応していないリンクは、もう待たせない。一覧をまだ取れていなければ、受け口に残す', async () => {
+  const link = 'https://unknown.example/x/1';
+  const run = async (id: string) => {
+    inbox.results.length = 0;
+    inbox.waiting = [{ id, url: link }];
+    chrome.alarms.onAlarm.emit({ name: 'inbox' });
+    await waitFor(() => inbox.results.length === 1, 20_000);
+    return inbox.results[0]!;
+  };
+  chrome.storage.sync.data.inboxUrl = INBOX;
+  const early = await run('one');
+  assert.equal(early.ok, false);
+  assert.equal(early.giveUp, undefined);
+  chrome.storage.local.data.jdPluginsAt = Date.now();
+  assert.deepEqual(await run('two'), { id: 'two', ok: false, giveUp: true, note: 'JD2 が対応していないリンクです' });
 });

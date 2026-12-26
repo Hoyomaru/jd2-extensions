@@ -1,16 +1,17 @@
-# Gofile JD2 Manager
+# JD2 Link Manager
 
 <img src="src/public/icons/icon128.png" alt="" width="96" height="96" align="right" />
 
-An unofficial Chrome extension that sends Gofile links to JDownloader 2 and tidies up Gofile tabs.
+An unofficial Chrome extension that sends links from any site JDownloader 2 supports to it with one click, and tidies up Gofile tabs.
 
-Gofile のページから [JDownloader 2](https://jdownloader.org/)（JD2）へ送り、Gofile のコンテンツタブ（`https://gofile.io/d/<contentId>`）を整理する Chrome 拡張機能です。
+[JDownloader 2](https://jdownloader.org/)（JD2）が対応しているサイトのページやリンクを、1 回押すだけで JD2 へ送る Chrome 拡張機能です。Gofile では、専用のツールバーと、タブ（`https://gofile.io/d/<contentId>`）の整理も使えます。v0.17.0 までの名前は「Gofile JD2 Manager」です。
 
-<img src="docs/images/popup-0.14.png" alt="Gofile JD2 Manager のポップアップ。開いている Gofile タブの数、JD2 で落とし終えるのを待っている数と、最近閉じたタブが「済み」「不存在」「重複」の印つきで並ぶ（中身はすべて作り物）" width="380">
+<img src="docs/images/popup-0.18.png" alt="JD2 Link Manager のポップアップ。今見ているページの名前と「JD2 へ送る」ボタン、JD2 で落とし終えるのを待っている数と、最近閉じたタブが「済み」「不存在」「重複」の印つきで並ぶ（中身はすべて作り物）" width="380">
 
 ## 何ができるか
 
 - **[JD2 へ送る](docs/send-to-jd2.md)**：Gofile のページのツールバーから、表示中のフォルダ・選択した項目・貼った URL を Click'n'Load で JD2 へ渡す。ほかのページのリンクも、右クリックやポップアップからそのまま送れる
+- **[対応サイトのページからワンクリックで送る](docs/send-to-jd2.md#対応サイトのリンクを送る)**：Bunkr・Pixeldrain・MEGA など、JD2 が対応しているサイト（4,000 以上）のページの右下にボタンを出し、開いているアルバムやファイルを JD2 へ渡す
 - **[JD2 の結果の見届け](docs/usage.md#jd2-の結果を見る)**：落とし終えた・失敗した・確かめられなかったを通知で知らせ、ポップアップから 1 件ずつ送り直せる
 - **[不存在タブの自動クローズ](docs/detection.md#不存在)**：削除済み・存在しないコンテンツのタブを閉じる
 - **[重複タブの整理](docs/detection.md#重複)**：同じコンテンツのタブが複数あれば、最初に開いたタブだけを残す
@@ -21,10 +22,10 @@ Gofile のページから [JDownloader 2](https://jdownloader.org/)（JD2）へ�
 ## 最初に読むこと
 
 > [!IMPORTANT]
-> 非公式のツールです。Gofile（WOJTEK SAS）とは関係ありません。Gofile の作りが変わると、動かなくなることがあります。
+> 非公式のツールです。JDownloader・Gofile（WOJTEK SAS）や、ほかの対応サイトとは関係ありません。サイトの作りが変わると、動かなくなることがあります。
 
 - 条件に合うタブを**自動で閉じます**。ピン留めしたタブは閉じません（[安全のための決まり](docs/detection.md#安全のための決まり)）。自動処理は、ポップアップのスイッチで 1 つずつオフにできます
-- Gofile 以外のタブの URL やタイトルは見えません（[必要な権限](docs/permissions.md)）
+- Gofile と、ボタンを出すと許可したサイトのほかは、タブの URL やタイトルは見えません（[必要な権限](docs/permissions.md)）
 
 ## ダウンロード
 

@@ -6,7 +6,8 @@ import { checkInboxUrl, pingInbox } from '../../../../../packages/jd2-common/src
 import { DEFAULTS, makeDoneExport, parseDoneExport, type DoneRecord, type Settings } from '@/utils/settings';
 import { confirmTwice } from '@/utils/confirm-twice';
 import { checkJdUrl } from '@/utils/jd2';
-import { cnlPermissionPattern, INVALID_CNL_URL, isLocalCnl, normalizeCnlUrl, parseDirs } from '@/utils/cnl';
+import { ALL_SITES, createSites, GOFILE_SITE, type PluginPatterns, type Sites, siteOrigins } from '@/utils/sites';
+import { ago, cnlPermissionPattern, INVALID_CNL_URL, isLocalCnl, normalizeCnlUrl, parseDirs } from '@/utils/cnl';
 
 // id の要素を取る。HTML にない id を書いたら、すぐ気づけるよう例外にする
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -29,6 +30,80 @@ retention.addEventListener('change', () => {
   // 期限切れの削除は background が行う（保存期間の変化を見ている）
   browser.storage.sync.set({ retentionDays: Number(retention.value) }).catch(() => {});
 });
+
+// ---- 対応サイトと、ページの中のボタン ----
+let sites: Sites = createSites({});
+async function showSites(): Promise<void> {
+  const { jdPlugins, jdPluginsAt } = (await browser.storage.local.get(['jdPlugins', 'jdPluginsAt'])) as {
+    jdPlugins?: PluginPatterns;
+    jdPluginsAt?: number;
+  };
+  sites = createSites(jdPlugins ?? {});
+  if (jdPluginsAt) say($('sitesResult'), `${sites.size.toLocaleString()} サイト（${ago(jdPluginsAt)}に取得）`, 'ok');
+  else say($('sitesResult'), 'まだ取れていません。JD2 を起動して「今すぐ取り直す」を押してください', 'warn');
+  await showButtons();
+}
+
+button('sitesRefresh').addEventListener('click', async () => {
+  const btn = button('sitesRefresh');
+  btn.disabled = true;
+  say($('sitesResult'), 'JD2 から取っています…');
+  const r = (await browser.runtime.sendMessage({ type: 'refreshPlugins' }).catch(() => null)) as
+    | { count: number }
+    | { error: string }
+    | null;
+  btn.disabled = false;
+  if (r && 'count' in r) await showSites();
+  else say($('sitesResult'), `取れませんでした：${r?.error ?? '応答がありません。拡張機能を再読み込みしてください'}`, 'warn');
+});
+
+const buttonAll = $<HTMLInputElement>('buttonAll');
+buttonAll.addEventListener('change', async () => {
+  // 許可をもらえた・返した時の表示は、onAdded・onRemoved で合わせる
+  const all = { origins: ALL_SITES };
+  await (buttonAll.checked ? browser.permissions.request(all) : browser.permissions.remove(all)).catch(() => false);
+  await showButtons();
+});
+
+// 出しているサイト（1 つずつ許可した分）と、出さない設定にしたサイト
+async function showButtons(): Promise<void> {
+  const [{ origins = [] }, { buttonHidden }, all] = await Promise.all([
+    browser.permissions.getAll(),
+    browser.storage.sync.get({ buttonHidden: DEFAULTS.buttonHidden }) as Promise<{ buttonHidden: string[] }>,
+    browser.permissions.contains({ origins: ALL_SITES }),
+  ]);
+  buttonAll.checked = all;
+  const allowed = origins
+    .map((o) => sites.siteOfDomain(o.replace(/^https?:\/\/(\*\.)?/, '').replace(/\/.*$/, '')))
+    .filter((s): s is string => !!s && s !== GOFILE_SITE && !buttonHidden.includes(s));
+  const rows = [
+    ...[...new Set(allowed)].map((site) => ({ site, on: true })),
+    ...buttonHidden.map((site) => ({ site, on: false })),
+  ];
+  $('buttonSites').hidden = !rows.length;
+  $('buttonList').replaceChildren(
+    ...rows.map(({ site, on }) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = `${site}：${on ? '出す' : '出さない'}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn ghost';
+      btn.textContent = on ? '出さない' : '出す';
+      btn.setAttribute('aria-label', `${site} にボタンを${btn.textContent}`);
+      btn.addEventListener('click', async () => {
+        const saved = browser.runtime.sendMessage({ type: 'setButton', site, on: !on }).catch(() => {});
+        if (!on) await browser.permissions.request({ origins: siteOrigins(sites.domains(site)) }).catch(() => false);
+        await saved;
+        await showButtons();
+      });
+      li.append(name, btn);
+      return li;
+    }),
+  );
+}
+browser.permissions.onAdded.addListener(() => void showButtons());
+browser.permissions.onRemoved.addListener(() => void showButtons());
 
 // ---- JD2 へ送る（Click'n'Load）----
 // 接続先は欄を離れた時（change）に整えて保存する。形が違う時は保存しない。
@@ -224,6 +299,8 @@ go.addEventListener('click', async () => {
 // ほかの画面（ポップアップ・別のタブの設定画面）や background が変えた時も、表示を合わせる
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.done) showDoneCount();
+  if (area === 'local' && changes.jdPluginsAt) showSites();
+  if (area === 'sync' && changes.buttonHidden) showButtons();
   if (area === 'sync' && changes.retentionDays)
     retention.value = String(changes.retentionDays.newValue ?? DEFAULTS.retentionDays);
   if (area === 'sync' && changes.jdApiUrl && document.activeElement !== jdApiUrl)
@@ -247,4 +324,5 @@ browser.storage.onChanged.addListener((changes, area) => {
   cnlDirs.value = parseDirs(s.cnlDirs).join('\n');
   for (const key of CNL_SWITCHES) $<HTMLInputElement>(key).checked = !!s[key];
   await showDoneCount();
+  await showSites();
 })();

@@ -45,7 +45,7 @@ export async function getStatus(): Promise<Status> {
 // タブの変化は一度にたくさん届くので、BADGE_DELAY の間はまとめて 1 回だけ数える
 const BADGE_DELAY = 200;
 const BADGE_COLOR = '#8f5400'; // ポップアップの注意の色（--warn）
-const APP_NAME = 'Gofile JD2 Manager';
+const APP_NAME = 'JD2 Link Manager';
 let badgeTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function initBadge(): void {
