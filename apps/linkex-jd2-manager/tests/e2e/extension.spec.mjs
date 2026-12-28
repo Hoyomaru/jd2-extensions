@@ -207,9 +207,9 @@ test('裏の埋め込みページが使えないときは、共有ページと�
   sw,
   dashboard,
 }) => {
-  // 埋め込みをあきらめるまでの30秒を、共有を読むときと処理を始めるときの2回待つ。埋め込みに「使えるか」を1回聞くたびに
-  // Service Worker の時計（Date.now）を10秒進めて短くする（ほかの待ち時間の見張りは速めない。途中で Service Worker が
-  // 起動し直すと元の速さに戻るので、上限は長いまま）
+  // 埋め込みをあきらめるまでの30秒を、共有を読むときと処理を始めるときの2回待つ。埋め込みに「使えるか」を1回聞いたら
+  // Service Worker の時計（Date.now）を30秒進めて、聞き直さずにあきらめさせる（ほかの待ち時間の見張りは速めない。
+  // 途中で Service Worker が起動し直すと元の速さに戻るので、上限は長いまま）
   test.setTimeout(180_000);
   await sw.evaluate(() => {
     const now = Date.now;
@@ -217,7 +217,7 @@ test('裏の埋め込みページが使えないときは、共有ページと�
     let ahead = 0;
     Date.now = () => now() + ahead;
     chrome.runtime.sendMessage = (...args) => {
-      if (args[0]?.target === 'linkex-frame' && args[0].body?.kind === 'ping') ahead += 10_000;
+      if (args[0]?.target === 'linkex-frame' && args[0].body?.kind === 'ping') ahead += 30_000;
       return send.apply(chrome.runtime, args);
     };
   });
