@@ -8,19 +8,28 @@
 import ctypes
 import json
 import shutil
+import socket
 import string
+import struct
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import Counter
-from http.client import HTTPException
-from urllib.parse import quote
+from concurrent.futures import Future
+from http.client import HTTPConnection, HTTPException
+from urllib.parse import quote, urlsplit
 
 BASE = "http://127.0.0.1:3128"
 # 同じ様子を使い回す秒数。画面をいくつも開いていても、JD2 を呼びすぎないように
 SHARE_SECONDS = 2
+# JD2 の返事が止まったまま待つ秒数。リンクの一覧は、大きいと応え始めるまで時間がかかるので長くする
+ANSWER_SECONDS = 5
+LIST_SECONDS = 8
+# 1 回の問い合わせで、JD2 に頼み続ける秒数の上限（page.html が返事をあきらめる 40 秒より短くする）
+WHOLE_SECONDS = 30
+# ボタンの後、様子が変わるのを待つ秒数の上限と、見に行く間隔（だんだんあける。変わらなくても 4 回まで）
+SETTLE_SECONDS = 0.7
+SETTLE_STEPS = (0.05, 0.1, 0.2, 0.35)
 LINK_FIELDS = {
     **dict.fromkeys(["host", "bytesLoaded", "bytesTotal", "finished", "running", "enabled", "skipped", "status"], True),
     "maxResults": -1,
@@ -37,35 +46,68 @@ class JdError(Exception):
     """JD2 がエラーを返した"""
 
 
+class Connection(HTTPConnection):
+    """この PC の中へつなぐ。だれも待ち受けていなければ、すぐに断られる
+
+    Windows は、断られても約 2 秒つなぎ直してから知らせる。この PC の中では待っても変わらないので、つなぎ直しを切る
+    （Node.js も同じことをしている）。短い秒数で見切るのと違い、PC が混んでいても、動いている JD2 を取り違えない
+    """
+
+    def connect(self):
+        self.sock = socket.socket()
+        self.sock.settimeout(self.timeout)
+        if hasattr(ctypes, "windll"):
+            # SIO_TCP_INITIAL_RTO に {待つ時間は決めない, つなぎ直さない} を渡す。効かなくても、断られるのが遅くなるだけ
+            never = struct.pack("HBx", 0xFFFF, 0xFE)
+            handle, size = ctypes.c_void_p(self.sock.fileno()), ctypes.byref(ctypes.c_ulong())
+            ctypes.windll.ws2_32.WSAIoctl(handle, 0x98000011, never, len(never), None, 0, size, None, None)
+        self.sock.connect((self.host, self.port))
+
+
 class Jd:
     def __init__(self, base=BASE, sleep=time.sleep):
-        self.base = base
+        self.host = urlsplit(base).netloc
         self.sleep = sleep
-        # 設定されているプロキシは通さない（この PC の中を呼ぶだけなので）
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(self, path, *params):
-        """JD2 を呼んで、応答の data を返す。
+    def call(self, path, *params, wait=ANSWER_SECONDS, until=None):
+        """JD2 を呼んで、応答の data を返す。wait：返事が止まったまま待つ秒数。until：これを過ぎたらもう頼まない（time.monotonic の時刻）
 
-        JD2 は負荷に関係なく接続の 2〜3 割をいきなり切るので、少し待って呼び直す（packages/jd2-common/src/request.ts と同じ）。
+        JD2 は負荷に関係なく接続の 2〜3 割をいきなり切り、ときどき応答の途中で止まるので、少し待って呼び直す
+        （packages/jd2-common/src/request.ts と同じ）。ただし、何も応えないことが 2 回あれば、固まっているとみなしてやめる。
         このファイルで使う頼みは、どれも 2 回届いても困らない
         """
         query = "&".join(quote(json.dumps(p)) for p in params)
-        url = f"{self.base}/{path}" + (f"?{query}" if query else "")
+        until = until or time.monotonic() + WHOLE_SECONDS
+        silent = 0
         for attempt in range(8):
             if attempt:
-                self.sleep(min(0.1 * 2 ** (attempt - 1), 1))
+                self.sleep(max(0, min(0.1 * 2 ** (attempt - 1), 1, until - time.monotonic())))
+            left = until - time.monotonic()
+            if left <= 0:
+                break
+            conn = Connection(self.host, timeout=min(wait, left))
+            answered = False
             try:
-                with self.opener.open(url, timeout=8) as res:
+                conn.connect()
+                sock = conn.sock
+                conn.request("GET", f"/{path}" + (f"?{query}" if query else ""), headers={"Connection": "close"})
+                with conn.getresponse() as res:
+                    answered = True
+                    if res.status >= 300:
+                        raise JdError(f"JD2 のエラー（HTTP {res.status}）")
+                    sock.settimeout(wait)  # 応え始めたら、until を過ぎても、届き続けている間は受け取る
                     return json.loads(res.read()).get("data")
-            except urllib.error.HTTPError as e:
-                e.close()
-                raise JdError(f"JD2 のエラー（HTTP {e.code}）") from e
-            except urllib.error.URLError as e:
-                if isinstance(e.reason, ConnectionRefusedError):
-                    break  # だれも待ち受けていない。呼び直しても変わらない
+            except ConnectionRefusedError:
+                if attempt:
+                    break  # だれも待ち受けていない
+            except TimeoutError:
+                silent += not answered
+                if silent == 2:
+                    break
             except (OSError, HTTPException, ValueError):
                 pass
+            finally:
+                conn.close()
         raise JdOffline
 
 
@@ -124,30 +166,49 @@ class Control:
         self.pending = pending
         self.sleeper = sleeper or Sleeper(self.busy)
         self.lock = threading.Lock()
+        # いちばん新しい読み取り：（読み始めた時刻, 結果）。まだ読んでいる途中のこともある
         self.shared = None
 
+    def _state(self, until):
+        return STATES.get(self.jd.call("downloadcontroller/getCurrentState", until=until), "stopped")
+
     def _read(self):
+        until = self.clock() + WHOLE_SECONDS
         try:
-            speed = self.jd.call("downloadcontroller/getSpeedInBps") or 0
-            state = STATES.get(self.jd.call("downloadcontroller/getCurrentState"), "stopped")
-            links = self.jd.call("downloadsV2/queryLinks", LINK_FIELDS) or []
+            speed = self.jd.call("downloadcontroller/getSpeedInBps", until=until) or 0
+            state = self._state(until)
+            links = self.jd.call("downloadsV2/queryLinks", LINK_FIELDS, wait=LIST_SECONDS, until=until) or []
             return {
                 "jd": "ok",
                 "state": state,
                 "speed": speed,
                 **summarize(links, speed if state == "running" else 0),
-                "extracting": len(self.jd.call("extraction/getQueue") or []),
-                "reading": bool(self.jd.call("linkgrabberv2/isCollecting")),
+                "extracting": len(self.jd.call("extraction/getQueue", until=until) or []),
+                "reading": bool(self.jd.call("linkgrabberv2/isCollecting", until=until)),
                 "stuck": [x["uuid"] for x in links if link_state(x) == "failed"],
             }
         except JdOffline:
             return {"jd": "off"}
 
     def _shared(self, fresh=False):
+        """JD2 の様子。だれかが読んでいる途中なら、その結果をいっしょに待つ。fresh なら、必ずこれから読む
+
+        読むのに何秒もかかることがあるので、その間は lock を持たない。使い回す秒数は、読み始めから数える
+        （読み終わりから数えると、時間のかかった古い様子を、新しいものとして見せてしまう）
+        """
         with self.lock:
-            if fresh or not self.shared or self.clock() - self.shared[0] > SHARE_SECONDS:
-                self.shared = (self.clock(), self._read())
-            return self.shared[1]
+            now = self.clock()
+            began, result = self.shared or (now, None)
+            mine = fresh or result is None or (result.done() and now - began > SHARE_SECONDS)
+            if mine:
+                result = Future()
+                self.shared = (now, result)
+        if mine:
+            try:
+                result.set_result(self._read())
+            except BaseException as e:  # 結果を入れないと、いっしょに待っている人がずっと待つ
+                result.set_exception(e)
+        return result.result()
 
     def status(self, fresh=False):
         jd = {k: v for k, v in self._shared(fresh).items() if k != "stuck"}
@@ -161,17 +222,40 @@ class Control:
         if what == "awake":
             self.sleeper.disarm()
             return "スリープを取り消しました"
-        run = {"start": self._start, "pause": self._pause, "stop": self._stop, "retry": self._retry}.get(what)
+        run, after = {
+            "start": (self._start, "running"),
+            "pause": (self._pause, "paused"),
+            "stop": (self._stop, "stopped"),
+            "retry": (self._retry, None),
+        }.get(what, (None, None))
         if not run:
             return None
+        known = None
         try:
             message = run()
+            self._settle(after)
         except JdOffline:
-            return "JD2 につながりません"
-        # JD2 は頼みを順番に片付けるので、様子が変わるまで少し待つ
-        self.jd.sleep(0.7)
-        self._shared(fresh=True)
+            message, known = "JD2 につながりません", Future()
+            known.set_result({"jd": "off"})  # 今わかったので、もう一度確かめて待たせない
+        finally:
+            # 押す前に読み始めた様子は、もう使わない（次に見る人が、読み直す）
+            with self.lock:
+                self.shared = known and (self.clock(), known)
         return message
+
+    def _settle(self, after):
+        """JD2 は頼みを順番に片付けるので、様子が after に変わるまで少し待つ。after が無ければ、決まった時間だけ待つ"""
+        if after is None:
+            return self.jd.sleep(SETTLE_SECONDS)
+        until = self.clock() + SETTLE_SECONDS
+        for step in SETTLE_STEPS:
+            try:
+                if self._state(until) == after:
+                    return None
+            except JdOffline:
+                return None  # 応えが遅いだけのこともある。つながるかは、この後に様子を読む所で決まる
+            self.jd.sleep(max(0, min(step, until - self.clock())))
+        return None
 
     def _start(self):
         # 一時停止の間は「始める」が効かないので、先に解く（一時停止で絞った速度も、これで元に戻る）

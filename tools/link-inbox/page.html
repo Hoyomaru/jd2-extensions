@@ -164,6 +164,8 @@ const duration = (s) => {
 };
 const actions = Object.fromEntries([...document.querySelectorAll('[data-do]')].map((b) => [b.dataset.do, b]));
 let asking = false;
+// 返事を待っている、様子の問い合わせ（頼んだ順）
+const looking = new Set();
 let messageTimer;
 
 function say(text) {
@@ -235,19 +237,40 @@ function showJd(s) {
   );
 }
 
-async function refreshJd() {
-  if (asking) return;
-  try {
-    const res = await fetch('/jd', { headers, cache: 'no-store' });
-    if (!res.ok) throw new Error(await res.text());
-    const s = await res.json();
-    if (!asking) showJd(s);
-  } catch {
-    if (!asking) $('jdState').textContent = '様子を見られません。PC と Tailscale が動いているか確かめてください';
+/** 返事を待つのをやめる（until を渡すと、それより先に頼んだ分だけ）。古い様子で、新しい様子を上書きしないように */
+function dropLooks(until) {
+  for (const look of looking) {
+    if (look === until) return;
+    looking.delete(look);
+    look.abort();
   }
 }
 
+async function refreshJd() {
+  // 返事待ちは 3 つまで。ブラウザが同時につなげるのは 6 つまでなので、ためるとリンクを送るのまで待たせてしまう。
+  // 1 つに絞らないのは、回線が切り替わって返事が来なくなったとき、次の問い合わせですぐ立ち直れるように
+  if (asking || looking.size >= 3) return;
+  const mine = new AbortController();
+  looking.add(mine);
+  // 受け口が返すまでの上限（jd.py の WHOLE_SECONDS）より長く待っても来なければ、あきらめる
+  const timer = setTimeout(() => mine.abort(), 40_000);
+  try {
+    const res = await fetch('/jd', { headers, cache: 'no-store', signal: mine.signal });
+    if (!res.ok) throw new Error(await res.text());
+    const s = await res.json();
+    if (looking.has(mine)) {
+      dropLooks(mine);
+      showJd(s);
+    }
+  } catch {
+    if (looking.has(mine)) $('jdState').textContent = '様子を見られません。PC と Tailscale が動いているか確かめてください';
+  }
+  clearTimeout(timer);
+  looking.delete(mine);
+}
+
 async function ask(what) {
+  dropLooks();
   asking = true;
   for (const el of [...Object.values(actions), $('sleep')]) el.disabled = true;
   try {
@@ -295,7 +318,11 @@ const refreshAll = () => {
 refreshAll();
 setInterval(() => visible() && refresh(), 10_000);
 setInterval(() => visible() && refreshJd(), 3_000);
-document.addEventListener('visibilitychange', () => visible() && refreshAll());
+document.addEventListener('visibilitychange', () => {
+  if (!visible()) return;
+  dropLooks(); // 隠れている間に、返事を受け取れなくなっていることがある
+  refreshAll();
+});
 </script>
 </body>
 </html>
