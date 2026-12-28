@@ -247,6 +247,9 @@ async function runLoop(): Promise<void> {
       }
       picks = pickStarts(items, { ...ctx, allowNew: false });
     }
+    // この周回で切り替えの準備に入り、Linkex 側で処理中の件もなければ、待たずに次の周回で切り替える
+    // （担当がいないので、待つと LOOP_IDLE_MS の間なにも起きない）
+    if (runtime.switching && workers.size === 0 && prep.length === 0) continue;
     for (const id of picks) {
       // 担当が思わぬ理由で失敗しても、全体の指示役は止めない（その件は次の周回で割り当て直す）
       const worker = runWorker(id)
