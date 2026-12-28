@@ -13,6 +13,9 @@ from urllib.parse import unquote, urlsplit
 import inbox
 import jd
 
+# サーバーが「止める頼み」を見に行く間隔（秒）。初めの 0.5 秒のままだと、テストを 1 件終えるたびにそれだけ待つ
+POLL = 0.01
+
 
 def link(uuid=1, host="gofile.io", loaded=0, total=100, **more):
     return {"uuid": uuid, "name": "見せない名前.zip", "host": host, "bytesLoaded": loaded, "bytesTotal": total, "enabled": True, **more}
@@ -287,7 +290,7 @@ class Call(unittest.TestCase):
                 self.wfile.write(body)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(POLL,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.jd = jd.Jd(f"http://127.0.0.1:{self.server.server_address[1]}", sleep=lambda s: None)
@@ -328,7 +331,7 @@ class Page(unittest.TestCase):
         server = inbox.make_server(box, gate, 0, jd.Control(self.fake))
         self.port = server.server_address[1]
         gate.__init__(self.port, ["pc.example.ts.net"], "me@example.com")
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, args=(POLL,), daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
