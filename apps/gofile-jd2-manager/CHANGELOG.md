@@ -6,6 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [0.19.1] - 2026-12-28
+
+- 必要な権限は v0.19.0 と同じです
+
 ### 修正
 
 - ポップアップの JD2 待ちの一覧で「消す」「済みにする」を 1 回押した後に、JD2 の様子が変わると、押す前に戻ってしまうことがあったのを直しました
@@ -141,7 +145,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - Gofile のページで入れたパスワードを、Gofile のページ側に平文で渡さないようにしました（渡すのは有無だけです）。パスワード付きのフォルダを JD2 へ送る使い方は、これまでと同じです
 - 履歴の消去など、ポップアップと設定の画面だけで使う操作は、ほかの場所から頼まれても受け付けないようにしました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.19.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/gofile-jd2-manager-v0.19.1...main
+[0.19.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.19.1
 [0.19.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.19.0
 [0.18.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.18.0
 [0.17.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/gofile-jd2-manager-v0.17.0
