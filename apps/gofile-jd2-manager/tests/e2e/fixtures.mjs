@@ -1,7 +1,7 @@
 // E2E テストの土台。Playwright 同梱の Chromium にこの拡張機能を入れて起動する。
 // - 読み込むフォルダは環境変数 EXT_DIR（既定はビルドの出力 .output/chrome-mv3。先に npm run build する）
 // - gofile.io への要求は作り物のページと画面部品の JS（fake-gofile.mjs）で返し、127.0.0.1（作り物の JD2、fake-jd2.mjs）は通し、
-//   それ以外の外への要求はすべて止める（名前解決を止める決まりからも 127.0.0.1 は外す）。
+//   それ以外の外への要求はすべて止める（名前解決を止める決まりからも 127.0.0.1 は外す。本物の JD2 のポートだけは止める）。
 //   名前解決も止めるので、作り物を通らなかった要求も外へは出ない
 // - テストごとに新しいプロファイルで起動する（storage は毎回空）。popup.spec.mjs だけは 1 つの Chromium を使い回し、毎回片付ける
 import { test as base, chromium, expect } from '@playwright/test';
@@ -47,6 +47,15 @@ function grantedCopy(origins) {
   return dir;
 }
 
+// つないでよいのは 127.0.0.1 の作り物だけ。このパソコンで本物の JD2 が動いていても触らないよう、JD2 の決まったポート
+// （ローカル API の 3128 と、Click'n'Load の 9666）は止める。上から順に、初めに当てはまった決まりが使われる
+const HOST_RULES = [
+  'MAP 127.0.0.1:3128 ~NOTFOUND',
+  'MAP 127.0.0.1:9666 ~NOTFOUND',
+  'MAP 127.0.0.1 127.0.0.1',
+  'MAP * ~NOTFOUND',
+].join(', ');
+
 async function launch(dir) {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
@@ -54,7 +63,7 @@ async function launch(dir) {
     args: [
       `--disable-extensions-except=${dir}`,
       `--load-extension=${dir}`,
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      `--host-resolver-rules=${HOST_RULES}`,
       '--disable-background-networking',
       '--disable-component-update',
       '--no-first-run',
