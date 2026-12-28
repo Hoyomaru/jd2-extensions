@@ -5,7 +5,8 @@ export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  workers: 2,
+  // CI は 3 つ（ランナーは 4 コア。2 つで約 32 秒、3 つで約 24 秒）
+  workers: process.env.CI ? 3 : 2,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
