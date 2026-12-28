@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 手で全部を動かしたいとき
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,8 +18,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # main に入った中身が、PR で確かめたものと同じか。同じなら下の仕事を飛ばす（PR では動かず、いつも全部を確かめる）。
+  # PR の CI は「その時の main に PR を足したもの」を確かめるので、その後に main が動いていなければ同じになる。
+  # 分からないときは false のまま（全部を動かす）。依存を変えたときも、main のキャッシュを作るために動かす
+  already-tested:
+    name: PR で確かめ済みか
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
+    steps:
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          same=false
+          if commit=$(gh api "repos/$REPO/commits/$SHA") &&
+            before=$(gh api "repos/$REPO/commits/$(jq -r '.parents[0].sha' <<< "$commit")" --jq .commit.committer.date) &&
+            head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].head.sha // empty') && [ -n "$head" ] &&
+            tested=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head" \
+              --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == null)][0].created_at // empty') &&
+            deps=$(jq '[.files[] | select(.filename | endswith("package-lock.json")) | .patch // "integrity"] | any(contains("integrity"))' <<< "$commit"); then
+            echo "1つ前の main: $before / PR の CI: ${tested:-なし} / 依存の変更: $deps"
+            if [[ -n "$tested" && "$before" < "$tested" && "$deps" == false ]]; then same=true; fi
+          fi
+          echo "same=$same" | tee -a "$GITHUB_OUTPUT"
+
   linkex-check:
     name: linkex-jd2-manager check
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -46,6 +83,8 @@ jobs:
   # いちばん新しい LTS（Node 26）でもテストとビルドが通るか（ローカルの開発は新しい node で行うことが多いため）
   linkex-latest-node:
     name: linkex-jd2-manager latest-node
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -66,6 +105,8 @@ jobs:
 
   gofile-check:
     name: gofile-jd2-manager check (${{ matrix.node }})
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -97,6 +138,8 @@ jobs:
   # リンクの受け口（Python の標準ライブラリだけ）
   link-inbox:
     name: link-inbox check
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -110,6 +153,8 @@ jobs:
   # ビルドした拡張機能を Chromium に入れ、偽のサイトと偽の JD2 で通す
   e2e:
     name: ${{ matrix.app }} e2e
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
