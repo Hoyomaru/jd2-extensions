@@ -54,7 +54,8 @@ test('転送量が尽きたら別のアカウントに切り替え、残りを�
     w.linkex.addAccount('u1', 'A', { used: 100, total: 100 });
     w.linkex.addAccount('u2', 'B');
     await w.send({ type: 'queue.start' });
-    await w.until('ダウンロード中', () => allIn(w, 'downloading'));
+    // 片付ける件がないので、次の周回（最長10秒後）を待たずに切り替える
+    await w.until('ダウンロード中', () => allIn(w, 'downloading'), 5_000);
     assert.equal(w.linkex.currentUid, 'u2');
     assert.deepEqual(
       w.linkex.calls.filter((c) => c.name === 'shareFileGet').map((c) => c.uid),
