@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { afterAll, beforeAll, test, vi } from 'vitest';
 import { linkexBridgeCancelWalk, linkexBridgeWalkShare } from '../src/background/linkex-bridge.ts';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// 待ちは1秒ずつなので、本物の時計だと止めるたびに1秒かかる。作り物の時計で進める
+beforeAll(() => {
+  vi.useFakeTimers();
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 /** 429 と Retry-After を返されたとき、次の通信まで何ミリ秒待つことにしたか */
 async function waitAfter429(retryAfter: string): Promise<number> {
@@ -18,9 +24,10 @@ async function waitAfter429(retryAfter: string): Promise<number> {
   };
   const before = Date.now();
   const run = linkexBridgeWalkShare('t', 1);
-  await sleep(20);
+  await vi.advanceTimersByTimeAsync(20);
   const waitMs = g.__linkexJd2Rate.blockedUntil - before;
   linkexBridgeCancelWalk('t');
+  await vi.advanceTimersByTimeAsync(1_000);
   await run;
   return waitMs;
 }

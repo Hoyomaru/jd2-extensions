@@ -8,7 +8,7 @@ export default defineConfig({
     pool: 'threads',
     include: ['tests/**/*.test.{ts,mjs}'],
     environment: 'node',
-    // 本物の時計で数秒待つテスト（walk-rate-limit）と、遅い CI のため
+    // 遅い CI のため
     testTimeout: 30_000,
   },
 });
