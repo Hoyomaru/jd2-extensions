@@ -12,7 +12,7 @@
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
 - npm のコマンドは、それぞれの `apps/<名前>/` の中で動かす。確かめるコマンドは各 AGENTS.md にある。
 - 必須のチェックは `linkex-jd2-manager check`・`linkex-jd2-manager latest-node`・`linkex-jd2-manager e2e`・`gofile-jd2-manager check (24.x)`・`gofile-jd2-manager check (26.x)`・`gofile-jd2-manager e2e`。すべて通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
-- 必須のチェックがあるので、CI を変えた場所で絞らない（動かないチェックは「待ち」のまま残る）。
+- 必須のチェックがあるので、CI を変えた場所で絞らない（動かないチェックは「待ち」のまま残る）。main への push だけは、PR で確かめた中身と同じなら飛ばす（`ci.yml` の `already-tested`。手で全部を動かすなら `gh workflow run ci.yml`）。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。領域は `linkex`・`gofile`・`共通`・`CI` など。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
 - 使う人に見える変更をしたら、その拡張機能の `CHANGELOG.md` の「未リリース」に書く。版を出すときに版の欄へ移し（末尾にある版のリンクも足す）、Release の説明はその欄から作る。
