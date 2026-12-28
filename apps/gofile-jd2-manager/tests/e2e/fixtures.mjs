@@ -3,7 +3,7 @@
 // - gofile.io への要求は作り物のページと画面部品の JS（fake-gofile.mjs）で返し、127.0.0.1（作り物の JD2、fake-jd2.mjs）は通し、
 //   それ以外の外への要求はすべて止める（名前解決を止める決まりからも 127.0.0.1 は外す）。
 //   名前解決も止めるので、作り物を通らなかった要求も外へは出ない
-// - テストごとに新しいプロファイルで起動する（storage は毎回空）
+// - テストごとに新しいプロファイルで起動する（storage は毎回空）。popup.spec.mjs だけは 1 つの Chromium を使い回し、毎回片付ける
 import { test as base, chromium, expect } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,27 +47,32 @@ function grantedCopy(origins) {
   return dir;
 }
 
+async function launch(dir) {
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: !process.env.HEADED,
+    args: [
+      `--disable-extensions-except=${dir}`,
+      `--load-extension=${dir}`,
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--no-first-run',
+      // 画面は画像で比べないので、GPU の処理（ソフトでの代わりの描画も）を動かさない。CPU とメモリを2割ほど減らせる
+      '--disable-gpu',
+      '--disable-software-rasterizer',
+    ],
+  });
+  await context.route('**/*', routeRequest);
+  return context;
+}
+
 export const test = base.extend({
   // 許可したことにするサイト（test.use({ grant: [...] })）
   grant: [[], { option: true }],
   context: async ({ grant }, use) => {
     const dir = grant.length ? grantedCopy(grant) : EXT_DIR;
-    const context = await chromium.launchPersistentContext('', {
-      channel: 'chromium',
-      headless: !process.env.HEADED,
-      args: [
-        `--disable-extensions-except=${dir}`,
-        `--load-extension=${dir}`,
-        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-        '--disable-background-networking',
-        '--disable-component-update',
-        '--no-first-run',
-        // 画面は画像で比べないので、GPU の処理（ソフトでの代わりの描画も）を動かさない。CPU とメモリを2割ほど減らせる
-        '--disable-gpu',
-        '--disable-software-rasterizer',
-      ],
-    });
-    await context.route('**/*', routeRequest);
+    const context = await launch(dir);
     await use(context);
     await context.close();
     if (dir !== EXT_DIR) fs.rmSync(dir, { recursive: true, force: true });
@@ -81,6 +86,39 @@ export const test = base.extend({
   },
 });
 
+// ---- 1 つの Chromium で続けて動かすテスト（popup.spec.mjs）----
+let shared = null;
+export const sharedTest = test.extend({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright は第1引数を分割代入の形で書くことを求める
+  context: async ({}, use) => {
+    if (shared) await cleanUp(shared);
+    else shared = await launch(EXT_DIR);
+    await use(shared);
+  },
+});
+// 起動した時の形に戻す：起動した時からある空のページだけを残し、保存した中身とアラームを消す
+async function cleanUp(context) {
+  for (const page of context.pages()) if (page.url() !== 'about:blank') await page.close();
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  // ポップアップの localStorage（欄の開き具合）は service worker から消せないので、DevTools の口から消す
+  const cdp = await context.newCDPSession(context.pages()[0]);
+  const origin = `chrome-extension://${new URL(sw.url()).host}`;
+  await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+  await cdp.detach();
+  const clear = () =>
+    sw.evaluate(async () => {
+      const areas = [chrome.storage.local, chrome.storage.sync, chrome.storage.session];
+      await Promise.all([chrome.alarms.clearAll(), ...areas.map((a) => a.clear())]);
+      return (await Promise.all(areas.map((a) => a.get(null)))).flatMap(Object.keys);
+    });
+  // 起動した直後の拡張機能が自分の記録を書くのと重なることがあるので、空になるまで消し直す
+  await expect.poll(clear, '前のテストの中身が残っていない').toEqual([]);
+}
+export async function closeShared() {
+  await shared?.close();
+  shared = null;
+}
+
 export { expect };
 
 // ---- service worker の中で chrome API を呼ぶ ----
@@ -92,6 +130,7 @@ export const gofileTabUrls = async (sw) =>
     .sort();
 export const storageGet = (sw, area, key) => sw.evaluate(([a, k]) => chrome.storage[a].get(k ?? null), [area, key ?? null]);
 export const storageSet = (sw, area, items) => sw.evaluate(([a, i]) => chrome.storage[a].set(i), [area, items]);
+export const logOf = async (sw) => (await storageGet(sw, 'local', 'log')).log ?? [];
 export const badgeText = (sw) => sw.evaluate(() => chrome.action.getBadgeText({}));
 
 // ポップアップをタブで開く
