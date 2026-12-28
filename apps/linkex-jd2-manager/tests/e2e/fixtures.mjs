@@ -140,6 +140,9 @@ export const test = base.extend({
         '--disable-background-networking',
         '--disable-component-update',
         '--no-first-run',
+        // 画面は画像で比べないので、GPU の処理（ソフトでの代わりの描画も）を動かさない。CPU とメモリを2割ほど減らせる
+        '--disable-gpu',
+        '--disable-software-rasterizer',
       ],
     });
     await use(context);
