@@ -241,3 +241,40 @@ test('ポップアップ: JD2 待ちの一覧に様子を出し、失敗を上�
   await expect(popup.locator('#jdBox')).toBeVisible();
   await expect(popup.locator('#unwatched')).toBeHidden();
 });
+
+test('ポップアップ: JD2 待ちの一覧の様子が変わっても、1 回押した「消す」とフォーカスは元に戻らない', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  const now = Date.now();
+  const stay = { sentAt: now - 60_000, links: {}, state: 'active' };
+  await storageSet(sw, 'local', {
+    jdPending: { Stay11: stay, Act111: { sentAt: now, links: {}, state: 'active' } },
+    jdDropped: { Gone11: { why: 'notSeen', at: now } },
+  });
+  const popup = await openPopup(context, extensionId);
+  await popup.click('#jdPending');
+  const row = popup.locator('#jdList li', { hasText: 'Act111' });
+  const forget = row.getByRole('button', { name: '消す' });
+  await forget.click();
+  await expect(forget).toHaveText('もう一度で消す');
+
+  // 裏の見張りが様子を書き換え、上の行も片付いた
+  await storageSet(sw, 'local', {
+    jdPending: { Stay11: stay, Act111: { sentAt: now, links: {}, state: 'held' } },
+    jdDropped: {},
+  });
+  await expect(popup.locator('#jdList li')).toHaveCount(2);
+  await expect(row.locator('.tag.warn')).toBeVisible();
+  await expect(forget).toHaveText('もう一度で消す');
+  await expect(forget).toBeFocused();
+  await forget.click();
+  await expect(popup.locator('#jdList li')).toHaveCount(1);
+  expect(Object.keys((await storageGet(sw, 'local', 'jdPending')).jdPending)).toEqual(['Stay11']);
+
+  // 手当てが要るようになったら、押せるボタンも変わる
+  await storageSet(sw, 'local', { jdPending: { Stay11: { ...stay, state: 'failed', failNoticed: true } } });
+  await expect(popup.locator('#jdList .tag.danger')).toHaveText('失敗あり');
+  await expect(popup.locator('#jdList button')).toHaveText(['もう一度送る', '済みにする', '消す']);
+});

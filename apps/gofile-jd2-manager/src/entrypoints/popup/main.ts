@@ -99,6 +99,8 @@ async function refreshStatus(): Promise<void> {
 const shortId = (id: string) => id.replace(/^https?:\/\/(www\.)?/, '');
 interface JdRow {
   id: string;
+  // 「確かめられなかった」の一覧のものか（待ちの一覧と分けて持つ）
+  dropped: boolean;
   name?: string;
   // JD2 での様子。手当てが要るもの（tone がある）だけ札にし、ほかは補足の行に書く
   state: string;
@@ -107,12 +109,15 @@ interface JdRow {
   // 手を付けたほうがよいもの（もう一度送る・済みにするを出す）
   trouble: boolean;
 }
-function jdRow({ id, name, state, tone, meta, trouble }: JdRow): HTMLLIElement {
+interface JdRowView {
+  li: HTMLLIElement;
+  // 様子の表示（札と補足の行）を今のものにする
+  show: (row: JdRow) => void;
+}
+function jdRow({ id, name, trouble }: JdRow): JdRowView {
   const li = document.createElement('li');
   li.className = 'item';
   const label = document.createElement('span');
-  label.className = `tag ${tone}`;
-  label.textContent = state;
   const info = document.createElement('div');
   info.className = 'info';
   const nameEl = document.createElement('div');
@@ -125,8 +130,6 @@ function jdRow({ id, name, state, tone, meta, trouble }: JdRow): HTMLLIElement {
   nameEl.append(link);
   const metaEl = document.createElement('div');
   metaEl.className = 'meta';
-  metaEl.textContent = [...(name ? [shortId(id)] : []), ...(tone ? [] : [state]), meta].join(' · ');
-  metaEl.title = metaEl.textContent;
   info.append(nameEl, metaEl);
 
   const act = (text: string, title: string, confirm?: string) => {
@@ -158,10 +161,40 @@ function jdRow({ id, name, state, tone, meta, trouble }: JdRow): HTMLLIElement {
   confirmTwice(forget, () => browser.runtime.sendMessage({ type: 'jdForget', id }).catch(() => {}));
   actions.append(forget);
   if (trouble) info.append(actions);
-  if (tone) li.append(label);
   li.append(info);
   if (!trouble) li.append(actions);
-  return li;
+
+  const show = ({ state, tone, meta }: JdRow) => {
+    label.className = `tag ${tone}`;
+    label.textContent = state;
+    if (tone) li.prepend(label);
+    else label.remove();
+    metaEl.textContent = [...(name ? [shortId(id)] : []), ...(tone ? [] : [state]), meta].join(' · ');
+    metaEl.title = metaEl.textContent;
+  };
+  return { li, show };
+}
+
+// 一覧を今の中身に合わせる。裏の見張りが様子を書き換えるたびに作り直すと、1 回押した「消す」などの確認待ちと
+// フォーカスが元に戻ってしまうので、名前と押せるボタンが同じ行は使い回し、様子の表示だけを変える
+const jdRows = new Map<string, JdRowView>();
+const jdRowKey = ({ id, name, trouble, dropped }: JdRow) => JSON.stringify([id, name, trouble, dropped]);
+function showJdRows(rows: JdRow[]): void {
+  const list = $('jdList');
+  const keys = new Set(rows.map(jdRowKey));
+  for (const [key, view] of jdRows) {
+    if (keys.has(key)) continue;
+    view.li.remove();
+    jdRows.delete(key);
+  }
+  rows.forEach((row, i) => {
+    const key = jdRowKey(row);
+    const view = jdRows.get(key) ?? jdRow(row);
+    jdRows.set(key, view);
+    view.show(row);
+    // 動かすとフォーカスが外れるので、場所が違う時だけ入れ直す
+    if (list.children[i] !== view.li) list.insertBefore(view.li, list.children[i] ?? null);
+  });
 }
 
 async function sendAgain(id: string, b: HTMLButtonElement): Promise<void> {
@@ -203,10 +236,11 @@ async function renderPending(): Promise<void> {
     ...(dropped.length ? [`確かめられなかった ${dropped.length} 件`] : []),
   ].join('・');
   entries.sort(([, a], [, b]) => Number(b.state === 'failed') - Number(a.state === 'failed') || a.sentAt - b.sentAt);
-  $('jdList').replaceChildren(
-    ...dropped.map(([id, e]) =>
-      jdRow({
+  showJdRows([
+    ...dropped.map(
+      ([id, e]): JdRow => ({
         id,
+        dropped: true,
         ...(e.name ? { name: e.name } : {}),
         state: '未確認',
         tone: 'danger',
@@ -214,9 +248,10 @@ async function renderPending(): Promise<void> {
         trouble: true,
       }),
     ),
-    ...entries.map(([id, e]) =>
-      jdRow({
+    ...entries.map(
+      ([id, e]): JdRow => ({
         id,
+        dropped: false,
         ...(e.name ? { name: e.name } : {}),
         state: PENDING_LABELS[e.state ?? 'looking'],
         tone: e.state === 'failed' ? 'danger' : e.state === 'held' ? 'warn' : '',
@@ -224,7 +259,7 @@ async function renderPending(): Promise<void> {
         trouble: e.state === 'failed',
       }),
     ),
-  );
+  ]);
 }
 
 // ---- JD2 の対応サイト ----
