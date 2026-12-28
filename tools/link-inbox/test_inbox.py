@@ -12,6 +12,8 @@ import inbox
 LINKEX = "https://www.linkex.io/f/share1"
 GOFILE = "https://gofile.io/d/Abc123"
 BUNKR = "https://bunkr.si/a/Abc123"
+# サーバーが「止める頼み」を見に行く間隔（秒）。初めの 0.5 秒のままだと、テストを 1 件終えるたびにそれだけ待つ
+POLL = 0.01
 
 
 class FindLinks(unittest.TestCase):
@@ -138,7 +140,7 @@ class Server(unittest.TestCase):
         self.server = inbox.make_server(self.box, self.gate, 0)
         self.port = self.server.server_address[1]
         self.gate.__init__(self.port, ["pc", "pc.example.ts.net"], "me@example.com")
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(POLL,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
