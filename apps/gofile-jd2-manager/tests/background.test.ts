@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFakeChrome, createFakeJd, sendMessage, type FakeTab } from './fake-chrome';
+import { useSteppedClock } from './fake-clock';
 
 const chrome = createFakeChrome();
 // background は wxt/browser の browser を使う。読み込んだ時の globalThis.chrome を指すので、先に置く
@@ -33,14 +34,8 @@ const BACKGROUND = [
 ];
 const POPUP = path.join(root, 'src/entrypoints/popup/main.ts');
 
-// 時計は作り物にする。テストの待ち（sleep・waitFor）は時計を進めるだけで、実際には待たない（待ち行列の 1.5 秒の間隔など）。
-// setImmediate も作り物にする：fake-chrome の storage の読み書き（tick）も同じ時計で進み、待ちの間に順に終わる。
-// shouldAdvanceTime: 作り物の時計も実際の時間で（1 ミリ秒ずつ）進む。テストが直接 await した処理の中に待ちがあっても止まらない
-vi.useFakeTimers({
-  shouldAdvanceTime: true,
-  advanceTimeDelta: 1,
-  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'Date'],
-});
+// 時計は作り物にする（tests/fake-clock.ts）。待ち行列の 1.5 秒の間隔なども、実際には待たない
+useSteppedClock();
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const gofileTab = (id: number, contentId: string, extra: Partial<FakeTab> = {}): FakeTab => ({
   id,
@@ -297,7 +292,7 @@ const openedIds = () => chrome._state.tabs.map((t) => (t.pendingUrl || t.url).re
 // cond には、確かめたい最後の状態を書く（途中の目印で止めない）。時計を進めている間に予約した setImmediate は
 // 1 ミリ秒後に回されるので、storage の読み書きが続く処理は 1 回ごとに時計が 1 ミリ秒進む。
 // 20 ミリ秒の区切りがちょうど処理の途中に来ると、その時点で止まる（例：タブは開いたが、待ち行列からはまだ外していない）。
-// 区切りがどこに来るかは、時計が実際の時間でも進む分（shouldAdvanceTime）で変わるので、負荷が高い時だけまれに起きる
+// 時計はテストが進めていない間も進む（tests/fake-clock.ts）ので、区切りがどこに来るかは決まっていない
 async function waitFor(cond: () => boolean, timeout = 4000): Promise<void> {
   for (const end = Date.now() + timeout; !cond(); await sleep(20)) {
     if (Date.now() > end) throw new Error('時間内に条件を満たしませんでした');

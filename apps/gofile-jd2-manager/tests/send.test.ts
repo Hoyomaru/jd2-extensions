@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFakeChrome, createFakeJd, sendMessage } from './fake-chrome';
+import { useSteppedClock } from './fake-clock';
 import { JD_PLUGINS } from './jd-plugins';
 
 const chrome = createFakeChrome();
@@ -25,11 +26,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
 }) as typeof fetch;
 const root = path.join(import.meta.dirname, '..');
 
-vi.useFakeTimers({
-  shouldAdvanceTime: true,
-  advanceTimeDelta: 1,
-  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'Date'],
-});
+useSteppedClock();
 const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const waitFor = async (cond: () => boolean, ms = 3000) => {
   for (let t = 0; t < ms && !cond(); t += 10) await sleep(10);
