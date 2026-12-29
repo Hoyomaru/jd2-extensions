@@ -5,9 +5,12 @@ import json
 import socket
 import tempfile
 import threading
+import time
 import unittest
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 from urllib.parse import unquote, urlsplit
 
 import inbox
@@ -27,21 +30,37 @@ FAILED = {"statusIconKey": "false"}
 
 
 class FakeJd:
-    """JD2 の作り物。calls に呼ばれたものを残す"""
+    """JD2 の作り物。calls に頼まれたことを、reads に見られた回数を、slept に待った秒数を残す
+
+    gate を入れると、一覧を読む所で、gate が開くまで待たせる。change を入れると、頼みのあと、様子を change 回見られてから state を変える
+    """
 
     def __init__(self, links=(), state="RUNNING", speed=0):
         self.links, self.state, self.speed = list(links), state, speed
         self.queue, self.collecting, self.offline = [], False, False
-        self.calls = []
+        self.calls, self.reads, self.slept = [], Counter(), []
+        self.gate, self.reading, self.change = None, threading.Event(), None
 
     def sleep(self, seconds):
-        pass
+        self.slept.append(seconds)
 
-    def call(self, path, *params):
+    def call(self, path, *params, wait=None, until=None):
         if self.offline:
             raise jd.JdOffline
-        if path not in READS:
-            self.calls.append((path.split("/")[1], *params))
+        name = path.split("/")[1]
+        if path in READS:
+            self.reads[name] += 1
+        else:
+            self.calls.append((name, *params))
+        if name == "getCurrentState" and self.change:
+            left, state = self.change
+            self.change = (left - 1, state) if left else None
+            self.state = self.state if left else state
+        if name == "queryLinks" and (gate := self.gate):
+            found = self.links
+            self.reading.set()
+            gate.wait(5)
+            return found
         return {
             "downloadcontroller/getSpeedInBps": self.speed,
             "downloadcontroller/getCurrentState": self.state,
@@ -118,6 +137,39 @@ class Status(unittest.TestCase):
         now[0] += jd.SHARE_SECONDS + 1
         self.assertEqual(control.status()["count"]["waiting"], 0)
 
+    def test_読んでいる途中に来た人は同じ結果を分け合う(self):
+        now = [0.0]
+        fake = FakeJd([link()])
+        fake.gate = threading.Event()
+        control = jd.Control(fake, clock=lambda: now[0])
+        got = []
+        people = [threading.Thread(target=lambda: got.append(control.status()["count"]["waiting"])) for _ in range(5)]
+        people[0].start()
+        self.assertTrue(fake.reading.wait(5))
+        now[0] += 60  # 読むのに時間がかかっても、後から来た人が、もう一度読み始めない
+        for p in people[1:]:
+            p.start()
+        time.sleep(0.05)
+        self.assertEqual(got, [])
+        fake.gate.set()
+        for p in people:
+            p.join(5)
+        self.assertEqual((got, fake.reads["queryLinks"]), ([1] * 5, 1))
+        # 読み始めから時間がたっているので、次に来た人には読み直して見せる
+        fake.links = []
+        self.assertEqual(control.status()["count"]["waiting"], 0)
+
+    def test_読めなかったときも待っている人を残さず次は読み直す(self):
+        now = [0.0]
+        fake = FakeJd([link()])
+        control = jd.Control(fake, clock=lambda: now[0])
+        with mock.patch.object(fake, "call", side_effect=jd.JdError("だめ")):
+            for _ in range(2):
+                with self.assertRaises(jd.JdError):
+                    control.status()
+        now[0] += jd.SHARE_SECONDS + 1
+        self.assertEqual(control.status()["count"]["waiting"], 1)
+
 
 class Act(unittest.TestCase):
     def test_一時停止を解いてから始め停止する(self):
@@ -136,6 +188,44 @@ class Act(unittest.TestCase):
         fake.links, fake.calls = [link(3)], []
         self.assertEqual(control.act("retry"), "失敗しているものはありません")
         self.assertEqual(fake.calls, [])
+
+    def test_様子が変わったらすぐ返し変わらなければ決まった時間で切り上げる(self):
+        fake = FakeJd([link(**RUNNING)])
+        control = jd.Control(fake)
+        fake.change = (1, "PAUSE")
+        control.act("pause")
+        self.assertEqual((fake.slept, fake.reads["getCurrentState"]), ([0.05], 2))
+        for what, state in [("start", "STOPPED_STATE"), ("stop", "STOPPING")]:
+            fake.state, fake.slept, fake.reads = state, [], Counter()
+            control.act(what)
+            self.assertAlmostEqual(sum(fake.slept), jd.SETTLE_SECONDS, places=1)
+            self.assertLessEqual(sum(fake.slept), jd.SETTLE_SECONDS)
+            self.assertEqual(fake.reads, {"getCurrentState": 4})
+
+    def test_押した後は押す前に読み始めた様子を使わない(self):
+        fake = FakeJd([link(**RUNNING)])
+        fake.gate = threading.Event()
+        control = jd.Control(fake)
+        old = []
+        reader = threading.Thread(target=lambda: old.append(control.status()["state"]))
+        reader.start()
+        self.assertTrue(fake.reading.wait(5))
+        gate, fake.gate, fake.state = fake.gate, None, "PAUSE"
+        control.act("pause")  # 前の人が読んでいる途中でも、待たずに動かす
+        self.assertEqual(control.status()["state"], "paused")
+        gate.set()
+        reader.join(5)
+        self.assertEqual(old, ["running"])
+        self.assertEqual(control.status()["state"], "paused")
+
+    def test_押してつながらなければもう一度確かめて待たせない(self):
+        fake = FakeJd()
+        control = jd.Control(fake)
+        control.status()
+        fake.offline = True
+        control.act("start")
+        with mock.patch.object(fake, "call", side_effect=AssertionError):
+            self.assertEqual(control.status()["jd"], "off")
 
     def test_知らない頼みとつながらない時(self):
         fake = FakeJd()
@@ -271,6 +361,8 @@ class Call(unittest.TestCase):
     def setUp(self):
         test = self
         self.drops, self.status, self.seen = 0, 200, []
+        self.hangs, self.stops, self.gap, self.closing = 0, 0, 0, threading.Event()
+        self.addCleanup(self.closing.set)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -283,11 +375,24 @@ class Call(unittest.TestCase):
                     self.close_connection = True
                     self.connection.shutdown(socket.SHUT_RDWR)
                     return
+                if test.hangs:  # 何も応えない
+                    test.hangs -= 1
+                    self.close_connection = True
+                    test.closing.wait(5)
+                    return
                 body = json.dumps({"data": 5}).encode()
                 self.send_response(test.status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if test.stops:  # 応え始めてから止まる
+                    test.stops -= 1
+                    self.close_connection = True
+                    test.closing.wait(5)
+                    return
+                size = 1 if test.gap else len(body)  # 大きい一覧の代わりに、少しずつ届ける
+                for i in range(0, len(body), size):
+                    time.sleep(test.gap)
+                    self.wfile.write(body[i : i + size])
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, args=(POLL,), daemon=True).start()
@@ -310,8 +415,31 @@ class Call(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             free = s.getsockname()[1]
+        began = time.monotonic()
         with self.assertRaises(jd.JdOffline):
             jd.Jd(f"http://127.0.0.1:{free}", sleep=lambda s: None).call("jd/version")
+        self.assertLess(time.monotonic() - began, 1)  # Windows にまかせると、断られるまで約 2 秒かかる
+
+    def test_2回応えなければ固まっているとみなす(self):
+        self.hangs = 99
+        with self.assertRaises(jd.JdOffline):
+            self.jd.call("downloadcontroller/getSpeedInBps", wait=0.2)
+        self.assertEqual(len(self.seen), 2)
+
+    def test_たまたま応えなかったり応答の途中で止まったりしたら呼び直す(self):
+        self.hangs, self.stops = 1, 3
+        self.assertEqual(self.jd.call("downloadcontroller/getSpeedInBps", wait=0.2), 5)
+        self.assertEqual(len(self.seen), 5)
+
+    def test_時刻を過ぎたら呼び直さないが届いている途中では切らない(self):
+        self.jd.sleep = time.sleep
+        self.drops = 99
+        began = time.monotonic()
+        with self.assertRaises(jd.JdOffline):
+            self.jd.call("downloadsV2/queryLinks", until=began + 0.2)
+        self.assertLess(time.monotonic() - began, 1)
+        self.drops, self.gap = 0, 0.08
+        self.assertEqual(self.jd.call("downloadsV2/queryLinks", wait=0.5, until=time.monotonic() + 0.3), 5)
 
     def test_JD2のエラーはそのまま伝える(self):
         self.status = 400
