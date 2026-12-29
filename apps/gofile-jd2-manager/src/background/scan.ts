@@ -1,79 +1,134 @@
 // ---- 手動一括処理（ポップアップの「今すぐ整理」）----
 // 重複と済みを閉じたあと、Gofile タブを 1 つずつ確かめて、不存在のタブを閉じる。
 import { browser } from 'wxt/browser';
-import { contentIdFromUrl, isLoadingTitle, isNotFoundTitle, type ProbeResult } from '@/utils/gofile';
+import { contentIdFromUrl, isLoadingTitle, isNotFoundTitle, isShownTitle, type ProbeResult } from '@/utils/gofile';
 import type { CloseReason, Progress, ScanResult } from '@/utils/settings';
-import { enqueue, errorText, sleep, type Tab, type TabId } from './core';
-import { closeTab, closedReason, trackClosures } from './close';
+import { enqueue, errorText, sleep, within, type Tab, type TabId } from './core';
+import { CLOSE_BATCH, closeBatch, closedReason, trackClosures } from './close';
 import { dedupe } from './dedupe';
 import { closeDone } from './done';
 
 const LOAD_TIMEOUT = 30_000; // ページ読み込み完了を待つ上限
 const PROBE_TIMEOUT = 15_000; // 読み込み後、Gofile の表示が出るのを待つ上限
-const CONCURRENCY = 3; // 同時に再読み込みするタブ数
+const PROBE_REPLY = 5_000; // 判定を頼んだページが応えるのを待つ上限（凍ったタブや固まったページは、いつまでも応えない）
+const LOOK_AGAIN = 500; // 変化の知らせが届かなくても、この間隔で見直す
+const PROBES = 20; // 読み込み済みのタブを同時に確かめる数（Gofile へは読みに行かない）
+const RELOADS = 3; // 休止中のタブを同時に再読み込みする数
+const RELOAD_SPAN = 1_500; // この間に始める再読み込みは RELOADS 枚まで。Too many requests を起こしにくくする
 
-// タブの読み込み完了を待つ。タブが消えたら null。
-async function waitComplete(tabId: TabId, timeout: number): Promise<Tab | null> {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
+// ---- タブの変化を待つ ----
+// 読み込みの終わり・タイトルの変化・閉じたことが届いたら、すぐ次の確認へ進む
+const watched = new Map<TabId, () => void>();
+// タブの変化の知らせ（リスナーの登録は background.ts）。確かめている最中のタブでなければ何もしない
+export const tabChanged = (tabId: TabId): void => watched.get(tabId)?.();
+
+// next：前に待ち終わってから今までに変化があればすぐ、なければ次の変化か LOOK_AGAIN まで待つ
+function watchTab(tabId: TabId) {
+  let changed = false;
+  let wake = () => {};
+  watched.set(tabId, () => {
+    changed = true;
+    wake();
+  });
+  return {
+    async next(): Promise<void> {
+      if (!changed) await within(LOOK_AGAIN, new Promise<void>((resolve) => (wake = resolve)));
+      changed = false;
+    },
+    stop: () => watched.delete(tabId),
+  };
+}
+
+const isSleeping = (t: Tab) => t.discarded || t.status === 'unloaded';
+const isLoaded = (t: Tab) => t.status === 'complete' && !t.discarded;
+
+// タブの読み込み完了を end まで待つ。タブが消えたら null。
+async function waitLoaded(tabId: TabId, watch: ReturnType<typeof watchTab>, end: number): Promise<Tab | null> {
+  for (;;) {
     const t = await browser.tabs.get(tabId).catch(() => null);
-    if (!t) return null;
-    if (t.status === 'complete' && !t.discarded) return t;
-    await sleep(500);
+    if (!t || isLoaded(t) || Date.now() >= end) return t;
+    await watch.next();
   }
-  return browser.tabs.get(tabId).catch(() => null);
+}
+
+// 再読み込みは、RELOADS 枚前のものを始めてから RELOAD_SPAN たつのを待って始める
+const reloadedAt: number[] = Array(RELOADS).fill(0); // 直前の RELOADS 枚を始める時刻
+async function reloadInTurn(tabId: TabId): Promise<void> {
+  const at = Math.max(Date.now(), reloadedAt.shift()! + RELOAD_SPAN);
+  reloadedAt.push(at);
+  await sleep(at - Date.now());
+  await browser.tabs.reload(tabId);
 }
 
 // 拡張機能を入れる（読み込み直す）前から開いていたタブには content script がないので、
-// 判定の処理（entrypoints/probe.ts。ビルドすると probe.js）を毎回タブに入れて、その戻り値を使う
-const runProbe = async (tabId: TabId): Promise<ProbeResult> => {
-  const [res] = await browser.scripting.executeScript({ target: { tabId }, files: ['/probe.js'] });
-  return (res?.result as ProbeResult | undefined) ?? null;
+// 判定の処理（entrypoints/probe.ts。ビルドすると probe.js）を毎回タブに入れて、その戻り値を使う。
+// 時間内に応えなければ 'silent'
+const runProbe = async (tabId: TabId): Promise<ProbeResult | 'silent'> => {
+  const asked = browser.scripting.executeScript({ target: { tabId }, files: ['/probe.js'] });
+  const res = await within(PROBE_REPLY, asked);
+  return res ? ((res[0]?.result as ProbeResult | undefined) ?? null) : 'silent';
 };
 
 type CheckResult = CloseReason | 'exists' | 'unchecked';
 
-// 1タブを確認する
-async function checkTab(tab: Tab): Promise<CheckResult> {
+// 不存在のタブを閉じる。閉じている間に見つかった分は、次にまとめて閉じる（履歴を書く回数を減らす）
+const toClose: Tab[] = [];
+let closing: Promise<unknown> = Promise.resolve();
+async function closeNotFound(tab: Tab): Promise<CheckResult> {
+  toClose.push(tab);
+  closing = closing
+    .then(() => closeBatch(toClose.splice(0, CLOSE_BATCH), 'notFound', (now, still) => now.filter(still)))
+    .catch((e: unknown) => console.warn(e));
+  await closing;
+  return closedReason(tab.id!) ?? 'unchecked'; // 自動処理が先に閉じていたら、その理由
+}
+
+// 1タブを確認する。不存在なら、閉じるタブを返す
+async function checkTab(tab: Tab): Promise<CheckResult | Tab> {
   const tabId = tab.id!;
   const id = contentIdFromUrl(tab.url);
-  const wasSleeping = tab.discarded || tab.status === 'unloaded';
+  // 凍ったタブ（ブラウザがスリープさせたタブ）のページは応えない。中身が出ているのがタイトルで分かれば「ある」とし、
+  // 分からなければ、休止中のタブと同じく読み込み直して確かめる
+  if (tab.frozen && isShownTitle(tab.title)) return 'exists';
+  const reload = needsReload(tab);
   // 確認中にタブが消えた時の扱い。自動処理が閉じたのならその理由、それ以外は確認できなかった扱い
   const gone = (): CheckResult => closedReason(tabId) ?? 'unchecked';
+  const watch = watchTab(tabId);
   try {
-    if (wasSleeping) await browser.tabs.reload(tabId);
-    let t = await waitComplete(tabId, LOAD_TIMEOUT);
+    if (reload) await reloadInTurn(tabId);
+    let t = await waitLoaded(tabId, watch, Date.now() + LOAD_TIMEOUT);
     if (!t) return gone();
-    if (t.status !== 'complete' || contentIdFromUrl(t.url) !== id) return 'unchecked';
+    if (!isLoaded(t) || contentIdFromUrl(t.url) !== id) return 'unchecked';
 
     // Gofile は読み込み完了後に中身を描画するので、不存在表示が出るまで少し待つ。
     // 表示が出なければ「存在する（または判断できない）」として閉じない。
-    const justLoaded = wasSleeping || tab.status !== 'complete';
+    const justLoaded = reload || tab.status !== 'complete';
     const end = Date.now() + (justLoaded ? PROBE_TIMEOUT : 0);
     let found = await runProbe(tabId);
-    while (found !== 'notFound' && Date.now() < end) {
-      // Too many requests なら確認できない。再読み込みは content script に任せ、休止状態にも戻さない
-      if (found === 'tooMany') return 'unchecked';
-      await sleep(1000);
-      t = await browser.tabs.get(tabId).catch(() => null);
+    while (!found && Date.now() < end) {
+      await watch.next();
+      t = await waitLoaded(tabId, watch, end);
       if (!t) return gone();
-      if (contentIdFromUrl(t.url) !== id) return 'unchecked';
+      if (!isLoaded(t) || contentIdFromUrl(t.url) !== id) return 'unchecked';
+      found = await runProbe(tabId);
       // タイトルが読み込み中の "Files · Gofile" 以外になったら描画済みとみなす
       if (!isLoadingTitle(t.title) && !isNotFoundTitle(t.title)) break;
-      found = await runProbe(tabId);
     }
 
-    if (found === 'tooMany') return 'unchecked';
-    // 閉じられなかった時は、自動処理が先に閉じていないかを確かめる
-    if (found === 'notFound') return (await closeTab(t, 'notFound')) ? 'notFound' : gone();
+    // 応えなければ確認できない。Too many requests も同じ：再読み込みは content script に任せ、休止状態にも戻さない
+    if (found === 'silent' || found === 'tooMany') return 'unchecked';
+    if (found === 'notFound') return t;
     // 元々休止中で、今見ていないタブは休止状態に戻してメモリを節約する
-    if (wasSleeping && !t.active) await browser.tabs.discard(tabId).catch(() => {});
+    if (isSleeping(tab) && !t.active) await browser.tabs.discard(tabId).catch(() => {});
     return 'exists';
   } catch {
     // タブが消えると executeScript などが失敗する
     return gone();
+  } finally {
+    watch.stop();
   }
 }
+const needsReload = (tab: Tab) => isSleeping(tab) || tab.frozen;
 
 // 整理の進み具合。ポップアップを開き直しても表示できるよう保持する。二重実行の判定にも使う
 let scanState: Progress | null = null;
@@ -113,15 +168,31 @@ async function scanAll(): Promise<ScanResult> {
     reportProgress();
     // duplicate: 確認中に自動の重複整理が閉じたタブ。sent: 確認中に JD2 へ送って閉じたタブ（整理の結果には入れない）
     const counts: Record<CheckResult, number> = { notFound: 0, duplicate: 0, done: 0, sent: 0, exists: 0, unchecked: 0 };
-    let i = 0;
-    const worker = async () => {
-      while (i < tabs.length) {
-        counts[await checkTab(tabs[i++]!)]++;
-        state.done++;
-        reportProgress();
-      }
+    const count = (result: CheckResult) => {
+      counts[result]++;
+      state.done++;
+      reportProgress();
     };
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    const closings: Promise<void>[] = []; // 閉じ終わるのは待たずに、次のタブを確かめる
+    const checkAll = (list: Tab[], concurrency: number) => {
+      let i = 0;
+      const worker = async () => {
+        while (i < list.length) {
+          const result = await checkTab(list[i++]!);
+          if (typeof result === 'string') count(result);
+          else closings.push(closeNotFound(result).then(count));
+        }
+      };
+      return Promise.all(Array.from({ length: concurrency }, worker));
+    };
+    await Promise.all([
+      checkAll(
+        tabs.filter((t) => !needsReload(t)),
+        PROBES,
+      ),
+      checkAll(tabs.filter(needsReload), RELOADS),
+    ]);
+    await Promise.all(closings);
     const result: ScanResult = {
       duplicates: duplicates + counts.duplicate,
       notFound: counts.notFound,

@@ -24,6 +24,7 @@ GitHub Actions の「GoFile の依存点」（`.github/workflows/gofile-check.ym
 | UI モジュール `/js/ui/menu.js`（`openMenu`）、`/js/ui/popup.js`（`popup.open`）、`/js/ui/toast.js`（`toast`） | `jd2-page.ts` の `start()` | 警告「起動できませんでした」。右クリックからの簡易版だけが動く |
 | 上のモジュールの引数の形：`popup.open({ title, size, content, actions: [{ label, variant, onClick }] })`（`onClick` が `false` を返すと閉じない）、`toast(msg, { type })`、`openMenu({ anchor, placement, items })`（`type: 'label'` / `'separator'`）、メニューのアイコン名 `file` / `square-check-big` / `folder-tree` / `link` / `folder-cog` / `rotate-cw` / `history`。`popup.open` を重ねて開けることと、`onClick` に開いたポップアップの handle（`close()` を持つ）が渡ること | `runUrls` / `openChooser` / `sendChecked` / `buildBar` | 警告なしで、ポップアップやメニューの表示が崩れたり、ボタンが効かなくなったりする |
 | メニューのアイコンが、Gofile が同梱している lucide（`/assets/vendor/lucide.min.js`）にあること | `buildBar` | 警告なしで、メニューのアイコンが空白になる |
+| ページのタイトルが、読み込み中は `Files · Gofile`、中身が出たら `<フォルダ名> · Gofile`、不存在なら `Content not found · Gofile` であること（点検では確かめていない） | `src/utils/gofile.ts` の `isLoadingTitle()` / `isShownTitle()` / `isNotFoundTitle()` / `nameFromTitle()` | 不存在のタブが閉じなくなる。「今すぐ整理」が遅くなる。履歴にフォルダ名が出なくなる |
 | Gofile の CSS のクラス（`input` / `panel` / `icon-btn` / `btn-secondary` と Tailwind のクラス）。Tailwind は Gofile 自身が使っているクラスしか CSS に入れないので、Gofile が使っていないクラスは効かない | ツールバー・ポップアップの HTML | 見た目だけが崩れる |
 
 ## JD2 の対応サイトへの依存点

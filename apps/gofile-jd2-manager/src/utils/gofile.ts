@@ -29,6 +29,10 @@ export function contentIdFromUrl(url: string | null | undefined): string | null 
 // （「Files 2024」のようなフォルダ名もあるので、全体で比べる）
 export const isLoadingTitle = (title: string | null | undefined): boolean => /^Files\s*(·\s*Gofile\s*)?$/.test(title || '');
 export const isNotFoundTitle = (title: string | null | undefined): boolean => /^Content not found\b/.test(title || '');
+// 中身が出たと言い切れるタイトル（ページに聞けない、凍ったタブで使う）。
+// Too many requests のページ（タイトルがない・再試行の時刻を出している）は「· Gofile」で終わらない
+export const isShownTitle = (title: string | null | undefined): boolean =>
+  /\S\s*·\s*Gofile\s*$/.test(title || '') && !isLoadingTitle(title) && !isNotFoundTitle(title);
 
 // 履歴に表示するための名前。フォルダ名がわからないタイトル（読み込み中・不存在）なら null
 export function nameFromTitle(title: string | null | undefined): string | null {

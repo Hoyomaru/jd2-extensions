@@ -32,6 +32,7 @@ import { createMenu, handleMenuClick } from '@/background/menu';
 import { QUEUE_ALARM, pumpQueue } from '@/background/queue';
 import { initBadge, updateBadgeSoon } from '@/background/status';
 import { onMessage } from '@/background/messages';
+import { tabChanged } from '@/background/scan';
 import { autoResendTick, CNL_RESEND_ALARM, prunePasswords, scheduleResend } from '@/background/send';
 import { offerButton, offerToOpenTabs } from '@/background/button';
 import { checkInbox, INBOX_ALARM, scheduleInbox } from '@/background/inbox';
@@ -120,6 +121,10 @@ function main(): void {
     const id = changeInfo.url && contentIdFromUrl(changeInfo.url);
     if (id) autoCleanSoon(id);
   });
+
+  // 手動の一括整理：確かめているタブの読み込みが終わった・表示が出た・閉じたのを知らせる
+  browser.tabs.onUpdated.addListener((tabId) => tabChanged(tabId));
+  browser.tabs.onRemoved.addListener((tabId) => tabChanged(tabId));
 
   // 対応サイトのページに、送るボタンを出す。許可していないサイトのタブは t.url が見えないので、何もしない
   browser.tabs.onUpdated.addListener((tabId, changeInfo, t) => {

@@ -5,7 +5,7 @@
 - `src/entrypoints/background.ts`：service worker の入り口（イベントの登録だけ）
 - `src/background/`：service worker の処理を役割ごとに分けたもの
   - `core.ts`：設定・タブの URL・処理の列（`enqueue`・`withLog`）
-  - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す（重複・済みは、まとめて履歴に書いてから閉じる `closeBatch`）・不存在の報告
+  - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す（重複・済みと、手動整理の不存在は、まとめて履歴に書いてから閉じる `closeBatch`）・不存在の報告
   - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録と、済みのタブを閉じる。JD2 待ち（`jdPending`）の見張り・確かめられなかったもの（`jdDropped`）・見届けずに済みにした数（`unwatched`）も。`auto-clean.ts`：自動の整理をまとめて動かす
   - `jd2.ts`：JD2 のローカル API を呼ぶ（切られたら呼び直す）。`origin-rule.ts`：JD2 へのリクエストの Origin を外す決まり
   - `self-update.ts`：拡張機能のフォルダが新しい版に入れ替わったら、手が空いている時に自分を読み込み直す（決まりは共通の `packages/jd2-common/src/self-update.ts`）
@@ -14,7 +14,7 @@
   - `button.ts`：対応サイトのページの右下に出すボタン。許可したサイトのタブにだけ `page-button.js` を入れ、押されたら、そのタブの URL を送る（ページから届いた中身では、何を送るかを決めない）
   - `retry.ts`：Too many requests の再試行。`password.ts`：パスワード待ちの記録
   - `open.ts`：履歴から開き直す・一覧のリンクを待ち行列に入れる。`queue.ts`：待ち行列（storage.local の `openQueue` に残し、上限と間隔を守って開く。読み書きはここだけ）。`menu.ts`：右クリックメニュー
-  - `scan.ts`：手動の一括整理。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
+  - `scan.ts`：手動の一括整理。読み込み済みのタブと、再読み込みが要るタブ（休止中・スリープ中）を、2 つの列に分けて同時に確かめる。タブの変化は `background.ts` のリスナーから `tabChanged` で受け取り、届かなくても 0.5 秒ごとに見直す。`status.ts`：ポップアップの状況とアイコンのバッジ。`messages.ts`：メッセージの受け口
   - `notify.ts`：通知（落とし終えた・失敗した・待ちから外した・見届けられない・未送信を送り直した）。種類ごとに 1 つだけ出す
   - `send.ts`：JD2 へ送る（Gofile のページから・ポップアップと右クリックから）・未送信の送り直し（自動はアラーム `cnlResend`）・送信履歴。storage.local の `sendHistory`・`unsent`・`pagePasswords` を書くのはここだけ。`cnl.ts`：JD2 の Click'n'Load（`/jdcheck.js`・`/flashgot`）を呼ぶ
 - `src/entrypoints/content.ts`：Gofile のページで動く（不存在・Too many requests・パスワード待ちの検出）
