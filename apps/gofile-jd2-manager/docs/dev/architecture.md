@@ -5,7 +5,7 @@
 - `src/entrypoints/background.ts`：service worker の入り口（イベントの登録だけ）
 - `src/background/`：service worker の処理を役割ごとに分けたもの
   - `core.ts`：設定・タブの URL・処理の列（`enqueue`・`withLog`）
-  - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す・不存在の報告
+  - `log.ts`：履歴と済みの記録の読み書き。`close.ts`：タブを閉じて履歴に残す（重複・済みは、まとめて履歴に書いてから閉じる `closeBatch`）・不存在の報告
   - `dedupe.ts`：重複タブの整理。`done.ts`：ダウンロード済みの記録と、済みのタブを閉じる。JD2 待ち（`jdPending`）の見張り・確かめられなかったもの（`jdDropped`）・見届けずに済みにした数（`unwatched`）も。`auto-clean.ts`：自動の整理をまとめて動かす
   - `jd2.ts`：JD2 のローカル API を呼ぶ（切られたら呼び直す）。`origin-rule.ts`：JD2 へのリクエストの Origin を外す決まり
   - `self-update.ts`：拡張機能のフォルダが新しい版に入れ替わったら、手が空いている時に自分を読み込み直す（決まりは共通の `packages/jd2-common/src/self-update.ts`）

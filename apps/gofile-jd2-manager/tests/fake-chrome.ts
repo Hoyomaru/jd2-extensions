@@ -79,6 +79,7 @@ export interface FakeTab {
   pinned: boolean;
   status: string;
   discarded?: boolean;
+  frozen?: boolean;
 }
 
 export function createFakeChrome() {

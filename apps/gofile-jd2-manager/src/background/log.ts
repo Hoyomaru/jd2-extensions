@@ -25,10 +25,12 @@ export const getDropped = async (): Promise<DroppedRecord> =>
 export const getUnwatched = async (): Promise<number> =>
   ((await browser.storage.local.get('unwatched')) as { unwatched?: number }).unwatched ?? 0;
 
-export const addLog = (entry: LogEntry) =>
+// 履歴に足す（entries は閉じた順）。書くたびに、履歴の全部（最大 LOG_MAX 件）が開いている Gofile のタブ全部にも届く
+// （ブリッジが storage の変化を見ているため）ので、まとめて閉じる時は、まとめて渡して 1 回で書く
+export const addLog = (...entries: LogEntry[]) =>
   withLog(async () => {
     const [log, { retentionDays }] = await Promise.all([getLog(), getSettings()]);
-    log.unshift(entry);
+    for (const entry of entries) log.unshift(entry);
     await browser.storage.local.set({ log: withinRetention(log, retentionDays).slice(0, LOG_MAX) });
   });
 
@@ -39,10 +41,10 @@ export const pruneLog = () =>
     if (kept.length !== log.length) await browser.storage.local.set({ log: kept });
   });
 
-export const removeFromLog = (entry: Pick<LogEntry, 'at' | 'url'>) =>
+export const removeFromLog = (...entries: Pick<LogEntry, 'at' | 'url'>[]) =>
   withLog(async () => {
     const log = await getLog();
-    await browser.storage.local.set({ log: log.filter((e) => !(e.at === entry.at && e.url === entry.url)) });
+    await browser.storage.local.set({ log: log.filter((e) => !entries.some((x) => x.at === e.at && x.url === e.url)) });
   });
 
 // 履歴か済みの記録を全部消す（ポップアップ・設定の画面のボタン）。済みを消す時は、JD2 待ちも消す
