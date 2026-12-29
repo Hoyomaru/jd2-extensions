@@ -5,7 +5,7 @@ export interface Settings {
   downloadDir: string;
   /** Linkex APIを呼ぶ間隔（ミリ秒）。一時的な速度制限を避けるため */
   apiIntervalMs: number;
-  /** JD2に渡しておく数（URLには期限があるので、JD2の中で長く待たせないよう、渡すのはこの数まで） */
+  /** JD2に渡しておく数（URLには期限があるので、JD2の中で長く待たせないよう、渡すのはこの数まで。小さい件は超えることがある: scheduler.ts の mayHandExtra） */
   maxDownloads: number;
   /**
    * JD2に渡した件を「強制ダウンロード開始」にする。JD2の同時ダウンロード数の設定を超えて始まるので、

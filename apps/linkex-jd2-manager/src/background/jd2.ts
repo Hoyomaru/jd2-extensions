@@ -208,15 +208,15 @@ const LINKS_SHARE_MAX_MS = 5_000;
 let sharedLinks: { quick: boolean; doneAt: number | null; tookMs: number; links: Promise<JdLink[]> } | null = null;
 
 /**
- * JD2 のダウンロード一覧を全件取る。JD2 は絞り込めず毎回全件を返すので、指示役（3秒ごと）と
+ * JD2 のダウンロード一覧を全件取る。JD2 は絞り込めず毎回全件を返すので、指示役（ふだんは3秒ごと）と
  * 開いている画面（それぞれ1.5秒ごと）が別々に取ると、そのたびに大きな応答を受け取ることになる。
- * 取っている最中か、取り終えて間もない一覧があれば、それを分け合う。
+ * 取っている最中の一覧と、画面の確認（quick）なら取り終えて間もない一覧も、分け合う
+ * （指示役は、件が終わる頃に合わせて見に行くので、少し前の一覧では間に合わない）。
  * 呼び直しを少なくした一覧（quick）は、ふつうの呼び出しには使わない（つながらないと早めに失敗するため）
  */
 function allLinks(quick: boolean): Promise<JdLink[]> {
   const s = sharedLinks;
-  const shareMs =
-    quick && s ? Math.min(LINKS_SHARE_MAX_MS, Math.max(LINKS_SHARE_MS, s.tookMs * LINKS_SHARE_RATIO)) : LINKS_SHARE_MS;
+  const shareMs = s && quick ? Math.min(LINKS_SHARE_MAX_MS, Math.max(LINKS_SHARE_MS, s.tookMs * LINKS_SHARE_RATIO)) : 0;
   const fresh = s && (s.doneAt === null || Date.now() - s.doneAt < shareMs);
   if (s && fresh && (quick || !s.quick)) return s.links;
   const startedAt = Date.now();

@@ -8,7 +8,17 @@
 import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { type EngineState, FINISHED_STATES, isHeld, type QueueItem } from '../shared/queue';
-import { hasWaiting, IN_STORAGE_STATES, loopWaitMs, mayFinish, pickStarts, requeueBeforeSwitch } from '../shared/scheduler';
+import {
+  hasJdRoom,
+  hasWaiting,
+  IN_STORAGE_STATES,
+  loopWaitMs,
+  mayFinish,
+  mayHandExtra,
+  pickStarts,
+  requeueBeforeSwitch,
+  totalBytes,
+} from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import { api } from './api';
 import { advanceSwitch, currentAccountLabel, maybeResume, onTrafficExhausted, watchAccounts } from './account-switch';
@@ -38,8 +48,6 @@ import {
   writeEngine,
 } from './store';
 
-/** JD2 の完了を取り込む間隔（JD2 の一覧は全件で返ってくるので、毎周は取らない） */
-const DOWNLOADS_REFRESH_MS = 3_000;
 /** 転送量を調べ直すまでの間（その間は、調べた残りから始めた件のサイズを引いて見込む） */
 const TRAFFIC_CACHE_MS = 60_000;
 /** 切り替えの前にコピーを消している件のメモ */
@@ -161,6 +169,9 @@ async function runLoop(): Promise<void> {
       throw e;
     }
     const changed = nextEngineChange();
+    const woken = new Promise<void>((resolve) => {
+      runtime.wake = resolve;
+    });
     const engine = await readEngine();
     if (engine.paused) {
       if (workers.size === 0) return;
@@ -171,19 +182,18 @@ async function runLoop(): Promise<void> {
     }
 
     const settings = await loadSettings();
-    const refreshed = Date.now() - runtime.downloadsRefreshedAt >= DOWNLOADS_REFRESH_MS;
-    if (refreshed) {
-      runtime.downloadsRefreshedAt = Date.now();
-      await refreshDownloads();
-    }
+    const refreshed = Date.now() >= runtime.refreshAt;
+    if (refreshed) await refreshDownloads();
     // この時刻より後に全体の状態が書かれていたら（「開始」が押されたなど）、終わりにしない
     const decidedAt = Date.now();
     const items = await peekQueue();
-    const downloading = items.filter((i) => i.state === 'downloading').length;
-    const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state));
-    const waiting = items.filter((i) => i.state === 'pending' || i.state === 'retry');
+    // まだ終わっていない件。終わった件が何万件も残っていることがあるので、周回ごとに何度も見る所ではこちらを使う
+    const live = items.filter((i) => !FINISHED_STATES.includes(i.state) && i.state !== 'error');
+    const downloading = live.filter((i) => i.state === 'downloading').length;
+    const prep = live.filter((i) => IN_STORAGE_STATES.includes(i.state));
+    const waiting = live.filter((i) => i.state === 'pending' || i.state === 'retry');
     // 外された件・終わった件・失敗した件の、段階ごとの記録を捨てる（再試行で戻った件は記録をやり直す）
-    forgetStepRecords(new Set(items.filter((i) => !FINISHED_STATES.includes(i.state) && i.state !== 'error').map((i) => i.id)));
+    forgetStepRecords(new Set(live.map((i) => i.id)));
 
     if (workers.size === 0 && prep.length === 0 && waiting.length === 0 && downloading === 0) {
       runtime.openShares.clear();
@@ -191,7 +201,7 @@ async function runLoop(): Promise<void> {
       continue;
     }
     if (settings.notifyEachShare) await noticeFinishedShares(items);
-    await noticeHeld(items);
+    await noticeHeld(live);
     // 共有ごとの知らせを出した後で外す（先に外すと、終わったことに気づけない）
     if (refreshed) await clearFinishedShares(items);
 
@@ -214,9 +224,11 @@ async function runLoop(): Promise<void> {
 
     const ctx = {
       running: new Set(workers.keys()),
+      linkexDone: [...runtime.sending.values()].filter((s) => s.linkexDone).length,
       parallel: Math.max(1, settings.parallelItems),
       budgetBytes: runtime.budget.bytes,
       maxDownloads: settings.maxDownloads,
+      extraSmall: mayHandExtra(settings),
       // 保存せずに取るときは、先に保存しておくものがない
       prefetch: settings.directDownload ? 0 : Math.max(0, settings.prefetchItems),
     };
@@ -231,7 +243,7 @@ async function runLoop(): Promise<void> {
     }
 
     const allowNew = !runtime.switching && Date.now() >= runtime.capacityWaitUntil && Date.now() >= runtime.trafficWaitUntil;
-    let picks = pickStarts(items, { ...ctx, allowNew });
+    let picks = pickStarts(live, { ...ctx, allowNew });
     const newPicks = waiting.filter((w) => picks.includes(w.id));
     const newBytes = newPicks.reduce((sum, w) => sum + (w.size ?? 0), 0);
     // 新しい件を始める前に、転送量の残りを確かめる（1分に1回まで。その間は残りから始めた件のサイズを引いて見込む）
@@ -245,7 +257,7 @@ async function runLoop(): Promise<void> {
         }
         runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
       }
-      picks = pickStarts(items, { ...ctx, allowNew: false });
+      picks = pickStarts(live, { ...ctx, allowNew: false });
     }
     // この周回で切り替えの準備に入り、Linkex 側で処理中の件もなければ、待たずに次の周回で切り替える
     // （担当がいないので、待つと LOOP_IDLE_MS の間なにも起きない）
@@ -266,7 +278,10 @@ async function runLoop(): Promise<void> {
     }
 
     // 周回の途中で止められていたら（ログイン切れ・一時停止など）、止まった理由を上書きしない
-    const state = statusMessage(items, downloading - items.filter(isHeld).length, waiting.length, settings.maxDownloads, workers);
+    const inJd = live.filter((i) => i.state === 'downloading' && !isHeld(i));
+    const handed = { items: inJd.length, bytes: totalBytes(inJd) };
+    const jdFull = waiting.length > 0 && !hasJdRoom(handed, waiting[0].size, settings.maxDownloads, ctx.extraSmall);
+    const state = statusMessage(live, inJd.length, jdFull, workers);
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
     const accountLabel = currentAccountLabel();
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;
@@ -278,12 +293,14 @@ async function runLoop(): Promise<void> {
       working: workers.size,
       downloading,
       now: Date.now(),
+      refreshAt: runtime.refreshAt,
       wakeAt: [runtime.trafficWaitUntil, runtime.capacityWaitUntil],
     });
     await Promise.race([
       sleep(waitMs),
       nextEngineChange(),
       ...(workers.size === 0 ? [nextQueueChange()] : []),
+      woken,
       ...workers.values(),
     ]);
   }

@@ -22,8 +22,8 @@ export interface Runtime {
   capacityWaitUntil: number;
   /** この時刻までは新しい件を始めない（転送量の上限） */
   trafficWaitUntil: number;
-  /** JD2 の完了を取り込んだ時刻 */
-  downloadsRefreshedAt: number;
+  /** JD2 の完了を次に取り込む時刻（決めるのは jd-monitor.ts） */
+  refreshAt: number;
   /** JD2 につながらなくなった時刻（つながっていれば 0） */
   jdDownSince: number;
   /** Linkex が応えなくなった時刻（応えていれば 0） */
@@ -40,8 +40,13 @@ export interface Runtime {
   stall: { bytes: number; since: number; noticed: boolean } | null;
   /** JD2 で無効・スキップにされた件を、どこまで知らせたか（some: ある / only: 残りがそれだけ） */
   heldNotice: 'some' | 'only' | null;
-  /** いまJD2に渡している最中の件の数（先読みした件を渡しすぎないように数える） */
-  sendingNow: number;
+  /**
+   * いまJD2に渡している最中の件（ID →）。渡しすぎないように、数と大きさを数える。
+   * linkexDone は、Linkex 側の処理が残っていない（JD2 の読み取りを待つだけの）件（noteLinkexDone）
+   */
+  sending: Map<string, { size: number | null; linkexDone: boolean }>;
+  /** 指示役を、次の周回を待たずに起こす（周回のたびに、指示役が自分の分を入れ直す） */
+  wake: () => void;
   /** 前の周回で、まだ終わっていない件があった共有（共有1つ分が終わったら知らせるため） */
   openShares: Set<string>;
   /** 「開始」してから、終わった共有ごと一覧から外した完了の件数（全部終わったときの知らせに足す） */
@@ -58,7 +63,7 @@ export interface Runtime {
 export const runtime: Runtime = {
   capacityWaitUntil: 0,
   trafficWaitUntil: 0,
-  downloadsRefreshedAt: 0,
+  refreshAt: 0,
   jdDownSince: 0,
   linkexDownSince: 0,
   listingDown: null,
@@ -67,12 +72,21 @@ export const runtime: Runtime = {
   cleanedAt: 0,
   stall: null,
   heldNotice: null,
-  sendingNow: 0,
+  sending: new Map(),
+  wake: () => undefined,
   openShares: new Set(),
   clearedDone: 0,
   switching: null,
   resumeHint: null,
 };
+
+/** 渡している最中の件が、JD2 の読み取りを待つだけになった。Linkex 側の処理の枠を、すぐ次の件に譲る */
+export function noteLinkexDone(id: string): void {
+  const sending = runtime.sending.get(id);
+  if (!sending) return;
+  sending.linkexDone = true;
+  runtime.wake();
+}
 
 /** 全体を一時停止して、処理ログと通知で知らせる。waitingFor: つながったら自動で再開するもの */
 export async function stopWithNotice(reason: string, waitingFor?: EngineState['waitingFor']): Promise<void> {
@@ -100,8 +114,8 @@ export async function noteJdDown(e: unknown): Promise<boolean> {
 /**
  * 「開始」のときに、前回までの待ちや見込みを捨てる。
  * 次のものは消さない:
- * - sendingNow: 一時停止の後も、区切りまで進めている担当が数えている
- * - downloadsRefreshedAt: 取り込みの間隔を空けるためだけのもの
+ * - sending: 一時停止の後も、区切りまで進めている担当が数えている（担当が自分で外す）
+ * - refreshAt: 取り込みの間隔を空けるためだけのもの
  * - 件ごとの記録（engine-steps.ts の lap・コピー探し、jd-monitor.ts の進まない件の見張り）:
  *   一時停止しても JD2 でのダウンロードや Linkex での保存は続くので、続けて数える
  */

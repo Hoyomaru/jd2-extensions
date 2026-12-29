@@ -15,7 +15,10 @@ import {
   copyFromOtherAccount,
   DUPLICATE_NOTE,
   findOwnCopy,
+  handedBytes,
   handedToJd,
+  hasJdRoom,
+  mayHandExtra,
   resetAfterSwitch,
   sameStage,
   stateAfterDelete,
@@ -32,9 +35,10 @@ import {
   LinkexTrafficLimitError,
 } from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
-import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
+import { IDLE_WAIT_MS, MAX_ATTEMPTS, noteLinkexDone, runtime, sleep } from './engine-runtime';
 import { errorText } from '../shared/error-text';
 import { addDownload, findHanded } from './jd2';
+import { refreshWhenDone } from './jd-monitor';
 import {
   inBackground,
   isDownloaded,
@@ -170,7 +174,7 @@ export async function stepDirect(item: QueueItem): Promise<boolean> {
     return true;
   }
   // URLには期限があるので、JD2に渡しておく数に空きがあるときだけ発行する（空きがなければ、次の割り当てを待つ）
-  const handled = await withJdSlot(() => sendDirect(item));
+  const handled = await withJdSlot(item, () => sendDirect(item));
   if (handled === null) {
     await sleep(IDLE_WAIT_MS);
     return true;
@@ -256,14 +260,17 @@ function readDownloadable(data: any, item: QueueItem): { url: string; hash: stri
  * JD2に渡しておく数に空きがあれば、渡している最中の件として数えながら fn を実行する。空きがなければ null。
  * 数えておかないと、同時に進めている件がそろって空きを見て、渡しすぎる
  */
-async function withJdSlot<T>(fn: () => Promise<T>): Promise<T | null> {
-  const { maxDownloads } = await loadSettings();
-  if (handedToJd(await peekQueue(), runtime.sendingNow) >= Math.max(1, maxDownloads)) return null;
-  runtime.sendingNow++;
+async function withJdSlot<T>(item: QueueItem, fn: () => Promise<T>): Promise<T | null> {
+  const settings = await loadSettings();
+  const items = await peekQueue();
+  const handed = { items: handedToJd(items, runtime.sending.size), bytes: handedBytes(items) };
+  for (const s of runtime.sending.values()) handed.bytes += s.size ?? Number.POSITIVE_INFINITY;
+  if (!hasJdRoom(handed, item.size, settings.maxDownloads, mayHandExtra(settings))) return null;
+  runtime.sending.set(item.id, { size: item.size, linkexDone: false });
   try {
     return await fn();
   } finally {
-    runtime.sendingNow--;
+    runtime.sending.delete(item.id);
   }
 }
 
@@ -289,9 +296,12 @@ async function handToJd(item: QueueItem, handing: NonNullable<QueueItem['handing
     await logEvent('info', `渡す前に件が外された・書き換えられたため、JD2には渡しません: ${item.name}`);
     return null;
   }
+  // 保存していない件は、もう Linkex を呼ばない（保存した件は、渡した後にコピーを消すので枠を譲らない）
+  if (!item.destFileId) noteLinkexDone(item.id);
   const jdId = await addDownload(handing.url, { dir: item.relDir, out: outName });
   lap(item.id, 'JD2へ', since);
   runtime.jdDownSince = 0;
+  refreshWhenDone(handing.fileSize ?? item.size);
   return jdId;
 }
 
@@ -499,7 +509,7 @@ async function claimedByOthers(id: string): Promise<Set<string>> {
 export async function stepSend(item: QueueItem): Promise<void> {
   if (!item.destFileId) throw new Error('コピーのIDがありません');
   // 先読みで保存した件は、JD2に渡しておく数に空きができるまで待つ（URLには期限があるので、URLは渡す直前に発行する）
-  const sent = await withJdSlot(() => sendToJd(item));
+  const sent = await withJdSlot(item, () => sendToJd(item));
   if (sent === null) {
     if (item.note !== PREFETCHED_NOTE) await updateItem(item.id, { note: PREFETCHED_NOTE });
     await sleep(IDLE_WAIT_MS);
