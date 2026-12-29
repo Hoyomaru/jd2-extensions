@@ -150,7 +150,7 @@ export function createFakeChrome() {
       Object.assign(t, props);
       return clone(t);
     },
-    async reload() {
+    async reload(_id: number) {
       await tick();
     },
     // タブ（の content script）へのメッセージ。届いたものを残し、state.tabMessage の結果を返す
@@ -159,7 +159,7 @@ export function createFakeChrome() {
       state.tabMessages.push({ tabId: id, msg: clone(msg) });
       return state.tabMessage(id, msg);
     },
-    async discard() {
+    async discard(_id: number) {
       await tick();
     },
   };

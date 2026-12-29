@@ -1046,6 +1046,203 @@ test('済みのタブ: 凍ったタブ・応えないタブは今回は閉じず
   chrome.tabs.onRemoved.emit(44, {});
 });
 
+// ---- 今すぐ整理：1 枚ずつ確かめる ----
+// 応えないタブがあっても必ず終わること、「ある」のに閉じないこと、Gofile へ読みに行く間隔を守ること
+
+// 読み込み直すと after の形になるタブの作り物。events: タブの変化を知らせるか（知らせが届かなくても進むのを確かめる）
+interface Page {
+  title: string;
+  probe?: 'notFound' | 'tooMany' | 'password' | null | 'silent';
+  loadMs?: number; // 読み込みにかかる時間（Infinity なら終わらない）
+  drawMs?: number; // 読み込んだあと、中身が出るまでの時間
+}
+function pages(after: Record<number, Page>, { events = true } = {}) {
+  const log = { reloads: [] as { id: number; at: number }[], discards: [] as number[], probes: [] as number[] };
+  const { reload, discard } = chrome.tabs;
+  const drawn = new Set<number>();
+  const change = (id: number, props: Partial<FakeTab>) => {
+    const tab = chrome._state.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    Object.assign(tab, props);
+    if (events) chrome.tabs.onUpdated.emit(id, props, { ...tab });
+  };
+  chrome.tabs.reload = async (id) => {
+    await reload(id);
+    log.reloads.push({ id, at: Date.now() });
+    drawn.delete(id);
+    const { loadMs = 100, drawMs = 100, title } = after[id]!;
+    change(id, { status: 'loading', discarded: false, frozen: false });
+    if (loadMs === Infinity) return;
+    setTimeout(() => change(id, { status: 'complete', title: 'Files · Gofile' }), loadMs);
+    setTimeout(() => {
+      drawn.add(id);
+      change(id, { title });
+    }, loadMs + drawMs);
+  };
+  chrome.tabs.discard = async (id) => {
+    await discard(id);
+    log.discards.push(id);
+  };
+  chrome._state.executeScript = async (...args) => {
+    const { target } = args[0] as { target: { tabId: number } };
+    log.probes.push(target.tabId);
+    const tab = chrome._state.tabs.find((t) => t.id === target.tabId)!;
+    const { probe = null } = after[target.tabId] ?? {};
+    if (tab.frozen || probe === 'silent') return new Promise(() => {});
+    const reloaded = log.reloads.some((r) => r.id === target.tabId);
+    return [{ result: !reloaded || drawn.has(target.tabId) ? probe : null }];
+  };
+  const restore = () => {
+    chrome.tabs.reload = reload;
+    chrome.tabs.discard = discard;
+  };
+  return { ...log, restore };
+}
+const gone = { title: 'Content not found · Gofile', probe: 'notFound' } as const;
+const asleep = { status: 'unloaded', discarded: true };
+
+test('今すぐ整理: 応えないタブがあっても終わり、「確かめられなかった」に数えて閉じない', async () => {
+  const page = pages({
+    3: gone,
+    ...Object.fromEntries([10, 11, 12, 13, 14, 15].map((id) => [id, { title: '', probe: 'silent' }])),
+  });
+  chrome._state.tabs.push(gofileTab(1, 'Here11'), gofileTab(3, 'Gone11', { title: gone.title }));
+  for (let id = 10; id <= 15; id++) chrome._state.tabs.push(gofileTab(id, `Silent${id}`));
+  const t0 = Date.now();
+  const r = await scan();
+  page.restore();
+  assert.deepEqual([r.notFound, r.unchecked], [1, 6]);
+  assert.deepEqual(openTabIds(), [1, 10, 11, 12, 13, 14, 15]);
+  assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ミリ秒`);
+});
+
+test('今すぐ整理: 凍ったタブには聞かない。中身が出ているのがタイトルで分かれば触らず、分からなければ読み込み直して確かめる', async () => {
+  const page = pages({
+    2: gone,
+    3: { title: 'Files · Gofile', probe: 'password' },
+    4: { title: '⏳ 12:34:56 に再試行 (1/5) · Busy11', probe: 'tooMany' },
+  });
+  chrome._state.tabs.push(
+    gofileTab(1, 'Here11', { frozen: true }),
+    gofileTab(2, 'Gone11', { frozen: true, title: gone.title }),
+    gofileTab(3, 'Pw1111', { frozen: true, title: 'Files · Gofile' }),
+    gofileTab(4, 'Busy11', { frozen: true, title: '⏳ 12:34:56 に再試行 (1/5) · Busy11' }),
+  );
+  const r = await scan();
+  page.restore();
+  assert.deepEqual([r.notFound, r.unchecked], [1, 1]);
+  assert.deepEqual(openTabIds(), [1, 3, 4]);
+  assert.deepEqual(
+    page.reloads.map((x) => x.id),
+    [2, 3, 4],
+  );
+  assert.ok(!page.probes.includes(1));
+  assert.deepEqual(page.discards, []); // 休止中ではなかったので、休止状態にはしない
+});
+
+for (const events of [true, false]) {
+  test(`今すぐ整理: 休止中のタブを読み込み直して確かめる（タブの変化の知らせ${events ? 'あり' : 'が届かない時'}）`, async () => {
+    const page = pages(
+      {
+        1: { title: 'Here11 · Gofile' },
+        2: gone,
+        3: { title: 'Files · Gofile', probe: 'password' },
+        4: { title: 'gofile.io', probe: 'tooMany' },
+        5: { title: 'Slow11 · Gofile', loadMs: 2_000, drawMs: 3_000 },
+        6: { ...gone, loadMs: 2_000, drawMs: 3_000 },
+        7: { title: '', loadMs: Infinity },
+      },
+      { events },
+    );
+    // 休止する前は中身が出ていた（今は不存在の）タブも、前のタイトルのまま「ある」としない
+    for (let id = 1; id <= 7; id++) chrome._state.tabs.push(gofileTab(id, `Page${id}`, asleep));
+    const r = await scan();
+    page.restore();
+    assert.deepEqual([r.notFound, r.unchecked], [2, 2]); // 確かめられなかった：Too many requests・読み込みが終わらない
+    assert.deepEqual(openTabIds(), [1, 3, 4, 5, 7]);
+    assert.deepEqual(
+      page.discards.toSorted((a, b) => a - b),
+      [1, 3, 5],
+    );
+    // Gofile へ読みに行くのは、1.5 秒の間に 3 枚まで
+    for (const [i, { at }] of page.reloads.entries()) if (i >= 3) assert.ok(at - page.reloads[i - 3]!.at >= 1_490);
+  });
+}
+
+test('今すぐ整理: 確かめている間に別のページへ移ったタブは閉じない', async () => {
+  const page = pages({ 1: { ...gone, drawMs: 1_000 } });
+  chrome._state.tabs.push(gofileTab(1, 'Gone11', asleep));
+  setTimeout(() => {
+    chrome._state.tabs[0]!.url = 'https://gofile.io/d/Else11';
+  }, 600);
+  const r = await scan();
+  page.restore();
+  assert.deepEqual([r.notFound, r.unchecked], [0, 1]);
+  assert.deepEqual(openTabIds(), [1]);
+});
+
+test('今すぐ整理: 不存在のタブが多くても、履歴はまとめて書き、1 枚も漏れない。書けなかった分は閉じず、次の整理で閉じる', async () => {
+  const ids = Array.from({ length: 60 }, (_, i) => i + 1);
+  const page = pages(Object.fromEntries(ids.map((id) => [id, gone])));
+  for (const id of ids) chrome._state.tabs.push(gofileTab(id, `Gone${id}`));
+  let writes = 0;
+  const { set } = chrome.storage.local;
+  chrome.storage.local.set = async (items) => {
+    if ('log' in items && ++writes === 2) throw new Error('QUOTA_BYTES quota exceeded');
+    return set(items);
+  };
+  const first = await scan();
+  chrome.storage.local.set = set;
+  assert.ok(writes <= 6, `${writes} 回`);
+  assert.ok((first.unchecked as number) > 0);
+  assert.equal(first.notFound, 60 - openTabIds().length);
+  assert.equal(first.unchecked, openTabIds().length);
+  assert.equal(logOf().length, first.notFound);
+  await scan();
+  page.restore();
+  assert.deepEqual(openTabIds(), []);
+  assert.deepEqual(new Set(logOf().map((e) => e.contentId)), new Set(ids.map((id) => `Gone${id}`)));
+  assert.equal(logOf().length, 60);
+});
+
+test('今すぐ整理: 確かめ終えてから閉じるまでの間に、ピン留めした・別のページへ移ったタブは閉じず、履歴にも残さない', async () => {
+  const page = pages({ 1: gone, 2: gone, 3: gone });
+  for (const id of [1, 2, 3]) chrome._state.tabs.push(gofileTab(id, `Gone${id}`));
+  onNextLogWrite(() => {
+    chrome._state.tabs.find((t) => t.id === 1)!.pinned = true;
+    chrome._state.tabs.find((t) => t.id === 2)!.url = 'https://gofile.io/d/Else11';
+  });
+  const r = await scan();
+  page.restore();
+  assert.deepEqual([r.notFound, r.unchecked], [1, 2]);
+  assert.deepEqual(openTabIds(), [1, 2]);
+  assert.deepEqual(
+    logOf().map((e) => e.contentId),
+    ['Gone3'],
+  );
+});
+
+test('今すぐ整理: 閉じるのを引き止めるタブがあっても終わり、閉じた数に入れない', async () => {
+  const page = pages({ 1: gone, 2: gone });
+  chrome._state.tabs.push(gofileTab(1, 'Gone1'), gofileTab(2, 'Gone2'));
+  const { remove } = chrome.tabs;
+  chrome.tabs.remove = (id) => (id === 1 ? new Promise(() => {}) : remove(id));
+  const r = await scan();
+  chrome.tabs.remove = remove;
+  page.restore();
+  assert.deepEqual([r.notFound, r.unchecked], [1, 1]);
+  assert.deepEqual(openTabIds(), [1]);
+});
+
+test('今すぐ整理: リスナーは main() で 1 回だけ登録し、整理のたびに足さない', async () => {
+  const count = () => [chrome.tabs.onUpdated, chrome.tabs.onRemoved].map((e) => e.listeners.length);
+  const before = count();
+  chrome._state.tabs.push(gofileTab(1, 'Here11'));
+  await scan();
+  assert.deepEqual(count(), before);
+  for (const file of BACKGROUND.slice(1)) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\.addListener\(/, file);
+});
+
 // ---- 新しい版への切り替え（決まりそのもののテストは linkex-jd2-manager の tests/self-update.test.ts）----
 test('新しい版: フォルダが入れ替わったら読み込み直す。待ち行列が動いている間・設定の画面を開いている間は待つ', async () => {
   const check = async () => {

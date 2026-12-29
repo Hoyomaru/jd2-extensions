@@ -48,6 +48,19 @@ test('タイトルの判定: 読み込み中・不存在', () => {
   assert.equal(gofile.isNotFoundTitle('Content not found · Gofile'), true);
   assert.equal(gofile.isNotFoundTitle('Files · Gofile'), false);
   assert.equal(gofile.isNotFoundTitle(null), false);
+  // 中身が出たと言い切れるのは「<フォルダ名> · Gofile」だけ
+  assert.equal(gofile.isShownTitle('My Folder · Gofile'), true);
+  assert.equal(gofile.isShownTitle('Files 2024 · Gofile'), true);
+  for (const title of [
+    'Files · Gofile',
+    'Content not found · Gofile',
+    ' · Gofile',
+    'gofile.io/d/AbC123',
+    '⏳ 12:34:56 に再試行 (1/5) · AbC123',
+    '',
+    null,
+  ])
+    assert.equal(gofile.isShownTitle(title), false, String(title));
 });
 
 test('nameFromTitle: フォルダ名を取り出し、読み込み中・不存在は null', () => {

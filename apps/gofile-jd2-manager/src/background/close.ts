@@ -44,9 +44,9 @@ async function removeTab(tabId: TabId, reason: CloseReason, after?: () => Promis
 export const closeTab = (tab: Tab, reason: CloseReason): Promise<boolean> =>
   removeTab(tab.id!, reason, () => addLog(logEntry(tab, reason)));
 
-// ---- まとめて閉じる（重複・済み）----
+// ---- まとめて閉じる（重複・済み・手動整理の不存在）----
 // 一度に閉じる数。多いほど履歴を書く回数は減るが、確かめてから閉じるまでの間が延びるので、区切って閉じる
-const CLOSE_BATCH = 50;
+export const CLOSE_BATCH = 50;
 // 閉じ終わるのを待つ上限。「このサイトを離れますか？」が出たタブは、利用者が答えるまで（断ると、いつまでも）閉じ終わらない
 const CLOSE_TIMEOUT = 10_000;
 export async function inBatches(tabs: Tab[], fn: (batch: Tab[]) => Promise<number>): Promise<number> {
@@ -81,6 +81,7 @@ export async function closeBatch(
         const gone = await within(CLOSE_TIMEOUT, removeTab(t.id!, reason));
         if (gone) closed++;
         if (gone !== false) left.delete(t.id!);
+        if (gone === undefined) closedDuringScan.delete(t.id!); // まだ開いているので、閉じたと数えない
       }),
     );
   } finally {
