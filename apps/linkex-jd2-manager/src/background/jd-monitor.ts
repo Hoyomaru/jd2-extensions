@@ -5,6 +5,7 @@ import { jdLinkState, mayTidy, missingConfirmMs, TIDY_BATCH } from '../shared/jd
 import { keepOnlyKeys } from '../shared/prune';
 import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch } from '../shared/jd-watch';
 import { isHeld, type QueueItem } from '../shared/queue';
+import { nextRefreshMs, REFRESH_MAX_MS } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
@@ -82,7 +83,48 @@ function savedProgress(item: QueueItem): LastSeen | undefined {
   return { bytes: item.completedLength ?? 0, speed: 0, at: item.updatedAt, running: false };
 }
 
+/**
+ * まだ動き出していない件の、速さの見込み（バイト/秒）。速い回線でも遅れないよう、速めに見ておく
+ * （見に行くのが早すぎても、次からは実際の速さで決まるか、misses で間が空く）
+ */
+const ASSUMED_SPEED = 50_000_000;
+/** もうすぐ終わる見込みで見に行ったのに、何も終わっていなかった回数（続けて） */
+let misses = 0;
+/** 最後に取り込みを始めた時刻と、一覧を取るのにかかった時間 */
+let lastRefreshAt = 0;
+let lastTookMs = 0;
+
+/** 残り left バイトの件が終わるまでの見込み（ミリ秒）。speed が 0 なら、まだ動き出していない */
+const finishMs = (left: number, speed: number): number => (Math.max(0, left) / (speed || ASSUMED_SPEED)) * 1000;
+
+/** size バイトの件を JD2 に渡した。すぐ終わる大きさなら、終わる頃に取り込む */
+export function refreshWhenDone(size: number | null): void {
+  if (size === null) return;
+  const ms = nextRefreshMs({ soonestMs: finishMs(size, 0), misses: 0, tookMs: lastTookMs });
+  if (ms >= REFRESH_MAX_MS) return;
+  misses = 0;
+  runtime.refreshAt = Math.min(runtime.refreshAt, Date.now() + ms);
+}
+
+/** 次に取り込む時刻を決める。active は、まだ終わっていないリンクの残りと速さ。sawEnd は、終わった件を見つけたか */
+function planRefresh(active: { left: number; speed: number }[], sawEnd: boolean, startedAt: number, tookMs: number): void {
+  if (sawEnd) misses = 0;
+  else if (startedAt - lastRefreshAt < REFRESH_MAX_MS) misses++;
+  const next = nextRefreshMs({
+    soonestMs: Math.min(...active.map((a) => finishMs(a.left, a.speed))),
+    misses,
+    // JD2 に切られて呼び直した回は長く見えるので、前の回と比べて短いほうを使う
+    tookMs: Math.min(tookMs, lastTookMs),
+  });
+  lastRefreshAt = startedAt;
+  lastTookMs = tookMs;
+  // 取り込んでいる間に渡した件があれば（refreshWhenDone）、早いほうに合わせる
+  runtime.refreshAt = Math.min(runtime.refreshAt, Date.now() + next);
+}
+
 async function doRefreshDownloads(): Promise<void> {
+  const startedAt = Date.now();
+  runtime.refreshAt = startedAt + REFRESH_MAX_MS;
   const items = (await peekQueue()).filter((i) => i.state === 'downloading' && i.jdId);
   // ダウンロード中に外された件・別の段階に移った件の記録は、もう使わないので捨てる
   const liveJdIds = new Set(items.map((i) => i.jdId!));
@@ -109,6 +151,7 @@ async function doRefreshDownloads(): Promise<void> {
     stillActive.length,
   );
   const now = Date.now();
+  const tookMs = now - startedAt;
   const confirmMs = missingConfirmMs(now, firstListOkAt, lastListFailAt);
   const patches = new Map<string, Partial<QueueItem>>();
   /** 完了した件の中身（ダウンロード済みとして、まとめて1回で記録する） */
@@ -174,6 +217,16 @@ async function doRefreshDownloads(): Promise<void> {
       stuckWatch.delete(jdId);
     }
   }
+  planRefresh(
+    stillActive.map((i) => {
+      const link = byId.get(i.jdId!)!;
+      const total = expectedSize(i) ?? link.bytesTotal ?? Number.POSITIVE_INFINITY;
+      return { left: total - (link.bytesLoaded ?? 0), speed: link.speed ?? 0 };
+    }),
+    [...patches.values()].some((p) => p.state),
+    startedAt,
+    tookMs,
+  );
   await rememberHashes(downloaded);
   // 確認しているあいだに外されたり状態が変わったりした件は書き換えない
   const jdIdOf = new Map(items.map((i) => [i.id, i.jdId]));

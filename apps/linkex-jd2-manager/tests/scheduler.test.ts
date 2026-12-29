@@ -6,10 +6,17 @@ import {
   LOOP_WATCH_MS,
   loopWaitMs,
   adoptHanded,
+  EXTRA_SMALL,
   findOwnCopy,
+  handedBytes,
   handedToJd,
+  hasJdRoom,
+  mayHandExtra,
+  nextRefreshMs,
   pickLeftovers,
   pickStarts,
+  REFRESH_MAX_MS,
+  REFRESH_MIN_MS,
   requeueBeforeSwitch,
   resetAfterSwitch,
   setSharePriority,
@@ -18,6 +25,7 @@ import {
 } from '../src/shared/scheduler.ts';
 import { HELD_NOTE, type QueueItem } from '../src/shared/queue.ts';
 
+const MB = 1024 ** 2;
 const GB = 1024 ** 3;
 
 let seq = 0;
@@ -322,11 +330,82 @@ test('requeueBeforeSwitch: 切り替えの準備中なら、コピーありの�
 
 test('周回の間隔: 担当が動いていれば1秒、見届けだけなら3秒、待つだけなら長め（待ちが解ける時刻が近ければそこまで）', () => {
   const now = 1_000_000;
-  assert.equal(loopWaitMs({ working: 2, downloading: 3, now, wakeAt: [] }), LOOP_BUSY_MS);
-  assert.equal(loopWaitMs({ working: 0, downloading: 1, now, wakeAt: [now + 500] }), LOOP_WATCH_MS);
-  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [] }), LOOP_IDLE_MS);
-  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now + 4_000, now + 60_000] }), 4_000);
+  const refreshAt = now + 3_000;
+  assert.equal(loopWaitMs({ working: 2, downloading: 3, now, refreshAt, wakeAt: [] }), LOOP_BUSY_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 1, now, refreshAt, wakeAt: [now + 500] }), LOOP_WATCH_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, refreshAt, wakeAt: [] }), LOOP_IDLE_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, refreshAt, wakeAt: [now + 4_000, now + 60_000] }), 4_000);
   // 過ぎた時刻は見ない。近すぎても1秒より短くはしない
-  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now - 5, 0] }), LOOP_IDLE_MS);
-  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now + 10] }), LOOP_BUSY_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, refreshAt, wakeAt: [now - 5, 0] }), LOOP_IDLE_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, refreshAt, wakeAt: [now + 10] }), LOOP_BUSY_MS);
+});
+
+test('周回の間隔: ダウンロード中の件があれば、JD2 の様子を取り込む時刻に起きる（過ぎていれば待たない）', () => {
+  const now = 1_000_000;
+  assert.equal(loopWaitMs({ working: 0, downloading: 1, now, refreshAt: now + 400, wakeAt: [] }), 400);
+  assert.equal(loopWaitMs({ working: 2, downloading: 1, now, refreshAt: now + 400, wakeAt: [] }), 400);
+  assert.equal(loopWaitMs({ working: 2, downloading: 1, now, refreshAt: now - 5, wakeAt: [] }), 0);
+  // ダウンロード中の件がなければ、取り込むものがないので起きない
+  assert.equal(loopWaitMs({ working: 1, downloading: 0, now, refreshAt: now - 5, wakeAt: [] }), LOOP_BUSY_MS);
+});
+
+test('多めに渡すのは、「JD2に渡しておく数」が3以上で、強制開始がオフのときだけ', () => {
+  const may = (maxDownloads: number, forceStart = false) => mayHandExtra({ maxDownloads, forceStart });
+  assert.deepEqual([may(1), may(2), may(3), may(16)], [false, false, true, true]);
+  assert.equal(may(3, true), false);
+});
+
+test('小さい件は、合わせて 64MB・16 件まで「JD2に渡しておく数」を超えて渡す', () => {
+  const room = (items: number, bytes: number, size: number | null, extra = true) => hasJdRoom({ items, bytes }, size, 3, extra);
+  // 数に空きがあれば、大きさは見ない
+  assert.equal(room(2, 100 * GB, null), true);
+  assert.equal(room(3, 60 * MB, 4 * MB), true);
+  assert.equal(room(3, 60 * MB, 4 * MB + 1), false);
+  assert.equal(room(EXTRA_SMALL.items, 0, 1), false);
+  // 大きさの分からない件は、小さいとは言えない
+  assert.equal(room(3, 0, null), false);
+  assert.equal(room(3, Number.POSITIVE_INFINITY, 1), false);
+  assert.equal(room(3, 0, 1, false), false);
+});
+
+test('JD2に渡し済みの大きさは、URL を出したときに分かった大きさを優先し、分からない件があれば無限大', () => {
+  const a = item({ state: 'downloading', jdId: 'j', size: 5, fileSize: 7 });
+  assert.equal(handedBytes([a, item({ size: 100 }), item({ state: 'done', size: 100 })]), 7);
+  assert.equal(handedBytes([a, item({ state: 'downloading', jdId: 'k', size: null })]), Number.POSITIVE_INFINITY);
+});
+
+test('小さい件が続くときは、「JD2に渡しておく数」を超えて始める。大きい件が来たら、そこで止める', () => {
+  const inJd = Array.from({ length: 3 }, () => item({ state: 'downloading', jdId: 'j', size: MB }));
+  const small = [item({ size: MB }), item({ size: MB })];
+  const big = item({ size: GB });
+  const c = { maxDownloads: 3, extraSmall: true };
+  assert.deepEqual(pickStarts([...inJd, ...small], ctx({ maxDownloads: 3 })), []);
+  assert.deepEqual(
+    pickStarts([...inJd, ...small], ctx(c)),
+    small.map((i) => i.id),
+  );
+  // キューの順番は飛ばさない（大きい件がいつまでも始まらなくなるため）
+  assert.deepEqual(pickStarts([...inJd, small[0], big, small[1]], ctx(c)), [small[0].id]);
+  // 大きい件を落としている間は、小さい件も多めには渡さない
+  assert.deepEqual(pickStarts([...inJd.slice(1), item({ state: 'downloading', jdId: 'j', size: GB }), ...small], ctx(c)), []);
+});
+
+test('JD2 の読み取りを待つだけの件は「同時に処理する数」に数えない。JD2に渡しておく数には数える', () => {
+  const busy = [item(), item(), item()];
+  const next = [item(), item(), item()];
+  const running = new Set(busy.map((i) => i.id));
+  assert.deepEqual(pickStarts([...busy, ...next], ctx({ running })), []);
+  assert.deepEqual(pickStarts([...busy, ...next], ctx({ running, linkexDone: 2 })), [next[0].id, next[1].id]);
+  assert.deepEqual(pickStarts([...busy, ...next], ctx({ running, linkexDone: 2, maxDownloads: 4 })), [next[0].id]);
+});
+
+test('JD2 の様子を取り込む間隔: 終わりそうな頃に合わせ、0.3〜3秒の間にする', () => {
+  const next = (soonestMs: number, misses = 0, tookMs = 0) => nextRefreshMs({ soonestMs, misses, tookMs });
+  assert.deepEqual([next(0), next(1_200), next(60_000)], [REFRESH_MIN_MS, 1_200, REFRESH_MAX_MS]);
+  assert.equal(next(Number.POSITIVE_INFINITY), REFRESH_MAX_MS);
+  // 見込みが外れ続けたら、間を空けていく
+  assert.ok(next(0, 1) > next(0) && next(0, 3) > next(0, 1));
+  assert.equal(next(0, 10), REFRESH_MAX_MS);
+  // 一覧を取るのに時間がかかるなら（件数が多い）、その10倍は空ける
+  assert.deepEqual([next(0, 0, 100), next(0, 0, 1_000)], [1_000, REFRESH_MAX_MS]);
 });

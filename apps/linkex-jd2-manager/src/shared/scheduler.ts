@@ -21,8 +21,37 @@ export interface PickContext {
    * 保存まで済ませておき、JD2に空きができたらすぐURLを発行して渡す。省略時は 0
    */
   prefetch?: number;
+  /** 小さい件は maxDownloads を超えて渡してよいか（mayHandExtra）。省略時は超えない */
+  extraSmall?: boolean;
+  /** running のうち、Linkex 側の処理が残っていない（JD2 の読み取りを待つだけの）件の数。parallel には数えない */
+  linkexDone?: number;
   /** false なら新しい件は始めず、途中の件の再開だけをする（容量の空き待ちなど） */
   allowNew: boolean;
+}
+
+/**
+ * 小さい件は、JD2 の中で待つ時間も短い（URL の期限の心配が少ない）ので、渡してある分の合計がここまでなら、
+ * 「JD2に渡しておく数」を超えて渡しておく。1件ずつ空きを待つと、落とす時間より渡すまでの時間のほうがずっと長くなるため
+ */
+export const EXTRA_SMALL = { items: 16, bytes: 64 * 1024 * 1024 };
+
+/**
+ * 小さい件を「JD2に渡しておく数」を超えて渡してよいか。初期値（3）より減らした人は、少しずつ落としたくて
+ * 選んでいるので超えない。強制開始がオンなら、渡した数だけ同時に落ちるので超えない
+ */
+export function mayHandExtra(s: { maxDownloads: number; forceStart: boolean }): boolean {
+  return !s.forceStart && s.maxDownloads >= 3;
+}
+
+/** JD2 にもう1件（size バイト。分からなければ null）渡してよいか。handed は、渡してある（渡している最中の）件の数と大きさの合計 */
+export function hasJdRoom(
+  handed: { items: number; bytes: number },
+  size: number | null,
+  maxDownloads: number,
+  extraSmall: boolean,
+): boolean {
+  if (handed.items < maxDownloads) return true;
+  return extraSmall && size !== null && handed.items < EXTRA_SMALL.items && handed.bytes + size <= EXTRA_SMALL.bytes;
 }
 
 /**
@@ -42,18 +71,22 @@ export function pickStarts(items: readonly QueueItem[], ctx: PickContext): strin
   for (const i of prep) if (!ctx.running.has(i.id)) starts.push(i.id);
   if (!ctx.allowNew) return starts;
 
-  let slots = ctx.parallel - ctx.running.size - starts.length;
+  let slots = ctx.parallel - (ctx.running.size - (ctx.linkexDone ?? 0)) - starts.length;
   // JD2 で止められている件は、いつ動くか分からないので枠に数えない
-  let downloads = items.filter((i) => i.state === 'downloading' && !isHeld(i)).length + prep.length;
+  const inJd = [...items.filter((i) => i.state === 'downloading' && !isHeld(i)), ...prep];
+  const handed = { items: inJd.length, bytes: totalBytes(inJd) };
+  const hasRoom = (size: number | null) =>
+    hasJdRoom(handed, size, ctx.maxDownloads + (ctx.prefetch ?? 0), ctx.extraSmall ?? false);
   let busy = prep.length;
   let unknownBusy = prep.some((i) => i.size === null);
   let used = prep.reduce((sum, i) => sum + (i.size ?? 0), 0);
   const names = new Set(prep.map((i) => i.name));
 
   for (const i of byPriority(items)) {
-    if (slots <= 0 || downloads >= ctx.maxDownloads + (ctx.prefetch ?? 0) || unknownBusy) break;
+    if (slots <= 0 || !hasRoom(0) || unknownBusy) break;
     if (!WAITING_STATES.includes(i.state) || ctx.running.has(i.id)) continue;
     if (names.has(i.name)) continue;
+    if (!hasRoom(i.size)) break;
     if (i.size === null) {
       if (busy > 0) break;
       unknownBusy = true;
@@ -65,7 +98,8 @@ export function pickStarts(items: readonly QueueItem[], ctx: PickContext): strin
     used += i.size ?? 0;
     busy++;
     slots--;
-    downloads++;
+    handed.items++;
+    handed.bytes += i.size ?? Number.POSITIVE_INFINITY;
   }
   return starts;
 }
@@ -120,7 +154,17 @@ export function adoptHanded(item: QueueItem, jdId: string): Partial<QueueItem> {
  * 先読みで保存した件はJD2に渡さずに待つ。JD2 で止められている件は数えない
  */
 export function handedToJd(items: readonly QueueItem[], sendingNow: number): number {
-  return items.filter((i) => (i.state === 'downloading' && !isHeld(i)) || (i.state === 'deleting' && i.jdId)).length + sendingNow;
+  return items.filter(isHanded).length + sendingNow;
+}
+
+const isHanded = (i: QueueItem) => (i.state === 'downloading' && !isHeld(i)) || (i.state === 'deleting' && Boolean(i.jdId));
+
+/** JD2に渡し済みの件の大きさの合計 */
+export const handedBytes = (items: readonly QueueItem[]): number => totalBytes(items.filter(isHanded));
+
+/** 大きさの合計。分からない件があれば無限大（小さいとは言えないので） */
+export function totalBytes(items: readonly QueueItem[]): number {
+  return items.reduce((sum, i) => sum + (i.fileSize ?? i.size ?? Number.POSITIVE_INFINITY), 0);
 }
 
 export interface DriveFile {
@@ -264,20 +308,47 @@ export function hasWaiting(items: readonly QueueItem[]): boolean {
   return items.some((i) => WAITING_STATES.includes(i.state));
 }
 
+/** JD2 の一覧を取る間隔（JD2 の一覧は全件で返ってくるので、毎周は取らない）。もうすぐ終わる件があるときだけ、短いほうまで縮める */
+export const REFRESH_MIN_MS = 300;
+export const REFRESH_MAX_MS = 3_000;
+
+/**
+ * JD2 の一覧を次に取るまでの時間。いちばん早く終わりそうな件が終わる頃にする。
+ * 見込みが外れて何も終わっていなければ、外れるほど間を空ける（渡した件が、JD2 の中でほかの件を待っていることもある）。
+ * 一覧を取るのに時間がかかる（JD2 にリンクが何千件も残っている）ときは、その10倍より短くはしない
+ */
+export function nextRefreshMs(s: {
+  /** いちばん早く終わりそうな件が終わるまでの見込み（ミリ秒） */
+  soonestMs: number;
+  /** 見込みが続けて外れた回数 */
+  misses: number;
+  /** 一覧を取るのにかかった時間 */
+  tookMs: number;
+}): number {
+  return Math.min(REFRESH_MAX_MS, Math.max(REFRESH_MIN_MS * 1.5 ** s.misses, s.tookMs * 10, s.soonestMs));
+}
+
 /** 担当が動いている間の周回の間隔（担当が終われば、待たずに次を割り当てる） */
 export const LOOP_BUSY_MS = 1_000;
 /** ダウンロードを見届けているだけの間の周回の間隔（JD2 の様子を取り込む間隔と同じ） */
-export const LOOP_WATCH_MS = 3_000;
+export const LOOP_WATCH_MS = REFRESH_MAX_MS;
 /** 転送量・容量の空きを待っているだけの間の周回の間隔の上限 */
 export const LOOP_IDLE_MS = 10_000;
 
 /**
  * 指示役が次の周回まで待つ時間。担当が動いていれば短く、待っているだけなら長めにする
- * （毎秒キュー全体を読み直すのは重い）。キューや全体の状態が変われば、待ち時間の途中でも起きる
+ * （毎秒キュー全体を読み直すのは重い）。キューや全体の状態が変われば、待ち時間の途中でも起きる。
+ * refreshAt は、JD2 の様子を次に取り込む時刻
  */
-export function loopWaitMs(s: { working: number; downloading: number; now: number; wakeAt: number[] }): number {
+export function loopWaitMs(s: {
+  working: number;
+  downloading: number;
+  now: number;
+  refreshAt: number;
+  wakeAt: number[];
+}): number {
+  if (s.downloading > 0) return Math.min(s.working > 0 ? LOOP_BUSY_MS : LOOP_WATCH_MS, Math.max(0, s.refreshAt - s.now));
   if (s.working > 0) return LOOP_BUSY_MS;
-  if (s.downloading > 0) return LOOP_WATCH_MS;
   // 待っている理由が解ける時刻（転送量・容量の待ちの終わり）が近ければ、そこで起きる
   const soonest = Math.min(LOOP_IDLE_MS, ...s.wakeAt.filter((t) => t > s.now).map((t) => t - s.now));
   return Math.max(LOOP_BUSY_MS, soonest);

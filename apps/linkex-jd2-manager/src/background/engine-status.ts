@@ -13,11 +13,12 @@ const resumeLabel = (held: number) => `止まっている ${held}件を再開`;
 
 /** 画面上部に出す今の状況。待っているだけ（新しく進められる件がない）なら waiting */
 export function statusMessage(
+  /** まだ終わっていない件 */
   items: readonly QueueItem[],
   /** JD2 に渡して、止められていない件の数 */
   downloading: number,
-  waiting: number,
-  maxDownloads: number,
+  /** 待ちの件があるのに、JD2 に渡しておく数に空きがないか */
+  jdFull: boolean,
   /** 担当が動いている件（ID がキー） */
   workers: ReadonlyMap<string, unknown>,
 ): Pick<EngineState, 'status' | 'message'> {
@@ -28,10 +29,10 @@ export function statusMessage(
   const parts: string[] = [];
   if (workers.size > 0) {
     const first = items.find((i) => workers.has(i.id));
-    parts.push(`処理中 ${workers.size}件（${first?.name ?? ''}${workers.size > 1 ? ' ほか' : ''}）`);
+    // 失敗したばかりで、担当だけが残っている件は、名前を出さない
+    parts.push(`処理中 ${workers.size}件${first ? `（${first.name}${workers.size > 1 ? ' ほか' : ''}）` : ''}`);
   }
-  const slotsFull = waiting > 0 && downloading >= maxDownloads;
-  if (downloading > 0) parts.push(`ダウンロード中 ${downloading}件${slotsFull ? '（空き待ち）' : ''}`);
+  if (downloading > 0) parts.push(`ダウンロード中 ${downloading}件${jdFull ? '（空き待ち）' : ''}`);
   const held = items.filter(isHeld).length;
   if (held > 0) parts.push(`JD2で無効・スキップ ${held}件（専用ページの「${resumeLabel(held)}」で続けられます）`);
   const capacityWait = Date.now() < runtime.capacityWaitUntil;
@@ -39,7 +40,7 @@ export function statusMessage(
   if (parts.length === 0) return { status: 'waiting', message: '待機中' };
   // 担当が動いていれば実行中。ダウンロードを見届けているだけで、空きや容量を待っているなら待機中
   const onlyHeld = held > 0 && downloading === 0;
-  const status = workers.size === 0 && (slotsFull || capacityWait || onlyHeld) ? 'waiting' : 'running';
+  const status = workers.size === 0 && (jdFull || capacityWait || onlyHeld) ? 'waiting' : 'running';
   return { status, message: parts.join('・') };
 }
 
@@ -57,13 +58,16 @@ function trafficWaitMessage(): string {
  * JD2 で無効・スキップにされた件があることを知らせる。最初に見つけたときと、残りがそれだけになったときの1回ずつ
  * （残りがそれだけだと「すべて終わりました」が出ないまま待ち続けるため）
  */
-export async function noticeHeld(items: readonly QueueItem[]): Promise<void> {
+export async function noticeHeld(
+  /** まだ終わっていない件 */
+  items: readonly QueueItem[],
+): Promise<void> {
   const held = items.filter(isHeld).length;
   if (held === 0) {
     runtime.heldNotice = null;
     return;
   }
-  const only = items.every((i) => isHeld(i) || FINISHED_STATES.includes(i.state) || i.state === 'error');
+  const only = held === items.length;
   if (runtime.heldNotice === 'only' || (runtime.heldNotice === 'some' && !only)) return;
   runtime.heldNotice = only ? 'only' : 'some';
   await notify(
