@@ -15,6 +15,7 @@ import {
   linksOf,
   type PendingRecord,
   pendingState,
+  sitesFor,
   startPending,
   watchIdFromUrl,
 } from '@/utils/jd2';
@@ -156,7 +157,8 @@ export async function watchPending(): Promise<void> {
       const done = await getDone();
       const now = Date.now();
       const next: PendingRecord = {};
-      const sites = Object.keys(pending).every(isContentId) ? undefined : await getSites();
+      const ids = Object.keys(pending);
+      const sites = ids.every(isContentId) ? undefined : sitesFor(ids, await getSites());
       const downloads = linksByContent(lists?.downloads ?? [], sites);
       const grabbed = linksByContent(lists?.grabbed ?? [], sites);
       let changedDone = false;

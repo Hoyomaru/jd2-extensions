@@ -29,7 +29,7 @@
 - `src/entrypoints/popup/`：ポップアップ（たたんだ形で高さ 600px までに収め、開いて超えた分は全体をスクロールさせる。E2E テストで見張っています）。見た目の決まりごとは `style.css` の先頭にあります
 - `src/entrypoints/options/`：設定の画面（タブで開く。履歴の保存期間・JD2 へ送る設定・JD2 の接続先・済みの記録の書き出し・読み込み・消去）。色と部品はポップアップの `style.css` を使います
 - `src/utils/sites.ts`：JD2 の対応サイトの見分け方。JD2 のプラグインが持っている URL の形（Java の正規表現）を JavaScript のものに直して使います。4,000 以上あるので、形の中に書いてあるドメインで先に絞ります。サイトごとの決まりは書きません（例外は、別のドメインを直す `ALIASES` と、一覧を取れない時の `BUILTIN` だけ。`tests/sites.test.ts`）
-- `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）
+- `src/utils/gofile.ts`：Gofile の URL と画面の見分け方。`src/utils/settings.ts`：設定の既定値・上限・storage の形。`src/utils/confirm-twice.ts`：2 回押して確定するボタン。`src/utils/jd2.ts`：JD2 で落とし終えたかの判定と、JD2 の接続先の確かめ（`tests/jd2.test.ts`）。JD2 の一覧は毎回全件（数万件のこともある）なので、待ちに当たらない URL はサイトを見分けずに外し（`sitesFor`）、短く書き直された URL は中の言葉の索引から引く（`linksOf`）。全部見比べた時と同じ答えになることを、テストで突き合わせています
 - `packages/jd2-common/`（リポジトリの直下）：linkex-jd2-manager と共通の部品（JD2 の呼び直し・Origin を外す規則・JD2 の一覧で頼む項目・重複タブの決まり・処理の列のもと・新しい版への切り替え・リンクの受け口から取ってくる決まり）。相対パスで読み込みます
 - `src/public/icons/`：アイコン（そのまま出力にコピーされる）
 - `manifest.json` は `wxt.config.ts` とそれぞれの entrypoint から作られます（version は `package.json` から取ります）
