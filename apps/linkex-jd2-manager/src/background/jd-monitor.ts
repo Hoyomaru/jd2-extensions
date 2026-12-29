@@ -12,7 +12,7 @@ import { MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
 import { errorText } from '../shared/error-text';
 import { discardLinks, forgetFinishedLinks, nudgeLinks, queryLinks, resumeLinks } from './jd2';
 import { notify } from './notify';
-import { logEvent, logEvents, peekQueue, readEngine, rememberHashes, updateItems } from './store';
+import { logEvent, logEvents, peekInJd2, peekQueue, readEngine, rememberHashes, updateItems } from './store';
 
 /** ダウンロード中の件がどれもこの時間進まなければ、知らせる（JD2が確認を待っている・止められているなど） */
 const STALL_NOTICE_MS = 15 * 60_000;
@@ -125,7 +125,7 @@ function planRefresh(active: { left: number; speed: number }[], sawEnd: boolean,
 async function doRefreshDownloads(): Promise<void> {
   const startedAt = Date.now();
   runtime.refreshAt = startedAt + REFRESH_MAX_MS;
-  const items = (await peekQueue()).filter((i) => i.state === 'downloading' && i.jdId);
+  const items = await peekInJd2();
   // ダウンロード中に外された件・別の段階に移った件の記録は、もう使わないので捨てる
   const liveJdIds = new Set(items.map((i) => i.jdId!));
   for (const map of [missingSince, stuckWatch, lastSeen]) keepOnlyKeys(map, liveJdIds);

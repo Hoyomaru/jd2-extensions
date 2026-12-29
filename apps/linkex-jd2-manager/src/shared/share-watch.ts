@@ -12,6 +12,8 @@ import type { WalkedFile, WalkTruncated } from './walk';
 
 /** chrome.storage.local のキー */
 export const WATCHES_KEY = 'watches';
+/** 見張りの一覧を書くたびに変わる印（glance.ts） */
+export const WATCHES_REV_KEY = 'watchesRev';
 
 /**
  * 新着の扱い。
@@ -127,15 +129,26 @@ export function applyFailure(watch: WatchedShare, error: string, now: number, co
   return { ...watch, attemptAt: now, error, ...(count ? { failures: (watch.failures ?? 0) + 1 } : {}) };
 }
 
+/** 次に読む時刻を決めるのに使う項目（見張りの一覧の要約。基準のファイルIDは共有ごとに何千件もあるので入れない） */
+export type WatchTimes = Pick<WatchedShare, 'addedAt' | 'checkedAt' | 'attemptAt' | 'error' | 'failures'>;
+
+export const watchTimes = ({ addedAt, checkedAt, attemptAt, error, failures }: WatchedShare): WatchTimes => ({
+  addedAt,
+  checkedAt,
+  attemptAt,
+  error,
+  failures,
+});
+
 /** 続けて読めていない共有か（知らせと、画面の印に使う） */
-export const isFailing = (watch: WatchedShare): boolean => (watch.failures ?? 0) >= WATCH_FAILING_COUNT;
+export const isFailing = (watch: Pick<WatchedShare, 'failures'>): boolean => (watch.failures ?? 0) >= WATCH_FAILING_COUNT;
 
 /**
  * 次に読む時刻。ふだんは最後に読めた時刻＋間隔。
  * 失敗した後は、読もうとした時刻から WATCH_RETRY_MS 後（間隔が過ぎていても毎分は読み直さない）。
  * 続けて読めていない共有は、消えていることが多いので、ふだんの間隔に戻す
  */
-export function nextCheckAt(watch: WatchedShare, intervalMs: number): number {
+export function nextCheckAt(watch: WatchTimes, intervalMs: number): number {
   if (watch.error !== undefined && watch.attemptAt !== undefined) {
     return watch.attemptAt + (isFailing(watch) ? Math.max(intervalMs, WATCH_RETRY_MS) : WATCH_RETRY_MS);
   }

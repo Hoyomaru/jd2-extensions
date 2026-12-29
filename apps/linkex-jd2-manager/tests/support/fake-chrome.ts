@@ -58,6 +58,14 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
   const onChanged = event();
   /** 書き込みの回数（storage の種類とキーごと） */
   const writes = new Map<string, number>();
+  /** 読み取りの回数（同じく。あるキーだけを数える） */
+  const reads = new Map<string, number>();
+  const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+  /** 失敗させる呼び出し（'session.set' など） */
+  const broken = new Set<string>();
+  const mayFail = (name: string) => {
+    if (broken.has(name)) throw new Error(`${name} に失敗しました`);
+  };
 
   function storageArea(area: string) {
     const data: Record<string, unknown> = {};
@@ -73,22 +81,22 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
       /** テストから直接見る・置くための中身 */
       data,
       get: (keys?: unknown) =>
-        call(() =>
-          Object.fromEntries(
-            keysOf(keys)
-              .filter((k) => k in data)
-              .map((k) => [k, structuredClone(data[k])]),
-          ),
-        ),
+        call(() => {
+          mayFail(`${area}.get`);
+          const found = keysOf(keys).filter((k) => k in data);
+          for (const k of found) count(reads, `${area}.${k}`);
+          return Object.fromEntries(found.map((k) => [k, structuredClone(data[k])]));
+        }),
       set: (items: Record<string, unknown>) =>
         call(() => {
+          mayFail(`${area}.set`);
           const changes: Record<string, unknown> = {};
           for (const [key, value] of Object.entries(items)) {
             // 本物は JSON にして持つので、値が undefined の項目は消える
             const next = JSON.parse(JSON.stringify(value));
             changes[key] = { oldValue: data[key], newValue: structuredClone(next) };
             data[key] = next;
-            writes.set(`${area}.${key}`, (writes.get(`${area}.${key}`) ?? 0) + 1);
+            count(writes, `${area}.${key}`);
           }
           onChanged.emit(changes, area);
         }),
@@ -123,6 +131,8 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     opened: [] as unknown[],
   };
   const nothing = () => call(() => undefined);
+  /** アイコンに出ている文字と説明 */
+  const icon = { text: '', title: '' };
 
   const chrome = {
     storage: { onChanged, local: storageArea('local'), session: storageArea('session') },
@@ -189,7 +199,12 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
         }),
     },
     windows: { get: (id: number) => call(() => ({ id, focused: id === extension.focusedWindow })) },
-    action: { setBadgeText: nothing, setBadgeBackgroundColor: nothing, setBadgeTextColor: nothing, setTitle: nothing },
+    action: {
+      setBadgeText: ({ text }: { text: string }) => call(() => void Object.assign(icon, { text })),
+      setBadgeBackgroundColor: nothing,
+      setBadgeTextColor: nothing,
+      setTitle: ({ title }: { title: string }) => call(() => void Object.assign(icon, { title })),
+    },
     contextMenus: { removeAll: (cb: () => void) => cb(), create: () => undefined, onClicked: event() },
     declarativeNetRequest: {
       RuleActionType: { MODIFY_HEADERS: 'modifyHeaders' },
@@ -203,6 +218,9 @@ export function createFakeChrome({ onFrameRequest }: FakeChromeOptions) {
     chrome,
     call,
     writes,
+    reads,
+    broken,
+    icon,
     notifications,
     extension,
     frameOpen: () => offscreenOpen,

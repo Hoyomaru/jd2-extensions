@@ -12,7 +12,9 @@ import { createGroupCommit } from '../shared/group-commit';
 import { errorText } from '../shared/error-text';
 import { resetSince } from '../shared/item-transitions';
 import { sameStage } from '../shared/scheduler';
-import { migrateQueue, queueWrites, readStoredQueue } from '../shared/queue-chunks';
+import { createGlance, type Rev } from '../shared/glance';
+import { migrateQueue, QUEUE_REV_KEY, queueWrites, readStoredQueue, writeChunks } from '../shared/queue-chunks';
+import { glanceOf, inJd2, type QueueGlance } from '../shared/queue-glance';
 import { mergeHashes, type HashRecords } from '../shared/records-io';
 import { addHashes, allHashes, HASHES_NEW_KEY, readStoredHashes, replaceHashes, type StoredHashes } from '../shared/hash-store';
 
@@ -93,6 +95,9 @@ export function clearEvents(): Promise<void> {
  */
 let queueCache: QueueItem[] | null = null;
 let queueLoading: Promise<QueueItem[]> | null = null;
+/** 保存してあるキューの印と、その要約（要るときに作る）。キューの配列は書き換えのたびに入れ替わるので、配列ごとに持つ */
+const savedAs = new WeakMap<readonly QueueItem[], { rev: Rev; glance?: QueueGlance }>();
+const queueGlance = createGlance<QueueGlance>('queueGlance', QUEUE_REV_KEY);
 
 /** 同時に頼まれても、読むのは1回だけにする（古い形からの移し替えを、書き換えと重ねないため） */
 async function loadQueue(): Promise<QueueItem[]> {
@@ -105,16 +110,17 @@ async function loadQueue(): Promise<QueueItem[]> {
 
 /** storage からキューを読む。v2.10.1 までの1つのキーで残っていたら、分けた形に移す */
 async function readAndMigrate(): Promise<QueueItem[]> {
-  const { items, legacy } = await readStoredQueue();
-  if (legacy) await migrateQueue(items);
+  const { items, legacy, rev } = await readStoredQueue();
+  savedAs.set(items, { rev: legacy ? await migrateQueue(items) : rev });
   queueCache = items;
   return items;
 }
 
 /** 変わったかたまりだけを保存する */
 async function saveQueue(items: QueueItem[]): Promise<void> {
-  const { set, remove } = queueWrites(await loadQueue(), items);
-  if (Object.keys(set).length > 0) await chrome.storage.local.set(set);
+  const before = await loadQueue();
+  const { set, remove } = queueWrites(before, items);
+  savedAs.set(items, { rev: Object.keys(set).length > 0 ? await writeChunks(set) : savedAs.get(before)!.rev });
   // 余ったかたまりは、残っていても読まれない。消せなくても保存はできているので、失敗にしない
   if (remove.length > 0) {
     await chrome.storage.local.remove(remove).catch((e) => console.warn('余ったキューのキーを消せませんでした', e));
@@ -128,6 +134,26 @@ async function saveQueue(items: QueueItem[]): Promise<void> {
  */
 export function peekQueue(): Promise<readonly QueueItem[]> {
   return loadQueue();
+}
+
+/** キューの要約。キューをまだ読んでいなければ、置いてある要約で答える（今のキューに合うものが無ければ、全体を読む） */
+export async function peekGlance(): Promise<QueueGlance> {
+  if (!queueCache) {
+    const kept = await queueGlance.read();
+    if (kept) return kept;
+  }
+  const items = await loadQueue();
+  const saved = savedAs.get(items)!;
+  saved.glance ??= glanceOf(items);
+  const { rev, glance } = saved;
+  queueGlance.keep(rev, () => glance);
+  return glance;
+}
+
+/** JD2 で落としている件（写しではない）。無ければ、キュー全体を読まずに空を返す（止まっている間も1分ごとに呼ばれるため） */
+export async function peekInJd2(): Promise<QueueItem[]> {
+  if (!queueCache && (await peekGlance()).jdIds.length === 0) return [];
+  return (await loadQueue()).filter(inJd2);
 }
 
 /** 1件だけ写して返す（なければ undefined）。書き換えても保存されない */

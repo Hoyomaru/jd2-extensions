@@ -1,6 +1,6 @@
-import { ENGINE_KEY, summarizeQueue, type EngineState } from '../shared/queue';
+import { ENGINE_KEY, type EngineState } from '../shared/queue';
 import { isQueueChange } from '../shared/queue-chunks';
-import { peekQueue } from './store';
+import { peekGlance } from './store';
 
 const GREEN = '#1f9d6b';
 const RED = '#c93c3c';
@@ -11,22 +11,21 @@ const GREY = '#6b7480';
  * 失敗があれば赤、止まっていれば灰色、動いていれば緑。
  */
 async function updateBadge(): Promise<void> {
-  const [items, stored] = await Promise.all([peekQueue(), chrome.storage.local.get(ENGINE_KEY)]);
+  const [{ counts }, stored] = await Promise.all([peekGlance(), chrome.storage.local.get(ENGINE_KEY)]);
   const engine = stored[ENGINE_KEY] as EngineState | undefined;
-  const s = summarizeQueue(items);
-  const remaining = s.counts.active + s.counts.waiting;
+  const remaining = counts.active + counts.waiting;
 
   let text = '';
   if (remaining > 0) text = remaining > 999 ? '999+' : String(remaining);
-  else if (s.counts.error > 0) text = '!';
+  else if (counts.error > 0) text = '!';
 
-  const color = s.counts.error > 0 ? RED : engine?.paused === false ? GREEN : GREY;
+  const color = counts.error > 0 ? RED : engine?.paused === false ? GREEN : GREY;
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
   if ('setBadgeTextColor' in chrome.action) await chrome.action.setBadgeTextColor({ color: '#ffffff' });
 
   const parts = [`残り ${remaining}件`];
-  if (s.counts.error) parts.push(`失敗 ${s.counts.error}件`);
+  if (counts.error) parts.push(`失敗 ${counts.error}件`);
   parts.push(engine?.paused === false ? '実行中' : '停止中');
   await chrome.action.setTitle({ title: `Linkex JD2 Manager — ${parts.join('・')}` });
 }
