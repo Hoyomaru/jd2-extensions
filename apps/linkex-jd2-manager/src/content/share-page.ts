@@ -1,5 +1,5 @@
 /**
- * Linkexの共有ページ（/f/<token>, l2e.click/d/<token>）に「キューに追加」パネルを出す。
+ * Linkexの共有ページ（linkex.io・l2e.click の /f/・/d/・/s/<token>）に「キューに追加」パネルを出す。
  * ページのデザインに影響しないよう、Shadow DOM の中に描く。
  * 入り口は entrypoints/content.ts（1ファイルにまとめるのは WXT が行う）。
  */

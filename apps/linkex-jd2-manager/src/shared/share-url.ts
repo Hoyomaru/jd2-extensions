@@ -1,7 +1,6 @@
 /**
  * 共有URLまたはトークンから共有トークンを取り出す。
- * 対応: https://www.linkex.io/f/<token>, https://linkex.io/f/<token>,
- *       https://l2e.click/d/<token>, トークンそのもの
+ * 対応: linkex.io・l2e.click（www. 付きも）の /f/<token>・/d/<token>・/s/<token>, トークンそのもの
  */
 export function parseShareToken(input: string): string | null {
   const text = input.trim();

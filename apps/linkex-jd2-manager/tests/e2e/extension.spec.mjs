@@ -56,7 +56,8 @@ test('共有ページのパネルから追加すると、そのページの中�
   const errors = [];
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(SHARE_URL);
+  // フォルダや複数の共有の形（前は l2e.click/d/ だった）
+  await page.goto('https://www.linkex.io/d/share1');
   const panel = page.locator('#linkex-jd2-panel');
   await panel.getByRole('button', { name: '全部キューに追加' }).click();
 

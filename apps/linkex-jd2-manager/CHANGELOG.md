@@ -6,6 +6,11 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.19.0] - 2026-12-31
+
+- 権限は v2.18.0 から変わっていません
+- 新しい版に切り替わったら、開いている Linkex の共有ページも読み込み直してください
+
 ### 変更
 
 - 転送量が尽きて別のアカウントに切り替えるとき、先に片付ける件がなければ、すぐに切り替えるようにしました。これまでは、切り替えると決めてから最長10秒待っていました
@@ -13,6 +18,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
   - 小さいファイルは、合わせて64MB・16件まで、「JD2に渡しておく数」を超えてJD2に渡します。この数を1か2にしているときと、「強制ダウンロード開始」がオンのときは、これまでどおり超えません
   - もうすぐ終わる件があるときは、3秒ごとの確認を待たずにJD2の様子を見に行き、すぐ次の件を渡します
   - JD2がURLを読み取るのを待っている間に、次の件のURLを発行します（保存せずにダウンロードするとき）
+
+### 修正
+
+- `https://www.linkex.io/d/…` の形の共有ページにもパネルを出し、右クリックからも追加できるようにしました。Linkex のサイトの設定で、共有リンクのドメインが `l2e.click` から `www.linkex.io` に変わっていたためです。`/f/`・`/d/`・`/s/` は、どちらのドメインでも使えます
 
 ## [2.18.0] - 2026-12-26
 
@@ -227,7 +236,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.18.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.19.0...main
+[2.19.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.19.0
 [2.18.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.18.0
 [2.17.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.17.0
 [2.16.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.16.0
