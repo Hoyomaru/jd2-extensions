@@ -231,18 +231,33 @@ def dialogs():
         root.destroy()
 
 
+def ask_folders(root) -> list[str]:
+    """窓を 1 回出す。まとめて選べる窓を使えなければ、1 つだけ選べる窓にする"""
+    from tkinter import filedialog
+
+    title = '調べるフォルダを選んでください（Ctrl や Shift を押しながらで、まとめて選べます）'
+    if os.name == 'nt':
+        try:
+            from folder_dialog import ask_folders as ask
+
+            return ask(title, root.winfo_id())
+        except (ImportError, OSError):
+            pass
+    folder = filedialog.askdirectory(parent=root, title='調べるフォルダを選んでください', mustexist=True)
+    return [folder] if folder else []
+
+
 def pick_folders() -> list[str]:
-    """調べるフォルダを選ぶ窓を出す。続けていくつでも選べる"""
-    from tkinter import filedialog, messagebox
+    """調べるフォルダを選ぶ窓を出す。ほかの場所のフォルダも、続けて足せる"""
+    from tkinter import messagebox
 
     folders: list[str] = []
     with dialogs() as root:
-        while True:
-            folder = filedialog.askdirectory(parent=root, title='調べるフォルダを選んでください', mustexist=True)
-            if folder:
-                folders.append(os.path.normpath(folder))
-            if not folder or not messagebox.askyesno('フォルダを選ぶ', f'{len(folders)} 個選びました。ほかのフォルダも調べますか？', parent=root):
-                return folders
+        while picked := ask_folders(root):
+            folders += [f for f in map(os.path.normpath, picked) if f not in folders]
+            if not messagebox.askyesno('フォルダを選ぶ', f'{len(folders)} 個選びました。ほかの場所のフォルダも足しますか？', parent=root):
+                break
+    return folders
 
 
 def pick_extension() -> str:
