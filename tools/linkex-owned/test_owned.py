@@ -195,6 +195,15 @@ class OwnedTest(unittest.TestCase):
         self.assertIn("'owned.json'", src)
         self.assertIn("'owned-data.json'", src)
 
+    def test_picks_from_several_places(self):
+        with (
+            mock.patch.object(owned, 'dialogs', return_value=contextlib.nullcontext(None)),
+            mock.patch.object(owned, 'ask_folders', side_effect=[['a', 'b'], ['b', 'c'], []]) as ask,
+            mock.patch.dict('sys.modules', {'tkinter': mock.MagicMock(), 'tkinter.messagebox': mock.MagicMock()}),
+        ):
+            self.assertEqual(owned.pick_folders(), ['a', 'b', 'c'])
+        self.assertEqual(ask.call_count, 3)
+
     def test_links_are_not_followed(self):
         other = self.base / 'other'
         other.mkdir()
