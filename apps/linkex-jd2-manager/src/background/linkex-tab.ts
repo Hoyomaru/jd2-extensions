@@ -9,6 +9,7 @@ import { logLater } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
 import { markLinkexUsed } from './linkex-used';
 import { errorText } from '../shared/error-text';
+import { parseShareToken } from '../shared/share-url';
 
 const DRIVE_URL = 'https://www.linkex.io/drive/all';
 const DRIVE_PATTERN = 'https://www.linkex.io/drive/*';
@@ -281,7 +282,7 @@ export function walkShareInTab(
 /** フォルダから読むときの失敗で、ほかの場所で読み直しても変わらないもの */
 const FOLDER_ERRORS = new Set(['folder_not_found', 'folder_ambiguous']);
 
-const isSharePage = (url: string | undefined) => !!url && /^https:\/\/(www\.)?(linkex\.io\/f|l2e\.click\/d)\//.test(url);
+const isSharePage = (url: string | undefined) => !!url?.startsWith('https://') && parseShareToken(url) !== null;
 
 /**
  * 共有の中身を読む。まず裏の埋め込みページで読む（拡張機能のページは凍結されず、見ているページも重くならない）。

@@ -6,6 +6,16 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.19.1] - 2026-12-31
+
+- 権限は v2.19.0 から変わっていません
+- 新しい版に切り替わったら、開いている Linkex の共有ページも読み込み直してください
+
+### 修正
+
+- 共有の中に空のフォルダがあると、「Linkexの一覧が思っていない形で返りました」と出て、共有全体を追加できなかったのを直しました
+- `https://www.linkex.io/d/…` の共有ページを、裏のページで読めないときに、そのページの中で読み直せるようにしました。拡張機能が開いた固定タブでこの形の共有を開いたときに、ドライブに戻したり閉じたりすることもなくしました
+
 ## [2.19.0] - 2026-12-31
 
 - 権限は v2.18.0 から変わっていません
@@ -236,7 +246,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.19.0...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.19.1...main
+[2.19.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.19.1
 [2.19.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.19.0
 [2.18.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.18.0
 [2.17.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.17.0
