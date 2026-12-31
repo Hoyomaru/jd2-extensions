@@ -5,13 +5,20 @@ import { inBackground } from './store';
 import { notify } from './notify';
 import { errorText } from '../shared/error-text';
 
+/** 共有ページのパネル（src/entrypoints/content.ts の matches）とそろえる */
 const LINK_PATTERNS = [
   'https://www.linkex.io/f/*',
-  'https://linkex.io/f/*',
+  'https://www.linkex.io/d/*',
   'https://www.linkex.io/s/*',
+  'https://linkex.io/f/*',
+  'https://linkex.io/d/*',
   'https://linkex.io/s/*',
+  'https://l2e.click/f/*',
   'https://l2e.click/d/*',
+  'https://l2e.click/s/*',
+  'https://www.l2e.click/f/*',
   'https://www.l2e.click/d/*',
+  'https://www.l2e.click/s/*',
 ];
 
 /** 右クリックメニューを作る（インストール・更新のたびに作り直す） */

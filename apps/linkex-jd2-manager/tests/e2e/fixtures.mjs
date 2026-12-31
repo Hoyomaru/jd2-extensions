@@ -90,7 +90,7 @@ function startLinkex(linkex) {
       if (pathname.startsWith('/drive/'))
         return send(200, 'text/html', drivePage(linkex), linkex.refuseFrame ? { 'x-frame-options': 'DENY' } : {});
       // 共有ページ。通信部品のスクリプトの置き場所だけがドライブと違う
-      if (pathname.startsWith('/f/'))
+      if (/^\/[fds]\//.test(pathname))
         return send(200, 'text/html', drivePage(linkex).replace('/drive/assets/', '/landing/assets/'));
       return send(404, 'text/plain', '');
     }),
