@@ -6,6 +6,14 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [2.20.0] - 2026-12-31
+
+- 権限は v2.19.1 から変わっていません
+
+### 追加
+
+- 前からPCにあるファイルを、共有から省けるようにしました。[手元にあるファイルの記録作り](https://github.com/Hoyomaru/jd2-extensions/blob/main/tools/linkex-owned/README.md)（`start.cmd`）でフォルダを選ぶと、できた記録を1分ほどで自動で取り込み、通知を出します。名前が違っても、大きさと先頭 10MiB の中身が同じなら省きます。元からある記録は変えません
+
 ## [2.19.1] - 2026-12-31
 
 - 権限は v2.19.0 から変わっていません
@@ -246,7 +254,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 処理中に Web 版などでアカウントが切り替わったとき、切り替え先のアカウントで保存や削除をしないようにしました（これまでは、切り替え先にある自分のファイルを消すことがありました）
 - 固定タブで処理しているとき、同じファイルを二重に保存することがあったのを直しました
 
-[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.19.1...main
+[未リリース]: https://github.com/Hoyomaru/jd2-extensions/compare/linkex-jd2-manager-v2.20.0...main
+[2.20.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.20.0
 [2.19.1]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.19.1
 [2.19.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.19.0
 [2.18.0]: https://github.com/Hoyomaru/jd2-extensions/releases/tag/linkex-jd2-manager-v2.18.0

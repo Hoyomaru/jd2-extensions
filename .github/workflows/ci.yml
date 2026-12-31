@@ -150,6 +150,21 @@ jobs:
       - name: テスト
         run: python3 -m unittest
 
+  # 手元にあるファイルの記録作り（Python の標準ライブラリだけ）
+  linkex-owned:
+    name: linkex-owned check
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.same != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: tools/linkex-owned
+    steps:
+      - uses: actions/checkout@v7
+      - name: テスト
+        run: python3 -m unittest
+
   # ビルドした拡張機能を Chromium に入れ、偽のサイトと偽の JD2 で通す
   e2e:
     name: ${{ matrix.app }} e2e

@@ -1,7 +1,12 @@
 // ビルドした拡張機能を本物の Chromium に入れ、偽の Linkex と偽の JD2 で、追加から完了までを通す。
 // 実行: npm run e2e（読み込むフォルダは EXT_DIR で変えられる）
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { startInbox } from '../../../../tools/link-inbox/e2e-server.mjs';
-import { expect, test } from './fixtures.mjs';
+import { EXT_DIR, expect, test } from './fixtures.mjs';
 
 const SHARE_URL = 'https://www.linkex.io/f/share1';
 const files = [
@@ -388,4 +393,49 @@ test('受け口に届いた共有リンクを取りに行き、キューに足�
   } finally {
     await inbox.close();
   }
+});
+
+test.describe('手元にあるファイルの記録', () => {
+  // 拡張機能のフォルダに書き込むので、このテストだけの写しを使う
+  test.use({
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright は第1引数を分割代入の形で書くことを求める
+    extDir: async ({}, use) => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'linkex-owned-'));
+      const ext = path.join(dir, 'linkex-jd2-manager');
+      await fs.cp(EXT_DIR, ext, { recursive: true });
+      await use(ext);
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+    },
+  });
+
+  test('道具が置いた記録を自動で取り込み、手元にあるファイルを省く', async ({ extDir, linkex, jd2, sw, dashboard }) => {
+    const body = 'もう手元にあるファイル';
+    const lib = path.join(path.dirname(extDir), 'lib');
+    await fs.mkdir(lib);
+    await fs.writeFile(path.join(lib, 'べつの名前.mp4'), body);
+    const size = Buffer.byteLength(body);
+    linkex.addAccount('u1', 'アカウントA');
+    linkex.addShare('share1', '共有のなまえ', [
+      { ...files[0], size, hash: `${createHash('md5').update(body).digest('hex')}_${size}` },
+      files[1],
+    ]);
+    // 作り物にしないのは、道具（Python）と拡張機能（TypeScript）の形がずれたら気づけるようにするため
+    const tool = path.resolve(import.meta.dirname, '../../../../tools/linkex-owned');
+    const cache = path.join(path.dirname(extDir), 'cache', 'cache.db');
+    await fs.mkdir(path.dirname(cache));
+    await fs.writeFile(path.join(path.dirname(cache), 'settings.json'), JSON.stringify({ folders: [lib], extension: extDir }));
+    execFileSync(process.platform === 'win32' ? 'python' : 'python3', [path.join(tool, 'owned.py'), '--cache', cache], {
+      input: '\n',
+    });
+
+    // 1分ごとの見回りを、すぐに起こす
+    await sw.evaluate(() => chrome.alarms.create('tick', { when: Date.now(), periodInMinutes: 1 }));
+    await dashboard.locator('[data-tab="settings"]').click();
+    await expect(dashboard.locator('#hashes-count')).toContainText('1');
+    await dashboard.locator('[data-tab="queue"]').click();
+    await dashboard.locator('#queue-input').fill(SHARE_URL);
+    await dashboard.locator('#queue-add').click();
+    await expect.poll(() => jd2.jd.handed.map((h) => h.name)).toEqual(['b.mp4']);
+    await expect(dashboard.locator('#add-result')).toContainText('1件');
+  });
 });

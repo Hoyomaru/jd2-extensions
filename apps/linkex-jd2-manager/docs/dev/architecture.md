@@ -15,6 +15,7 @@
   - `account-switch.ts`：転送量が尽きたときの切り替えと、Web版で切り替えられたことの見張り。`engine-storage.ts`：保存に使ってよい容量と、残ったファイルの片付け
   - `engine-runtime.ts`：上のファイルで分け合う実行中の状態（「開始」で消すもの）
   - `self-update.ts`：拡張機能のフォルダが新しい版に入れ替わったら、手が空いているときに自分を読み込み直し、開いていた専用ページを開き直す（決まりは共通の `packages/jd2-common/src/self-update.ts`）
+  - `owned-files.ts`：道具（`tools/linkex-owned`）が拡張機能のフォルダに置いた「手元にあるファイル」の記録（目印 `owned.json` と本体 `owned-data.json`）を、1分ごとの見回りで取り込む
   - `inbox.ts`：リンクの受け口（`tools/link-inbox`）に届いた共有リンクをキューに足す（取りに行く決まりは共通の `packages/jd2-common/src/inbox.ts`）。`add-links.ts`：画面を開かずに足すとき（右クリック・受け口）の結果の文と開始のしかた
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）
   - `watch.ts`：共有の見張り（登録・間隔ごとの読み直し・新着の追加と通知）。新着の決め方・読み直す時刻・保存先・自動で開始する条件は `src/shared/share-watch.ts`。見張りの一覧は storage の `watches` に置きます

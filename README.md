@@ -15,6 +15,8 @@ Two unofficial browser extensions that hand downloads over to JDownloader 2: one
 
 iPhone などの共有ボタンから PC に送りたいときや、iPhone で JD2 の様子を見て動かしたいときは、[リンクの受け口](tools/link-inbox/README.md) も使えます（任意）。
 
+前からPCにあるファイルを Linkex の共有から省きたいときは、[手元にあるファイルの記録作り](tools/linkex-owned/README.md) を使えます（任意）。
+
 ## 最初に読むこと
 
 > [!IMPORTANT]

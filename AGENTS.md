@@ -6,6 +6,7 @@
 - `apps/gofile-jd2-manager/AGENTS.md`
 - 共通の部品は `packages/jd2-common/`（下の「共通の部品」）
 - リンクの受け口は `tools/link-inbox/`（Python の標準ライブラリだけ。確かめるコマンドは、その中で `python -m unittest`）。JD2 の操作とスリープは `jd.py`。ファイルの名前は画面に渡さず、消す操作は足さない。`inbox.py` と拡張機能のやりとりを変えたら、`packages/jd2-common/src/inbox.ts` と `apps/linkex-jd2-manager/tests/support/fake-inbox.ts` もそろえる
+- 手元にあるファイルから「ダウンロード済みの記録」を作る道具は `tools/linkex-owned/`（Python の標準ライブラリだけ。確かめるコマンドは、その中で `python -m unittest`）。ファイルは読むだけにし、名前と場所をどこにも出さない。記録は拡張機能のフォルダに置き、`owned-files.ts` が取り込む。その形か `records-io.ts` の書き出しの形を変えたらそろえる
 
 ## 進め方
 

@@ -25,6 +25,7 @@ import { watchBadge } from './badge';
 import { createMenus, setupMenuClicks } from './menus';
 import { setupNotificationClick } from './notify';
 import { installOriginRule } from './origin-rule';
+import { checkOwnedFiles } from './owned-files';
 import { checkSelfUpdate, reopenPages, whileHandling } from './self-update';
 import { checkTrafficNow, maintainAccounts } from './account-maintenance';
 import { importAccounts, loadRecords, readAccounts, updateRecord } from './linkex-accounts';
@@ -87,6 +88,8 @@ export function startBackground(): void {
     inBackground('見張っている共有の読み直し', checkDueWatches());
     // 受け口に届いたリンク（設定で接続先を入れたときだけ）
     inBackground('受け口に届いたリンクの追加', checkInbox());
+    // 道具（tools/linkex-owned）が置いた、手元にあるファイルの記録
+    inBackground('手元にあるファイルの記録の取り込み', checkOwnedFiles());
     // 拡張機能のフォルダが新しい版に入れ替わっていれば、手が空いているときに読み込み直す
     inBackground('新しい版の確かめ', checkSelfUpdate());
     inBackground(
