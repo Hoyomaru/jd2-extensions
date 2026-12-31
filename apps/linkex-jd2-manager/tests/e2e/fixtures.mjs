@@ -119,6 +119,8 @@ async function startJd2() {
 }
 
 export const test = base.extend({
+  /** 読み込む拡張機能のフォルダ */
+  extDir: [EXT_DIR, { option: true }],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright は第1引数を分割代入の形で書くことを求める（使うものがなくても {}）
   linkex: async ({}, use) => use(createFakeLinkex()),
   // biome-ignore lint/correctness/noEmptyPattern: 同上
@@ -127,14 +129,14 @@ export const test = base.extend({
     await use(jd2);
     await jd2.close();
   },
-  context: async ({ linkex }, use) => {
+  context: async ({ linkex, extDir }, use) => {
     const server = await startLinkex(linkex);
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       headless: !process.env.HEADED,
       args: [
-        `--disable-extensions-except=${EXT_DIR}`,
-        `--load-extension=${EXT_DIR}`,
+        `--disable-extensions-except=${extDir}`,
+        `--load-extension=${extDir}`,
         `--host-resolver-rules=MAP ${LINKEX_HOST} 127.0.0.1:${server.port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
         '--ignore-certificate-errors',
         '--disable-background-networking',
@@ -161,4 +163,4 @@ export const test = base.extend({
   },
 });
 
-export { expect };
+export { EXT_DIR, expect };

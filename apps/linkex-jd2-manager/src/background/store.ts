@@ -373,6 +373,16 @@ export function importHashes(add: HashRecords): Promise<number> {
   });
 }
 
+/** まだ無い記録だけを足す（ある分の名前と時刻は変えない）。足した数を返す */
+export function addMissingHashes(add: HashRecords): Promise<number> {
+  return withHashLock(async () => {
+    const all = allHashes(await loadHashes());
+    const missing = Object.entries(add).filter(([hash]) => !all[hash]);
+    if (missing.length) await saveHashes(replaceHashes({ ...all, ...Object.fromEntries(missing) }));
+    return missing.length;
+  });
+}
+
 /** ダウンロード済みとして記録する（何件かまとめて1回で書く） */
 export function rememberHashes(entries: { hash: string; name: string }[]): Promise<void> {
   if (entries.length === 0) return Promise.resolve();

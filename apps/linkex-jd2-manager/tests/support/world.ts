@@ -11,6 +11,7 @@ import { ENGINE_KEY, EVENTS_KEY, HASHES_KEY, QUEUE_KEY } from '../../src/shared/
 import { HASHES_NEW_KEY } from '../../src/shared/hash-store.ts';
 import { QUEUE_CHUNKS_KEY, queueWrites } from '../../src/shared/queue-chunks.ts';
 import type { EngineState, EventEntry, QueueItem } from '../../src/shared/queue.ts';
+import type { HashRecords } from '../../src/shared/records-io.ts';
 import { SETTINGS_KEY } from '../../src/shared/settings.ts';
 import type { Settings } from '../../src/shared/settings.ts';
 import { createFakeChrome } from './fake-chrome.ts';
@@ -67,6 +68,8 @@ export interface World {
   /** 処理ログ（古い順） */
   log: () => string[];
   hashes: () => string[];
+  /** ダウンロード済みの記録の中身 */
+  hashRecords: () => HashRecords;
   /** 拡張機能の画面からの頼みを送る */
   send: (message: Record<string, unknown>) => Promise<any>;
   /** 1分ごとの見回りを起こす */
@@ -195,6 +198,7 @@ export async function withWorld(
     },
     engine: () => local.data[ENGINE_KEY] as EngineState,
     log: () => ((local.data[EVENTS_KEY] as EventEntry[] | undefined) ?? []).map((e) => e.message).reverse(),
+    hashRecords: () => ({ ...(local.data[HASHES_KEY] as HashRecords), ...(local.data[HASHES_NEW_KEY] as HashRecords) }),
     hashes: () => [HASHES_KEY, HASHES_NEW_KEY].flatMap((k) => Object.keys((local.data[k] as object | undefined) ?? {})),
     async send(message) {
       const sender = { id: fake.chrome.runtime.id, url: fake.chrome.runtime.getURL('dashboard.html') };

@@ -79,13 +79,16 @@ async function reload(version: string): Promise<void> {
   chrome.runtime.reload();
 }
 
+/** 拡張機能のフォルダにあるファイルを、今の中身で読む。無ければ null */
+export const readOwnFile = (path: string): Promise<string | null> =>
+  fetch(chrome.runtime.getURL(path), { cache: 'no-store' }).then(
+    (r) => (r.ok ? r.text() : null),
+    () => null,
+  );
+
 export const checkSelfUpdate = createSelfUpdate({
   loaded: () => chrome.runtime.getManifest().version,
-  read: (path) =>
-    fetch(chrome.runtime.getURL(path), { cache: 'no-store' }).then(
-      (r) => (r.ok ? r.text() : null),
-      () => null,
-    ),
+  read: readOwnFile,
   busy,
   load: async () => (await chrome.storage.local.get(RECORD_KEY))[RECORD_KEY] as SelfUpdateRecord | undefined,
   save: (record) => chrome.storage.local.set({ [RECORD_KEY]: record }),
