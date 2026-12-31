@@ -13,6 +13,7 @@ vi.mock('../src/background/linkex-page-call', () => ({
 const DRIVE = 'https://www.linkex.io/drive/all';
 const LOGIN = 'https://www.linkex.io/login';
 const SHARE = 'https://www.linkex.io/f/abc123';
+const SHARE_D = 'https://www.linkex.io/d/abc123?s=xyz';
 
 interface Tab {
   id: number;
@@ -81,7 +82,7 @@ const close = async () => (await import('../src/background/linkex-tab.ts')).clos
 const urlOf = (id: number) => tabs.find((t) => t.id === id)?.url;
 
 test('前に借りた利用者のタブがドライブから移っていたら、戻さずに、新しい固定タブを開く', async () => {
-  for (const url of [SHARE, LOGIN]) {
+  for (const url of [SHARE, SHARE_D, LOGIN]) {
     vi.resetModules();
     tabs = [tab(1, url, { pinned: false })];
     session = { linkexTabId: 1 };
@@ -98,7 +99,7 @@ test('自分で開いた固定タブがログイン画面にいるときは、�
 });
 
 test('自分で開いたタブでも、利用者が使い始めたもの（ピン留めを外した・共有ページを開いた）は動かさない', async () => {
-  for (const used of [tab(1, LOGIN, { pinned: false }), tab(1, SHARE)]) {
+  for (const used of [tab(1, LOGIN, { pinned: false }), tab(1, SHARE), tab(1, SHARE_D)]) {
     vi.resetModules();
     const { url } = used;
     tabs = [used];
@@ -120,7 +121,7 @@ test('終わったら、自分で開いた固定タブを閉じる', async () =>
 });
 
 test('終わっても、利用者が使い始めたタブ（ピン留めを外した・共有ページを開いた）は閉じず、自分のものとして扱わない', async () => {
-  for (const used of [tab(1, DRIVE, { pinned: false }), tab(1, SHARE)]) {
+  for (const used of [tab(1, DRIVE, { pinned: false }), tab(1, SHARE), tab(1, SHARE_D)]) {
     vi.resetModules();
     tabs = [used];
     session = { linkexTabId: 1, linkexOwnedTabId: 1 };

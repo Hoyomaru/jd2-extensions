@@ -207,7 +207,12 @@ export function createFakeLinkex() {
 
   function list(files: FakeFile[]): FakeReply {
     settleTasks();
-    return ok({ list: files.map((file) => ({ file: asApiFile(file) })), pagination: { hasNext: false, totalPages: 1 } });
+    // 本物と同じく、空のときは list を省く
+    if (files.length === 0) return ok({ pagination: { hasNext: false, totalCount: 0, totalPages: 0 } });
+    return ok({
+      list: files.map((file) => ({ file: asApiFile(file) })),
+      pagination: { hasNext: false, totalCount: files.length, totalPages: 1 },
+    });
   }
 
   /** URL を出す。転送量が尽きていれば、本物と同じく forbidden で断る */

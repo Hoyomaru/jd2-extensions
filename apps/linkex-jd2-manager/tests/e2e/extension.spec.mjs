@@ -226,7 +226,7 @@ test('裏の埋め込みページが使えないときは、共有ページと�
   linkex.addAccount('u1', 'アカウントA');
   linkex.addShare('share1', '共有のなまえ', files);
   const page = await context.newPage();
-  await page.goto(SHARE_URL);
+  await page.goto('https://www.linkex.io/d/share1');
   await page.locator('#linkex-jd2-panel').getByRole('button', { name: '全部キューに追加' }).click();
 
   await expect.poll(() => jd2.jd.handed.map((h) => h.name).sort(), { timeout: 120_000 }).toEqual(files.map((f) => f.name));
