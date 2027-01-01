@@ -26,11 +26,11 @@
     "check": "biome ci && biome ci --config-path=../../packages/jd2-common ../../packages/jd2-common"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@playwright/test": "1.66.1",
     "@types/chrome": "0.3.10",
     "typescript": "7.1.2",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vitest": "5.1.2",
     "wxt": "0.21.5"
   },
