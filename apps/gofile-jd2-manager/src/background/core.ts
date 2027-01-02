@@ -18,6 +18,15 @@ export const tabUrl = (t: Tab): string => t.pendingUrl || t.url || '';
 
 export { sleep } from '../../../../packages/jd2-common/src/async.ts';
 
+// 応えないかもしれない頼みに、待つ時間の上限を付ける。過ぎたら undefined を返す（頼みそのものは取り消せない）
+export async function within<T>(ms: number, asked: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+}
+
 export const errorText = (e: unknown): string => String((e as Error)?.message || e);
 
 // 処理を 1 本の列に並べる関数を作る（同時に動かすと記録を上書きし合う処理のため）。

@@ -4,7 +4,7 @@ import { groupTabs, splitDuplicates } from '../../../../packages/jd2-common/src/
 import { browser } from 'wxt/browser';
 import { contentIdFromUrl } from '@/utils/gofile';
 import { tabUrl, type Tab } from './core';
-import { closeTab } from './close';
+import { closeBatch, inBatches } from './close';
 
 // Gofile タブを contentId ごとにまとめる。onlyIds を渡すとその contentId だけ。
 export function groupByContent(tabs: Tab[], onlyIds: Set<string> | null = null): Map<string, Tab[]> {
@@ -15,16 +15,21 @@ export function groupByContent(tabs: Tab[], onlyIds: Set<string> | null = null):
 }
 
 export async function dedupe(onlyIds: Set<string> | null = null): Promise<number> {
-  const groups = groupByContent(await browser.tabs.query({}), onlyIds);
-  let closed = 0;
-  for (const list of groups.values()) {
-    const { keep, dups } = splitDuplicates(list);
-    if (!dups.length) continue;
-    const activeDup = dups.find((t) => t.active);
-    if (activeDup) await switchToKept(keep, activeDup);
-    for (const t of dups) if (await closeTab(t, 'duplicate')) closed++;
-  }
-  return closed;
+  const split = (tabs: Tab[]) => [...groupByContent(tabs, onlyIds).values()].map(splitDuplicates);
+  const all = split(await browser.tabs.query({})).flatMap((g) => g.dups);
+  return inBatches(all, (batch) =>
+    closeBatch(batch, 'duplicate', async (now, still) => {
+      const targets: Tab[] = [];
+      // 残すタブも、今の一覧で決め直す（残すはずのタブを利用者が閉じていたら、重複のうちの 1 つを残す）
+      for (const { keep, dups } of split(now)) {
+        const closing = dups.filter(still);
+        const activeDup = closing.find((t) => t.active);
+        if (activeDup) await switchToKept(keep, activeDup);
+        targets.push(...closing);
+      }
+      return targets;
+    }),
+  );
 }
 
 // 選ばれていた重複タブを閉じる前に、残すタブへ切り替える。

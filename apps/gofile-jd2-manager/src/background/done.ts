@@ -19,9 +19,9 @@ import {
   watchIdFromUrl,
 } from '@/utils/jd2';
 import { nameFromPageTitle } from '@/utils/sites';
-import { tabUrl, withLog, type Tab, type TabId } from './core';
+import { tabUrl, within, withLog, type Tab, type TabId } from './core';
 import { getDone, getDropped, getPending, getUnwatched } from './log';
-import { closeTab } from './close';
+import { closeBatch, inBatches } from './close';
 import { jdBase, pingJd, queryAll } from './jd2';
 import { nameList, notify } from './notify';
 import { getSites } from './plugins';
@@ -265,9 +265,9 @@ async function loadAllowed(): Promise<void> {
   for (const id of allowDone) allowedTabs.add(id);
   allowedLoaded = true;
 }
-export async function allowDone(tabId: TabId): Promise<void> {
+export async function allowDone(...tabIds: TabId[]): Promise<void> {
   await loadAllowed();
-  allowedTabs.add(tabId);
+  for (const id of tabIds) allowedTabs.add(id);
   await browser.storage.session.set({ allowDone: [...allowedTabs] });
 }
 export async function forgetAllowed(tabId: TabId): Promise<void> {
@@ -282,10 +282,13 @@ export async function forgetAllowed(tabId: TabId): Promise<void> {
 // - まだ読み込んでいない・休止中のタブ: 起動時に復元したまま開いていないタブか、前から開いていたタブ。閉じない
 // - 読み込み中で行き先がまだ決まっていない: 新しく開いたものとして扱う
 // - 読めない時（ページを読む権限がないなど）: 新しく開いたものとして扱う
-async function openedFromHistory(tab: Tab): Promise<boolean> {
+// - 応えない時（ブラウザがスリープさせて凍っている・ページが固まっている）: 分からないので undefined
+const ASK_TIMEOUT = 5_000;
+async function openedFromHistory(tab: Tab): Promise<boolean | undefined> {
   if (tab.status === 'unloaded' || tab.discarded) return true;
   if (tab.pendingUrl) return false;
-  const res = await browser.scripting
+  if (tab.frozen) return undefined;
+  const asked = browser.scripting
     .executeScript({
       target: { tabId: tab.id! },
       injectImmediately: true,
@@ -305,25 +308,28 @@ async function openedFromHistory(tab: Tab): Promise<boolean> {
         );
       },
     })
-    .catch(() => null);
-  return res?.[0]?.result === true;
+    .then(
+      (res) => res[0]?.result === true,
+      () => false,
+    );
+  return within(ASK_TIMEOUT, asked);
 }
 
 // 済みのコンテンツのタブを閉じる。ピン留め・残すタブ・履歴をたどって開いたタブは閉じない。
+// 応えないタブは、今回は閉じずに、次に整理する時にまた聞く（待ち続けると、処理の列ごと止まってしまうため）。
 // onlyIds を渡すとその contentId だけ。
 export async function closeDone(onlyIds: Set<string> | null = null): Promise<number> {
   const done = await getDone();
   await loadAllowed();
-  let closed = 0;
-  for (const t of await browser.tabs.query({})) {
+  const isTarget = (t: Tab) => {
     const id = contentIdFromUrl(tabUrl(t));
-    if (!id || !isDone(done, id) || (onlyIds && !onlyIds.has(id))) continue;
-    if (t.pinned || allowedTabs.has(t.id!)) continue;
-    if (await openedFromHistory(t)) {
-      await allowDone(t.id!); // このタブを開いている間は、もう聞かない
-      continue;
-    }
-    if (await closeTab(t, 'done')) closed++;
-  }
-  return closed;
+    return !!id && isDone(done, id) && (!onlyIds || onlyIds.has(id)) && !t.pinned && !allowedTabs.has(t.id!);
+  };
+  return inBatches((await browser.tabs.query({})).filter(isTarget), async (batch) => {
+    const asked = await Promise.all(batch.map(openedFromHistory));
+    const keep = batch.filter((_, i) => asked[i]);
+    if (keep.length) await allowDone(...keep.map((t) => t.id!)); // このタブを開いている間は、もう聞かない
+    const fresh = batch.filter((_, i) => asked[i] === false);
+    return closeBatch(fresh, 'done', (now, still) => now.filter((t) => still(t) && isTarget(t)));
+  });
 }
