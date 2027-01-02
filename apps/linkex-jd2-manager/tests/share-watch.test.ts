@@ -13,6 +13,7 @@ import {
   sharesToAdd,
   shouldAutoStart,
   WATCH_RETRY_MS,
+  watchTimes,
   type WatchedShare,
 } from '../src/shared/share-watch.ts';
 import type { WalkedFile } from '../src/shared/walk.ts';
@@ -133,6 +134,18 @@ test('続けて読めない共有は、ふだんの間隔に戻す。読めた�
   assert.equal(isFailing(normalizeWatches([w])[0]), true);
   const { watch } = applySuccess(w, { shareName: '共有', files: [] }, 2_000);
   assert.equal(watch.failures, undefined);
+});
+
+test('要約（watchTimes）だけからでも、次に読む時刻は同じになる。基準のファイルIDは入れない', () => {
+  const read = newWatch('T', { shareName: '共有', files: [file('1')] }, 'add', HOUR);
+  const { checkedAt: _, ...never } = read;
+  const failed = applyFailure(read, 'x', 2 * HOUR, true);
+  const failing = applyFailure(applyFailure(failed, 'x', 3 * HOUR, true), 'x', 4 * HOUR, true);
+  for (const w of [read, never, failed, failing]) {
+    const kept = JSON.parse(JSON.stringify(watchTimes(w)));
+    assert.equal(nextCheckAt(kept, 5 * HOUR), nextCheckAt(w, 5 * HOUR));
+    assert.equal(kept.knownIds, undefined);
+  }
 });
 
 test('次に確かめる時刻は、最後に確かめた時刻＋間隔', () => {

@@ -48,6 +48,14 @@ export interface World {
   inbox: FakeInbox;
   /** storage.local の書き込み回数（キーごと） */
   writes: (key: string) => number;
+  /** storage.local の読み取り回数（キーごと） */
+  reads: (key: string) => number;
+  /** 失敗させる storage の呼び出し（'session.get'・'session.set'・'local.set' など） */
+  broken: Set<string>;
+  /** アイコンに出ている文字と説明 */
+  icon: { text: string; title: string };
+  /** storage の中身（直接見る・置くため） */
+  stored: { local: Record<string, unknown>; session: Record<string, unknown> };
   notifications: { id: string; title: string; message: string }[];
   /** 拡張機能のフォルダと、開いている専用ページ */
   extension: ReturnType<typeof createFakeChrome>['extension'];
@@ -72,6 +80,8 @@ export interface World {
   hashRecords: () => HashRecords;
   /** 拡張機能の画面からの頼みを送る */
   send: (message: Record<string, unknown>) => Promise<any>;
+  /** 返事を待たずに送る（途中で Service Worker を止めるときに使う。時計も進めない） */
+  post: (message: Record<string, unknown>) => void;
   /** 1分ごとの見回りを起こす */
   tick: () => Promise<void>;
   /** 時計を進める */
@@ -80,6 +90,8 @@ export interface World {
   until: (what: string, cond: () => boolean, limitMs?: number) => Promise<void>;
   /** Service Worker を止める（続きは動かない）。downMs の間だけ止めておき、1分ごとの見回りで起こす */
   restart: (downMs?: number) => Promise<void>;
+  /** 拡張機能を読み込み直す・更新する（storage.session が消え、更新の知らせが来る） */
+  reinstall: () => Promise<void>;
 }
 
 export const TOKEN = 'share1';
@@ -161,11 +173,22 @@ export async function withWorld(
     startBackground();
   };
 
+  const post = (message: Record<string, unknown>, onAnswer: (res: unknown) => void) =>
+    fake.chrome.runtime.onMessage.emit(
+      message,
+      { id: fake.chrome.runtime.id, url: fake.chrome.runtime.getURL('dashboard.html') },
+      onAnswer,
+    );
+
   const w: World = {
     linkex,
     jd,
     inbox,
     writes: (key) => fake.writes.get(`local.${key}`) ?? 0,
+    reads: (key) => fake.reads.get(`local.${key}`) ?? 0,
+    broken: fake.broken,
+    icon: fake.icon,
+    stored: { local: local.data, session: fake.chrome.storage.session.data },
     notifications: fake.notifications,
     extension: fake.extension,
     async installed() {
@@ -200,10 +223,10 @@ export async function withWorld(
     log: () => ((local.data[EVENTS_KEY] as EventEntry[] | undefined) ?? []).map((e) => e.message).reverse(),
     hashRecords: () => ({ ...(local.data[HASHES_KEY] as HashRecords), ...(local.data[HASHES_NEW_KEY] as HashRecords) }),
     hashes: () => [HASHES_KEY, HASHES_NEW_KEY].flatMap((k) => Object.keys((local.data[k] as object | undefined) ?? {})),
+    post: (message) => void post(message, () => undefined),
     async send(message) {
-      const sender = { id: fake.chrome.runtime.id, url: fake.chrome.runtime.getURL('dashboard.html') };
       let answer: any;
-      fake.chrome.runtime.onMessage.emit(message, sender, (res: unknown) => {
+      post(message, (res) => {
         answer = res;
       });
       await w.until(`${message.type} の返事`, () => answer !== undefined);
@@ -249,6 +272,12 @@ export async function withWorld(
       await load();
       fake.chrome.alarms.onAlarm.emit({ name: 'tick' });
       await flush();
+    },
+    async reinstall() {
+      fake.kill();
+      for (const key of Object.keys(w.stored.session)) delete w.stored.session[key];
+      await w.restart(0);
+      await w.installed();
     },
   };
 

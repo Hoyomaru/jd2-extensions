@@ -33,8 +33,9 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - `executeScript` に `func` で渡す関数（`pageReady`・`diagnoseStall` など）は文字列にして送られるので、関数の外の変数や関数を使わない。
 - Linkex の作り（API のパス・ページの部品・localStorage の形・画面のクラス）に頼る所を足したら、docs/dev/dependencies.md の「Linkex への依存点」の表と `scripts/check-linkex.mjs`（週次の点検）も直す。
 - 権限やスクリプトを入れるページを変えたら、`scripts/check-manifest.mjs` と `docs/permissions.md` の表も直す。
-- キューは `queue:0`・`queue:1`…に分けて保存している。画面から読むときは `src/shared/queue-chunks.ts` の `watchQueue` を使い、キーを直接読まない。書くのは `store.ts` だけ。かたまりの数と中身は、1回の `set` でまとめて書く。
+- キューは `queue:0`・`queue:1`…に分けて保存している。画面から読むときは `src/shared/queue-chunks.ts` の `watchQueue` を使い、キーを直接読まない。書くのは `store.ts` だけ。かたまりの数・中身・印（`queueRev`）は、1回の `set` でまとめて書く（`writeChunks`。印を変えずに書くと、古い要約が使われて件数や見届けがずれる）。
 - `peekQueue` が返すキューは写しではないので、中身を書き換えない。何万件もあるので、見るだけのために全体を写さない。
+- Service Worker が起きるたびに通る処理（1分ごとの見回り・アイコンの件数など）で `peekQueue` を使わない。止まっている間も1分ごとに全体を読むことになる。件数と落としている件は `peekGlance`・`peekInJd2` で見る（しくみは `src/shared/glance.ts`）。
 - ダウンロード済みの記録も2つのキーに分けている。読むときは `src/shared/hash-store.ts` の `readStoredHashes`・`watchHashes` を使い、キーを直接読まない。
 - 1 件の状態の移り方（失敗の数え方・再試行・外す）は `src/shared/item-transitions.ts` の純粋な関数に置き、テストで確かめる。段階の結果を書くときは `store.ts` の `updateIfSameStage`・`updateIfNotReset` を使う。
 - メッセージの種類を足したら `src/shared/message-guard.ts` も直す。共有ページのパネルから Linkex の呼び出しや設定の書き換えを受けないこと。トークンやログイン情報の値をページから外へ出さないこと。

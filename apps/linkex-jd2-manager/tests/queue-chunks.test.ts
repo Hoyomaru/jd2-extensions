@@ -4,6 +4,7 @@ import type { QueueItem } from '../src/shared/queue.ts';
 import {
   CHUNK_SIZE,
   QUEUE_CHUNKS_KEY,
+  QUEUE_REV_KEY,
   isQueueChange,
   migrateQueue,
   queueWrites,
@@ -148,20 +149,21 @@ test('isQueueChange：キューのキーだけに反応する', () => {
 });
 
 test('readStoredQueue：分けて書いたものを並びのまま読む。古い形が残っていれば、そちらを読む', async () => {
-  assert.deepEqual(await readStoredQueue(), { items: [], legacy: false });
+  assert.deepEqual(await readStoredQueue(), { items: [], legacy: false, rev: null });
   await save(null, items(450));
-  assert.deepEqual(await readStoredQueue(), { items: items(450), legacy: false });
+  assert.deepEqual(await readStoredQueue(), { items: items(450), legacy: false, rev: null });
   // 前の版に戻して使い、また新しい版にしたとき。前の版が書いたほうが新しい
   await storage.api.set({ queue: items(3) });
-  assert.deepEqual(await readStoredQueue(), { items: items(3), legacy: true });
+  assert.deepEqual(await readStoredQueue(), { items: items(3), legacy: true, rev: null });
 });
 
-test('migrateQueue：古いキーと、前に分けて書いた余りのかたまりを消す', async () => {
+test('migrateQueue：古いキーと、前に分けて書いた余りのかたまりを消す。書いた印を返す', async () => {
   await save(null, items(CHUNK_SIZE * 3));
   await storage.api.set({ queue: items(5) });
-  await migrateQueue(items(5));
-  assert.deepEqual(storage.keys(), ['queue:0', QUEUE_CHUNKS_KEY]);
-  assert.deepEqual(await readStoredQueue(), { items: items(5), legacy: false });
+  const rev = await migrateQueue(items(5));
+  assert.ok(rev);
+  assert.deepEqual(storage.keys(), ['queue:0', QUEUE_CHUNKS_KEY, QUEUE_REV_KEY]);
+  assert.deepEqual(await readStoredQueue(), { items: items(5), legacy: false, rev });
 });
 
 test('readStoredQueue：読んでいる間にかたまりの数が変わったら、読み直す', async () => {

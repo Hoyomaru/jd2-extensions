@@ -1,3 +1,4 @@
+import { newRev, type Rev, revFrom } from './glance.ts';
 import { QUEUE_KEY, type QueueItem } from './queue.ts';
 
 /**
@@ -6,12 +7,14 @@ import { QUEUE_KEY, type QueueItem } from './queue.ts';
  *
  * - `queueChunks`：かたまりの数。これより後ろのかたまりは、消し残しなので読まない
  * - `queue:0`・`queue:1`…：キューの並びのまま、前から CHUNK_SIZE 件ずつ
+ * - `queueRev`：キューを書くたびに変わる印。前に作った要約が、今のキューのものかを見分ける（glance.ts）
  *
  * chrome.storage の set は、1回で渡したキーをまとめて書く（一部だけ書かれることはない）。
- * だから、かたまりの数と中身は必ず1回の set で書く。
+ * だから、かたまりの数・中身・印は必ず1回の set で書く（writeChunks）。
  * v2.10.1 までは `queue` の1つのキーに全体を置いていた。それが残っていれば、そちらを正しいものとして読む
  */
 export const QUEUE_CHUNKS_KEY = 'queueChunks';
+export const QUEUE_REV_KEY = 'queueRev';
 export const CHUNK_SIZE = 200;
 const CHUNK_PREFIX = 'queue:';
 const chunkKey = (index: number) => `${CHUNK_PREFIX}${index}`;
@@ -52,46 +55,55 @@ export function queueWrites(
   return { set, remove };
 }
 
+/** queueWrites で決めたかたまりを、新しい印と一緒に書く。書いた印を返す */
+export async function writeChunks(set: Record<string, unknown>): Promise<Rev> {
+  const rev = newRev();
+  await chrome.storage.local.set({ ...set, [QUEUE_REV_KEY]: rev });
+  return rev;
+}
+
 /** キューが変わった知らせか */
 export function isQueueChange(changes: Changes): boolean {
   return Object.keys(changes).some((k) => k === QUEUE_KEY || k === QUEUE_CHUNKS_KEY || k.startsWith(CHUNK_PREFIX));
 }
 
 /** 保存されているキューを、かたまりのまま読む。legacy は、古い形（1つのキー）で残っていたか */
-async function readChunks(): Promise<{ chunks: QueueItem[][]; legacy: boolean }> {
+async function readChunks(): Promise<{ chunks: QueueItem[][]; legacy: boolean; rev: Rev }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const head = await chrome.storage.local.get([QUEUE_KEY, QUEUE_CHUNKS_KEY]);
-    if (Array.isArray(head[QUEUE_KEY])) return { chunks: [head[QUEUE_KEY] as QueueItem[]], legacy: true };
+    const head = await chrome.storage.local.get([QUEUE_KEY, QUEUE_CHUNKS_KEY, QUEUE_REV_KEY]);
+    const rev = revFrom(head[QUEUE_REV_KEY]);
+    if (Array.isArray(head[QUEUE_KEY])) return { chunks: [head[QUEUE_KEY] as QueueItem[]], legacy: true, rev };
     const count = (head[QUEUE_CHUNKS_KEY] as number | undefined) ?? 0;
-    if (count === 0) return { chunks: [], legacy: false };
+    if (count === 0) return { chunks: [], legacy: false, rev };
     const keys = Array.from({ length: count }, (_, i) => chunkKey(i));
-    const stored = await chrome.storage.local.get([QUEUE_CHUNKS_KEY, ...keys]);
+    const stored = await chrome.storage.local.get([QUEUE_CHUNKS_KEY, QUEUE_REV_KEY, ...keys]);
     // 数を読んでから中身を読むまでの間に、かたまりの数が変わっていたら読み直す
     if (stored[QUEUE_CHUNKS_KEY] === count && keys.every((k) => Array.isArray(stored[k]))) {
-      return { chunks: keys.map((k) => stored[k] as QueueItem[]), legacy: false };
+      return { chunks: keys.map((k) => stored[k] as QueueItem[]), legacy: false, rev: revFrom(stored[QUEUE_REV_KEY]) };
     }
   }
   throw new Error('保存したキューを読めませんでした');
 }
 
-/** 保存されているキューを読む */
-export async function readStoredQueue(): Promise<{ items: QueueItem[]; legacy: boolean }> {
-  const { chunks, legacy } = await readChunks();
-  return { items: chunks.flat(), legacy };
+/** 保存されているキューと、その印を読む */
+export async function readStoredQueue(): Promise<{ items: QueueItem[]; legacy: boolean; rev: Rev }> {
+  const { chunks, legacy, rev } = await readChunks();
+  return { items: chunks.flat(), legacy, rev };
 }
 
 /**
  * 古い形（1つのキー）で残っていたキューを、分けた形に移す。
- * 分けた形で書けてから古いキーを消すので、途中で止まっても中身は残る（次に起きたときに移し直す）
+ * 分けた形で書けてから古いキーを消すので、途中で止まっても中身は残る（次に起きたときに移し直す）。書いた印を返す
  */
-export async function migrateQueue(items: readonly QueueItem[]): Promise<void> {
+export async function migrateQueue(items: readonly QueueItem[]): Promise<Rev> {
   // 前の版に戻して使った後だと、その前に分けて書いたかたまりが残っている。使わない分は一緒に消す
   const stored = await chrome.storage.local.get([QUEUE_CHUNKS_KEY]);
   const countBefore = (stored[QUEUE_CHUNKS_KEY] as number | undefined) ?? 0;
   const { set } = queueWrites(null, items);
-  await chrome.storage.local.set(set);
+  const rev = await writeChunks(set);
   const unused = Array.from({ length: countBefore }, (_, i) => chunkKey(i)).filter((k) => !(k in set));
   await chrome.storage.local.remove([QUEUE_KEY, ...unused]);
+  return rev;
 }
 
 /**
