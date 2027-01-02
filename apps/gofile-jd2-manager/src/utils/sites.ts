@@ -12,7 +12,7 @@ export interface SiteMatch {
   site: string;
   /** JD2 に渡す URL */
   url: string;
-  /** そのうち、プラグインが読み取る部分。JD2 の一覧には、この形で出てくる */
+  /** そのうち、プラグインが読み取る部分。JD2 の一覧には、この形で出てくる。いつも url の先頭から（jd2.ts の sitesFor が頼っている） */
   id: string;
   /** 専用のプラグインはなく、ファイルを直接指す URL（….zip など）として受け取られるもの */
   direct: boolean;
@@ -217,16 +217,20 @@ export function createSites(patterns: PluginPatterns): Sites {
 export const contentKey = ({ site, id }: Pick<SiteMatch, 'site' | 'id'>): string =>
   `${site}:${id.replace(/^https?:\/\/[^/]*/i, '')}`;
 
+/** URL の中の言葉（ドメインは入れない） */
+export const urlWords = (url: string): string[] => url.replace(/^https?:\/\/[^/]*/i, '').match(/[\w-]+/g) ?? [];
+/** ID らしい言葉か（6 文字以上で、数字か大文字を含む） */
+export const isIdWord = (word: string): boolean => word.length >= 6 && /[0-9A-Z]/.test(word);
+
 /**
  * JD2 の一覧の URL が、送った URL を短く書き直したものか（MediaFire の …/file/<ID>/<名前>/file → …/file/<ID>/file など）。
- * 一覧の URL の中の言葉が全部、送った URL にもあれば同じとみなす。ID らしい言葉（6 文字以上で、数字か大文字を含む）が要る。
+ * 一覧の URL の中の言葉が全部、送った URL にもあれば同じとみなす。ID らしい言葉が要る。
  * 同じサイトの URL どうしで使う
  */
 export function isShortened(sent: string, listed: string): boolean {
-  const words = (url: string) => url.replace(/^https?:\/\/[^/]*/i, '').match(/[\w-]+/g) ?? [];
-  const known = new Set(words(sent));
-  const all = words(listed);
-  return all.some((w) => w.length >= 6 && /[0-9A-Z]/.test(w)) && all.every((w) => known.has(w));
+  const known = new Set(urlWords(sent));
+  const all = urlWords(listed);
+  return all.some(isIdWord) && all.every((w) => known.has(w));
 }
 
 /** ページのタイトルから名前を取り出す。「<名前> | Bunkr」のように、サイトの名前が前か後ろに付いていれば外す。分からなければ null */

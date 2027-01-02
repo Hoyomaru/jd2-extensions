@@ -2,7 +2,7 @@
 // 実行: npm test
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createSites } from '@/utils/sites';
+import { createSites, isShortened, type Sites } from '@/utils/sites';
 import {
   capDropped,
   DROPPED_MAX,
@@ -18,6 +18,7 @@ import {
   linksByContent,
   linksOf,
   pendingState,
+  sitesFor,
   startPending,
   watchIdFromUrl,
   watchUrl,
@@ -116,6 +117,142 @@ test('linksOf: JD2 が URL の後ろを外したり短く書き直したりし�
   assert.deepEqual(uuids(`${base}/other000other/x.zip/file`), []);
   // Gofile は ID がぴったり同じものだけ
   assert.deepEqual(uuids('abc123def456'), []);
+});
+
+test('linksOf: 1 つの送信に当たる ID が 2 つ以上あれば全部、一覧の順に返す。別のコンテンツと大文字小文字の違いは混ぜない', () => {
+  const sites = createSites({ 'long.example': ['https?://long\\.example/.+'] });
+  const base = 'https://long.example';
+  const listed = [
+    `${base}/Part02`, // 送った URL では、後の方に出てくる言葉
+    `${base}/Album1/Other99`,
+    `${base}/album1`,
+    `${base}/files`, // ID らしい言葉がない
+    `${base}/Album1/files`,
+    `${base}/Part02`,
+    'https://bunkr.si/a/Album1',
+  ];
+  const map = linksByContent(
+    listed.map((url, uuid) => ({ uuid, url })),
+    sites,
+  );
+  const uuids = linksOf(map, `${base}/files/Album1/files/Part02`, sites).map((l) => l.uuid);
+  assert.deepEqual(uuids, [0, 5, 4]);
+});
+
+// 見届けを間違えると、落とし終える前に知らせたり、「確かめられなかった」に入れたりする。速い探し方（当たらない URL を先に外し、索引で引く）が、
+// 決まりどおりの探し方（全部見分けて、端から見比べる）と同じ答え・同じ順番になることを、作り物の一覧で突き合わせる
+test('sitesFor・linksOf: 全部見分けて見比べた時と、答えも順番も同じ', () => {
+  const sites = createSites({
+    'long.example': ['https?://(?:www\\.)?long\\.example/.+'],
+    // 言葉の途中で切れる・その先を見る（切った後の URL では見分けられない）形
+    'cut.example': ['https?://cut\\.example/[a-z]+/[A-Za-z0-9]+', 'https?://cut\\.example/f/[A-Za-z0-9]+(?=/)'],
+    // ドメインだけで終わる形（言葉では決められない）
+    'host.example': ['https?://host\\.example'],
+    'any.example': ['https?://(?:\\w+\\.)*any\\d\\.example/.*?([A-Z0-9]{6,})'],
+  });
+  const slow = (map: ReadonlyMap<string, JdLink[]>, id: string): JdLink[] => {
+    const site = sites.match(id)?.site;
+    const near = [...map].filter(([key]) => isShortened(id, key) && sites.match(key)?.site === site);
+    return map.get(id) ?? (site ? (map.get(id.replace(/[?#].*$/, '')) ?? near.flatMap(([, links]) => links)) : []);
+  };
+  let seed = 1;
+  const pick = <T>(from: T[]): T => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return from[(seed >>> 16) % from.length]!;
+  };
+  const words = [
+    'file',
+    'あ',
+    'Folder1',
+    'Album1',
+    'album1',
+    'ALBUM1',
+    'Album1x',
+    'Part02',
+    'constructor',
+    'abcdef',
+    'My-Zip1',
+    'a',
+  ];
+  const hosts = [
+    'long.example',
+    'long.example',
+    'www.long.example',
+    'cut.example',
+    'cut.example',
+    'any1.example',
+    'host.example',
+    'bunkr.zz',
+    'gofile.io',
+  ];
+  const makeUrl = () => {
+    const path = Array.from({ length: pick([1, 2, 2, 3, 4]) }, () => pick(words) + pick(['/', '/', '/', '?k=', '#', '.']));
+    return `https://${pick(hosts)}/${pick(['', 'a/', 'f/', 'd/'])}${path.join('')}`;
+  };
+  let rewritten = 0;
+  for (let round = 0; round < 600; round++) {
+    const links = Array.from({ length: 30 }, (_, uuid) => ({ uuid, url: pick(['', '', 'directhttp://']) + makeUrl() }));
+    const ids = Array.from({ length: 1 + (round % 10) }, () => watchIdFromUrl(makeUrl(), sites)).filter((id) => id !== null);
+    const all = linksByContent(links, sites);
+    const near = sitesFor(ids, sites);
+    const map = linksByContent(links, near);
+    for (const id of ids) {
+      const found = linksOf(map, id, near);
+      assert.deepEqual(found, slow(all, id), `${round} 通り目: ${id}`);
+      if (found.length && !map.has(id)) rewritten++;
+    }
+  }
+  assert.ok(rewritten > 100, `書き直された形で見つかったものが少なすぎる（${rewritten} 件）`);
+});
+
+test('sitesFor: 一覧の URL の書き方が違っても（日本語のまま・% の形など）、待ちに当たるものは外さない', () => {
+  const sites = createSites({ 'long.example': ['https?://long\\.example/.+'] });
+  const id = watchIdFromUrl('https://long.example/旅行', sites)!;
+  const near = sitesFor([id], sites);
+  const urls = ['旅行', '%E6%97%85%E8%A1%8C', 'x/../旅行', '旅行2', '別の旅行'].map((path) => `https://long.example/${path}`);
+  const map = linksByContent(
+    urls.map((url, uuid) => ({ uuid, url })),
+    near,
+  );
+  assert.deepEqual(
+    linksOf(map, id, near).map((l) => l.uuid),
+    [0, 1, 2],
+  );
+});
+
+test('見届けの計算は、件数 × 件数にならない（見分けるのは待ちに当たる URL を 1 回ずつ、一覧を端から見るのは待ちが何件でも 1 回）', () => {
+  const real = createSites({ 'long.example': ['https?://long\\.example/.+'] });
+  const matched: string[] = [];
+  const counting: Pick<Sites, 'match'> = {
+    match: (url) => {
+      matched.push(url!);
+      return real.match(url);
+    },
+  };
+  const listed = (i: number) => `https://long.example/Album${i}/file`;
+  const ids = Array.from({ length: 50 }, (_, i) => `https://long.example/Album${i + 100}/name/file`);
+  const sites = sitesFor(ids, counting);
+  const map = linksByContent(
+    Array.from({ length: 900 }, (_, uuid) => ({ uuid, url: listed(100 + (uuid % 300)) })),
+    sites,
+  );
+  assert.deepEqual(matched.toSorted(), Array.from({ length: 50 }, (_, i) => listed(i + 100)).toSorted());
+
+  let walks = 0;
+  const walk = <T>(from: T): T => {
+    walks++;
+    return from;
+  };
+  const counted: ReadonlyMap<string, JdLink[]> = Object.assign(new Map(map), {
+    keys: () => walk(map.keys()),
+    values: () => walk(map.values()),
+    entries: () => walk(map.entries()),
+    forEach: (fn: Parameters<typeof map.forEach>[0]) => walk(map).forEach(fn),
+    [Symbol.iterator]: () => walk(map[Symbol.iterator]()),
+  });
+  for (const id of [...ids, ...ids]) assert.equal(linksOf(counted, id, sites).length, 3);
+  assert.equal(walks, 1);
+  assert.equal(new Set(matched).size, matched.length); // 送った側も、見つかった側も 1 回ずつ
 });
 
 test('linksByContent: ID ごとにまとめ、Gofile でないリンクは入れない', () => {

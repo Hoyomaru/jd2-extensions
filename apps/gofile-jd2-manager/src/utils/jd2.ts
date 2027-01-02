@@ -4,7 +4,7 @@
 import { receivedBeforeGone } from '../../../../packages/jd2-common/src/links.ts';
 import { LOCAL_HOSTS } from '../../../../packages/jd2-common/src/origin-rule.ts';
 import { contentIdFromUrl, isContentId } from './gofile';
-import { isShortened, type Sites } from './sites';
+import { isIdWord, isShortened, type SiteMatch, type Sites, urlWords } from './sites';
 
 // 送ったのに、JD2 の一覧（ダウンロード一覧・リンクグラバー）にこの時間たっても出てこなければ、待ちから外す（済みにしない）
 export const NOT_SEEN_MS = 10 * 60_000;
@@ -69,9 +69,12 @@ export const watchUrl = (id: string): string => (isContentId(id) ? `https://gofi
 export const jdContentId = (url: string | undefined, sites?: Pick<Sites, 'match'>): string | null =>
   url ? watchIdFromUrl(url.replace(/^directhttp:\/\//i, ''), sites) : null;
 
+// コンテンツの ID → JD2 のリンク。作った後に ID を足したり消したりしない（下の索引が合わなくなる）
+export type LinksByContent = ReadonlyMap<string, JdLink[]>;
+
 // JD2 の一覧を、コンテンツの ID ごとにまとめる（見分けられないリンクは入れない）。
 // sites は、Gofile のほかのサイトを待っている時だけ渡す（一覧が長い時に、余計に調べないため）
-export function linksByContent(links: JdLink[], sites?: Pick<Sites, 'match'>): Map<string, JdLink[]> {
+export function linksByContent(links: JdLink[], sites?: Pick<Sites, 'match'>): LinksByContent {
   const map = new Map<string, JdLink[]>();
   for (const l of links) {
     const id = jdContentId(l.url, sites);
@@ -85,13 +88,78 @@ export function linksByContent(links: JdLink[], sites?: Pick<Sites, 'match'>): M
 
 // 送ったコンテンツのリンク。Gofile のほかのサイトでは、JD2 が URL の後ろ（? や #）を外したり、短く書き直したりすることがあるので、
 // 同じ ID がなければ、その形でも探す
-export function linksOf(map: Map<string, JdLink[]>, id: string, sites?: Pick<Sites, 'match'>): JdLink[] {
+export function linksOf(map: LinksByContent, id: string, sites?: Pick<Sites, 'match'>): JdLink[] {
   const exact = map.get(id);
   const site = exact || isContentId(id) ? undefined : sites?.match(id)?.site;
   if (exact || !site) return exact ?? [];
   const cut = map.get(id.replace(/[?#].*$/, ''));
   if (cut) return cut;
-  return [...map].filter(([key]) => isShortened(id, key) && sites?.match(key)?.site === site).flatMap(([, links]) => links);
+  const index = wordIndex(map);
+  return [...new Set(urlWords(id))]
+    .flatMap((w) => index.get(w) ?? [])
+    .filter(({ key }) => isShortened(id, key) && sites?.match(key)?.site === site)
+    .sort((a, b) => a.at - b.at)
+    .flatMap(({ key }) => map.get(key)!);
+}
+
+// 一覧の ID を、中の言葉から引く索引（待ちの 1 件ごとに一覧を全部見比べると、件数 × 件数の時間がかかるため）。
+// 短く書き直された URL の言葉は、全部が送った URL にもある（isShortened）。だから 1 つの ID は、どれか 1 つの言葉で引ければよい。
+// どの URL にもある言葉（file など）では絞れないので、一覧の中でいちばん少ない言葉にする。at は一覧に出てきた順。
+// 一覧 1 つにつき、初めて要る時に 1 回だけ作り、一覧が捨てられるといっしょに消える
+type WordIndex = Map<string, { key: string; at: number }[]>;
+const wordIndexes = new WeakMap<LinksByContent, WordIndex>();
+function wordIndex(map: LinksByContent): WordIndex {
+  const made = wordIndexes.get(map);
+  if (made) return made;
+  const index: WordIndex = new Map();
+  const keys = [...map.keys()].map((key, at) => ({ key, at, words: urlWords(key) }));
+  const counts = new Map<string, number>();
+  for (const { words } of keys) for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
+  for (const { key, at, words } of keys) {
+    if (!words.length) continue;
+    const word = words.reduce((a, b) => (counts.get(b)! < counts.get(a)! ? b : a));
+    const list = index.get(word);
+    if (list) list.push({ key, at });
+    else index.set(word, [{ key, at }]);
+  }
+  wordIndexes.set(map, index);
+  return index;
+}
+
+/**
+ * 見届け 1 回の間だけ使う、サイトの見分け（ids は待っているもの全部の ID）。答えは覚えておき、同じ URL を 2 度調べない。
+ * 1 件の見分けには数十マイクロ秒かかり（ドメインで絞れない形が数百ある）、JD2 の一覧は数万件になることがあるので、
+ * どの待ちにも当たらない URL は、見分けずに null にする。
+ * 見分けた ID は URL の先頭からの一部なので、linksOf が待ちと結び付ける URL には、次のどちらかで始まる言葉が必ずある
+ * （言葉の途中で切れる形もあるので、「始まる」で比べる）
+ * - ID が同じ・後ろを外しただけ：待ちの ID の、? か # より前にある言葉（どれでもよいので、いちばん長いもの）
+ * - 短く書き直された：待ちの ID の、ID らしい言葉のどれか
+ */
+export function sitesFor(ids: string[], sites: Pick<Sites, 'match'>): Pick<Sites, 'match'> {
+  const heads = new Set<string>();
+  let all = false; // 言葉で決められない ID が待ちにある。全部見分ける
+  for (const id of ids) {
+    if (isContentId(id)) continue;
+    const words = urlWords(id.replace(/[?#].*$/, ''));
+    if (!words.length || !/^https?:\/\//.test(id)) all = true;
+    else heads.add(words.reduce((a, b) => (b.length > a.length ? b : a)));
+    for (const w of urlWords(id)) if (isIdWord(w)) heads.add(w);
+  }
+  const lengths = [...new Set([...heads].map((w) => w.length))];
+  const isNear = (url: string) =>
+    all || (URL.canParse(url) && urlWords(new URL(url).href).some((w) => lengths.some((n) => heads.has(w.slice(0, n)))));
+  const known = new Map<string, SiteMatch | null>();
+  return {
+    match: (url) => {
+      if (!url) return null;
+      let m = known.get(url);
+      if (m === undefined) {
+        m = isNear(url) ? sites.match(url) : null;
+        known.set(url, m);
+      }
+      return m;
+    },
+  };
 }
 
 // 最後に JD2 の一覧で見た、1 つのリンクの様子（消えた時の判断に使う）
